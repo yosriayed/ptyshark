@@ -14,6 +14,11 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     return()
 endif()
 
+# Find Qt6 in Wireshark's top-level directory scope so Qt 6.8's deferred QML
+# finalizers (evaluated at CMakeLists.txt:DEFERRED) see QT_CMAKE_EXPORT_NAMESPACE
+# ("Qt6") and Qt6::qmltyperegistrar even when BUILD_wireshark=OFF.
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Qml)
+
 set(WIRESHARK_TUI_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.."
     CACHE PATH "Path to the out-of-tree wireshark-tui source directory")
 
