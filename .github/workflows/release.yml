@@ -65,7 +65,7 @@ jobs:
         with:
           version: ${{ steps.versions.outputs.qt_version }}
           arch: ${{ matrix.qt_arch }}
-          archives: qtbase qtdeclarative
+          cache: true
 
       - name: Clone Wireshark source
         run: |
@@ -162,7 +162,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ steps.versions.outputs.qt_version }}
-          archives: qtbase qtdeclarative
+          cache: true
 
       - name: Clone Wireshark source
         run: |
