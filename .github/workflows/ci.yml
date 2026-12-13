@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly drift check against upstream Wireshark and QmlTui
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout wireshark-tui
+        uses: actions/checkout@v4
+
+      - name: Shell syntax checks
+        run: |
+          sh -n install.sh
+          bash -n scripts/build.sh
+          bash -n scripts/package.sh
+
+      - name: Install Wireshark C build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config python3 perl flex bison \
+            libglib2.0-dev libgcrypt20-dev libpcap-dev libpcre2-dev \
+            libc-ares-dev libxml2-dev libgnutls28-dev libzstd-dev \
+            liblz4-dev libbrotli-dev libnghttp2-dev libnl-3-dev \
+            libnl-route-3-dev libcap-dev libspeexdsp-dev liblua5.4-dev
+
+      - name: Load pinned dependency versions
+        id: versions
+        run: |
+          . ./versions.env
+          echo "wireshark_url=${WIRESHARK_GIT_URL}" >> "$GITHUB_OUTPUT"
+          echo "wireshark_ref=${WIRESHARK_GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_url=${QMLTUI_GIT_URL}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_ref=${QMLTUI_GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "qt_version=${QT_CI_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Qt 6 (Core + Qml)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ steps.versions.outputs.qt_version }}
+          archives: qtbase qtdeclarative
+
+      - name: Clone Wireshark source
+        run: |
+          git clone --depth 1 --branch "${{ steps.versions.outputs.wireshark_ref }}" \
+            "${{ steps.versions.outputs.wireshark_url }}" "${RUNNER_TEMP}/wireshark"
+
+      - name: Build wstui + tshark + dumpcap (headless)
+        run: |
+          ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
+            -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
+            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}"
+
+      - name: Run WiresharkTUI CTest suite
+        run: |
+          ctest --test-dir "${RUNNER_TEMP}/build/wireshark-tui" \
+            -L WiresharkTUI --output-on-failure
+
+      - name: Verify zero QtGui/QtWidgets linkage
+        run: |
+          ldd "${RUNNER_TEMP}/build/run/wstui"
+          if ldd "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'Qt6Gui|Qt6Widgets'; then
+            echo "ERROR: wstui unexpectedly links Qt6Gui or Qt6Widgets" >&2
+            exit 1
+          fi

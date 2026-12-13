@@ -1,0 +1,22 @@
+# Build & packaging outputs
+build/
+build-*/
+dist/
+out/
+*.tar.gz
+*.tar.zst
+*.zip
+
+# Local Wireshark / QmlTui checkouts
+third_party/
+
+# Editor / IDE / OS files
+.vscode/
+.idea/
+.cache/
+.qtcreator/
+*.user
+.DS_Store
+Thumbs.db
+*.swp
+*~

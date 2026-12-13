@@ -1,0 +1,113 @@
+include::../attributes.adoc[]
+= wstui(1)
+:doctype: manpage
+:stylesheet: ws.css
+:linkcss:
+:copycss: {css_dir}/{stylesheet}
+
+== NAME
+
+wstui - Interactively capture and analyze network traffic in a terminal
+
+== SYNOPSIS
+
+[manarg]
+*wstui*
+[ *-r*|*--read* <infile> ]
+[ *-i*|*--interface* <capture interface> ]
+[ *-f*|*--capture-filter* <capture filter> ]
+[ *-c*|*--count* <capture packet count> ]
+[ *-Y*|*--filter* <display filter> ]
+[ *--color-mode* <dark|text|classic|off> ]
+[ *--no-mouse* ]
+[ *-l*|*--log-file* <logfile> ]
+[ <infile> ]
+
+[manarg]
+*wstui*
+*-D|--list-interfaces*
+
+[manarg]
+*wstui*
+*-h|--help*
+
+[manarg]
+*wstui*
+*-v|--version*
+
+== DESCRIPTION
+
+*wstui* (`wireshark-tui`) is an experimental interactive terminal user interface (TUI)
+for *Wireshark* built on QmlTui and *Wireshark*'s dissection engine.
+It provides a three-pane packet list, expandable protocol details tree, and
+synchronized hex/ASCII packet bytes view directly inside a terminal session
+(including over SSH) without requiring an X11 or Wayland display server.
+
+When invoked without *-r* or *-i*, *wstui* opens an interactive
+capture interface picker showing available network interfaces and live traffic
+sparklines.
+
+== OPTIONS
+
+-r <infile>, --read <infile>::
+Read packet data from __infile__ (any capture file format supported by
+*Wireshark*). A single capture file may also be passed as a positional
+argument without *-r*.
+
+-i <capture interface>, --interface <capture interface>::
+Name or index of the network interface to start a live capture on.
+
+-f <capture filter>, --capture-filter <capture filter>::
+Packet capture filter in libpcap BPF syntax (used with *-i*).
+
+-c <capture packet count>, --count <capture packet count>::
+Stop live capture automatically after reading __capture packet count__ packets.
+
+-D, --list-interfaces::
+Print a numbered list of interfaces on which *wstui* can capture and exit.
+
+-Y <display filter>, --filter <display filter>::
+Apply __display filter__ when opening the capture.
+
+--color-mode <dark|text|classic|off>::
+Packet coloring mode for the packet list:
+*dark* (default, luminance-adapted dark tints),
+*text* (foreground syntax colors only),
+*classic* (desktop *Wireshark* pastel colors), or
+*off* (monochrome).
+
+--no-mouse::
+Disable terminal mouse reporting so the host terminal handles native text
+selection directly.
+
+-l <logfile>, --log-file <logfile>::
+Write diagnostic messages and standard error output to __logfile__
+(or set the *WIRESHARK_TUI_LOG* environment variable). By default, standard
+error is discarded (*/dev/null* on UNIX, *NUL* on Windows) in interactive
+sessions so stray diagnostics do not corrupt the terminal; pass *-* or
+*stderr* to keep stderr attached.
+
+-h, --help::
+Print command-line help and exit.
+
+-v, --version::
+Print version information and exit.
+
+== KEYBOARD SHORTCUTS
+
+*Tab* / *Shift+Tab*:: Cycle focus across visible panes.
+*1*, *2*, *3*:: Show or hide the Packet List, Packet Details, and Packet Bytes panes.
+*/* or *Ctrl+F*:: Focus the Display Filter bar with live validation and field completion.
+*C*:: Clear the active display filter.
+*Right*:: Filter by the selected packet's TCP or UDP stream.
+*Shift+Right*:: Open the interactive Follow Stream dialog (*D* cycles direction, *H* toggles ASCII/Hex Dump, *M* toggles mouse mode).
+*I*:: Open the capture interface picker.
+*S* or *Ctrl+E*:: Start, stop, or restart packet capture.
+*F* / *G*:: Toggle live auto-scroll or jump to the newest captured packet.
+*Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
+*O* or *F2*:: Open UI theme and packet coloring settings.
+*Q*:: Quit *wstui*.
+
+== SEE ALSO
+
+xref:wireshark.html[wireshark](1), xref:tshark.html[tshark](1), xref:dumpcap.html[dumpcap](1), xref:wireshark-filter.html[wireshark-filter](4)
