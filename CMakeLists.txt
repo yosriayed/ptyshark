@@ -324,5 +324,36 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-profile")
         set_tests_properties(wireshark_tui_workflow PROPERTIES
             ENVIRONMENT "WIRESHARK_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-profile")
+
+        # Deterministic README demo recording (run via: ctest --test-dir build/wireshark-tui -L Demo)
+        set(QMLTUI_RECORD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/doc/assets")
+        file(MAKE_DIRECTORY "${QMLTUI_RECORD_DIR}")
+        find_program(QMLTUI_AGG_EXECUTABLE NAMES agg HINTS "$ENV{HOME}/.cargo/bin")
+        if(QMLTUI_AGG_EXECUTABLE)
+            set(QMLTUI_RECORD_POST_COMMAND
+                "${QMLTUI_AGG_EXECUTABLE}"
+                --renderer resvg
+                --theme "0d1117,c9d1d9,0d1117,ff7b72,2cde85,f9c74f,58a6ff,d2a8ff,39c5cf,c9d1d9,484f58,ffa198,00ff66,fbbf24,79c0ff,e2c5ff,56d4dd,f0f6fc"
+                --text-font-family "JetBrainsMono Nerd Font,JetBrains Mono,Fira Code,SF Mono,Menlo,Consolas,DejaVu Sans Mono,Liberation Mono"
+                --font-size 18
+                --line-height 1.08
+                --quiet
+                "<CAST>"
+                "<CAST_STEM>.gif"
+            )
+        endif()
+        qmltui_add_scenario(
+            NAME wstui_demo TARGET wstui
+            SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo.js"
+            ARGUMENTS -r "${CMAKE_SOURCE_DIR}/test/captures/http-brotli.pcapng"
+            COLUMNS 152 ROWS 38
+            CLOCK VIRTUAL
+            RECORD demo.cast
+            LABELS Demo
+            ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/demo"
+        )
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/demo-profile")
+        set_tests_properties(wstui_demo PROPERTIES
+            ENVIRONMENT "WIRESHARK_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/demo-profile")
     endif()
 endif()

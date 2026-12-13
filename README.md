@@ -2,7 +2,7 @@
 
 A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
 
-> **Note:** `wstui` is an independent, unofficial community project built on Wireshark's GPL-2.0-or-later libraries and is not affiliated with or endorsed by the Wireshark Foundation.
+![Wireshark TUI demo](doc/assets/demo.gif)
 
 ## Quick Install
 
@@ -76,6 +76,10 @@ ctest --test-dir build/wireshark-tui --output-on-failure
 
 - `wireshark_tui_models`: compares packet counts, display filters, raw frame bytes, protocol trees, stream detection, and Follow Stream output against `tshark`, runs `QAbstractItemModelTester`, and verifies 100k-packet non-blocking stream cancellation.
 - `wireshark_tui_workflow`: drives keyboard, mouse, resize, filter autocomplete, Follow Stream, and settings workflows headlessly through `QmlTui::Runner`.
+- `wstui_demo` (`Demo` label): deterministically regenerates `doc/assets/demo.cast` and `doc/assets/demo.gif` (requires [`agg`](https://github.com/asciinema/agg)):
+  ```sh
+  ctest --test-dir build/wireshark-tui -L Demo --output-on-failure
+  ```
 
 ### Packaging a Self-Contained Release Tarball
 
