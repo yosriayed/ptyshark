@@ -96,7 +96,12 @@ Print version information and exit.
 == KEYBOARD SHORTCUTS
 
 *Tab* / *Shift+Tab*:: Cycle focus across visible panes.
-*1*, *2*, *3*:: Show or hide the Packet List, Packet Details, and Packet Bytes panes.
+*1*, *2*, *3*:: Collapse or restore the Packet List, Packet Details, and Packet Bytes panes (or switch to their tab when docked together).
+*Z* or *Alt+Z*:: Zoom (maximize) or restore the active pane (double-click a pane header with the mouse for the same action).
+*Alt+Arrows* / *Alt+Shift+Arrows*:: Move focus to or swap with a neighboring pane.
+*Alt+[* / *Alt+]*:: Cycle tabs inside a tabbed pane group.
+*Alt+R*:: Toggle keyboard resize mode (*Arrows* / *HJKL* resize splits, *Enter* or *Esc* exits). Dividers can also be dragged with the mouse, and pane headers can be dragged to split or merge as tabs.
+*Alt+=* / *Alt+0*:: Balance split ratios or reset the pane layout to the responsive default.
 */* or *Ctrl+F*:: Focus the Display Filter bar with live validation and field completion.
 *C*:: Clear the active display filter.
 *Right*:: Filter by the selected packet's TCP or UDP stream.
@@ -105,7 +110,7 @@ Print version information and exit.
 *S* or *Ctrl+E*:: Start, stop, or restart packet capture.
 *F* / *G*:: Toggle live auto-scroll or jump to the newest captured packet.
 *Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
-*O* or *F2*:: Open UI theme and packet coloring settings.
+*O* or *F2*:: Open UI theme, packet coloring, and pane layout settings.
 *Q*:: Quit *wstui*.
 
 == SEE ALSO

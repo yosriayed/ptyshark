@@ -44,13 +44,15 @@ jobs:
           echo "wireshark_ref=${WIRESHARK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qmltui_url=${QMLTUI_GIT_URL}" >> "$GITHUB_OUTPUT"
           echo "qmltui_ref=${QMLTUI_GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_ref=${QMLTUI_DOCK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qt_version=${QT_CI_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Install Qt 6 (Core + Qml)
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ steps.versions.outputs.qt_version }}
-          archives: qtbase qtdeclarative
+          cache: true
 
       - name: Clone Wireshark source
         run: |
@@ -61,7 +63,9 @@ jobs:
         run: |
           ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
-            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}"
+            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
+            -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
       - name: Run WiresharkTUI CTest suite
         run: |

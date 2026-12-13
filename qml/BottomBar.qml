@@ -12,6 +12,8 @@ Item {
     property bool isPickerActive: false
     property bool isSettingsActive: false
     property bool isFollowStreamActive: false
+    property bool isResizeModeActive: false
+    property bool isZoomed: false
     property bool followStreamHasMultiSelection: false
     property int followStreamMultiCount: 0
     property bool followStreamNativeMouse: false
@@ -28,6 +30,9 @@ Item {
     signal settingsClicked()
     signal settingsCloseClicked()
     signal copyClicked()
+    signal zoomClicked()
+    signal resizeDoneClicked()
+    signal balanceClicked()
     signal followStreamCopyClicked()
     signal followStreamCopyLineClicked()
     signal followStreamToggleMouseClicked()
@@ -232,7 +237,7 @@ Item {
         }
     }
 
-    // 5. Normal / Cockpit view
+    // 5. When Resize Mode is active
     Row {
         anchors {
             left: parent.left
@@ -242,7 +247,35 @@ Item {
             verticalCenter: parent.verticalCenter
         }
         clip: true
-        visible: !root.isPickerActive && !root.isFilterActive && !root.isSettingsActive && !root.isFollowStreamActive
+        visible: !root.isPickerActive && !root.isFilterActive && !root.isSettingsActive && !root.isFollowStreamActive && root.isResizeModeActive
+
+        ShortcutBadge {
+            keyText: "↑↓←→/HJKL"
+            labelText: "Resize Pane"
+        }
+        ShortcutBadge {
+            keyText: "Alt+="
+            labelText: "Balance"
+            onClicked: root.balanceClicked()
+        }
+        ShortcutBadge {
+            keyText: "Enter/Esc"
+            labelText: "Done"
+            onClicked: root.resizeDoneClicked()
+        }
+    }
+
+    // 6. Normal / Cockpit view
+    Row {
+        anchors {
+            left: parent.left
+            right: parent.right
+            leftMargin: 1
+            rightMargin: 1
+            verticalCenter: parent.verticalCenter
+        }
+        clip: true
+        visible: !root.isPickerActive && !root.isFilterActive && !root.isSettingsActive && !root.isFollowStreamActive && !root.isResizeModeActive
 
         ShortcutBadge {
             keyText: "Y"
@@ -287,6 +320,12 @@ Item {
             keyText: "C"
             labelText: "Clear"
             onClicked: root.controller.clearFilter()
+        }
+        ShortcutBadge {
+            visible: root.width >= 108 || root.isZoomed
+            keyText: "Z"
+            labelText: root.isZoomed ? "Unzoom" : "Zoom"
+            onClicked: root.zoomClicked()
         }
         ShortcutBadge {
             visible: root.width >= 95

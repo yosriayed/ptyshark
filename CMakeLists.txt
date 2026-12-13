@@ -48,6 +48,34 @@ else()
     FetchContent_MakeAvailable(qmltui)
 endif()
 
+set(QMLTUI_DOCK_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(QMLTUI_DOCK_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(QMLTUI_DOCK_INSTALL OFF CACHE BOOL "" FORCE)
+set(QMLTUI_DOCK_GIT_REPOSITORY "https://github.com/qmltui/dock.git"
+    CACHE STRING "QmlTui.Dock git repository URL when fetched via FetchContent")
+set(QMLTUI_DOCK_GIT_TAG "main"
+    CACHE STRING "QmlTui.Dock git branch, tag, or commit when fetched via FetchContent")
+
+if(NOT FETCHCONTENT_SOURCE_DIR_QMLTUI_DOCK)
+    find_package(QmlTuiDock 0.6 CONFIG QUIET)
+endif()
+
+if(QmlTuiDock_FOUND)
+    message(STATUS "Found QmlTuiDock ${QmlTuiDock_VERSION}: ${QmlTuiDock_DIR}")
+else()
+    message(STATUS
+        "QmlTuiDock >= 0.6 was not found (set QmlTuiDock_DIR or CMAKE_PREFIX_PATH to use a system install); "
+        "using FetchContent (${QMLTUI_DOCK_GIT_REPOSITORY} @ ${QMLTUI_DOCK_GIT_TAG})")
+    include(FetchContent)
+    FetchContent_Declare(
+        qmltui_dock
+        GIT_REPOSITORY ${QMLTUI_DOCK_GIT_REPOSITORY}
+        GIT_TAG        ${QMLTUI_DOCK_GIT_TAG}
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(qmltui_dock)
+endif()
+
 set(WIRESHARK_TUI_NONGENERATED_SRC
     main.cpp
     capture_controller.cpp
@@ -126,7 +154,7 @@ target_include_directories(wstui PRIVATE
     "${CMAKE_SOURCE_DIR}/ui/qt"
 )
 target_link_libraries(wstui PRIVATE
-    Qt6::Core Qt6::Qml QmlTui::Core QmlTui::Controls qtcore_models
+    Qt6::Core Qt6::Qml QmlTui::Core QmlTui::Controls QmlTui::Dock qtcore_models
     ui capchild caputils iface_monitor wiretap epan wsutil
     ${APPLE_CORE_FOUNDATION_LIBRARY}
     ${APPLE_SYSTEM_CONFIGURATION_LIBRARY}
@@ -141,23 +169,41 @@ if(_wireshark_tui_needs_glib_moc)
     target_sources(wstui PRIVATE ${_wireshark_tui_extra_moc})
 endif()
 set(wireshark_tui_qml_args)
+set(_wireshark_tui_qml_deps)
+set(_wireshark_tui_qml_import_paths)
 get_target_property(qmltui_is_imported QmlTui::Core IMPORTED)
 if(qmltui_is_imported)
     if(QmlTui_QML_IMPORT_PATH)
-        list(APPEND wireshark_tui_qml_args IMPORT_PATH "${QmlTui_QML_IMPORT_PATH}")
+        list(APPEND _wireshark_tui_qml_import_paths "${QmlTui_QML_IMPORT_PATH}")
     endif()
-    list(APPEND wireshark_tui_qml_args
-        DEPENDENCIES
-            QmlTui
-            QmlTui.Controls
+    list(APPEND _wireshark_tui_qml_deps
+        QmlTui
+        QmlTui.Controls
     )
 else()
-    list(APPEND wireshark_tui_qml_args
-        DEPENDENCIES
-            TARGET QmlTui::Core
-            TARGET QmlTui::Controls
+    list(APPEND _wireshark_tui_qml_deps
+        TARGET QmlTui::Core
+        TARGET QmlTui::Controls
     )
 endif()
+get_target_property(qmltui_dock_is_imported QmlTui::Dock IMPORTED)
+if(qmltui_dock_is_imported)
+    if(QmlTuiDock_QML_IMPORT_PATH)
+        list(APPEND _wireshark_tui_qml_import_paths "${QmlTuiDock_QML_IMPORT_PATH}")
+    endif()
+    list(APPEND _wireshark_tui_qml_deps
+        QmlTui.Dock
+    )
+else()
+    list(APPEND _wireshark_tui_qml_deps
+        TARGET QmlTuiDock
+    )
+endif()
+if(_wireshark_tui_qml_import_paths)
+    list(REMOVE_DUPLICATES _wireshark_tui_qml_import_paths)
+    list(APPEND wireshark_tui_qml_args IMPORT_PATH ${_wireshark_tui_qml_import_paths})
+endif()
+list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(wstui
@@ -194,16 +240,30 @@ else()
             WIRESHARK_TUI_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
         )
     endif()
-    # When QmlTui is built in-tree with BUILD_SHARED_LIBS=ON, QML module plugins
-    # are loaded dynamically at runtime rather than linked by wstui.
-    # Add build-order dependencies so targeted builds (`ninja wstui`)
-    # also build the runtime plugins into ${QT_QML_OUTPUT_DIRECTORY}.
-    foreach(_qmltui_plugin IN ITEMS QmlTuiCoreplugin QmlTuiControlsplugin)
-        if(TARGET ${_qmltui_plugin})
-            add_dependencies(wstui ${_qmltui_plugin})
-        endif()
-    endforeach()
-    if(UNIX AND NOT APPLE)
+endif()
+if(qmltui_dock_is_imported)
+    if(QmlTuiDock_QML_IMPORT_PATH
+       AND NOT QmlTuiDock_QML_IMPORT_PATH STREQUAL QmlTui_QML_IMPORT_PATH)
+        target_compile_definitions(wstui PRIVATE
+            WIRESHARK_TUI_DOCK_QML_IMPORT_PATH="${QmlTuiDock_QML_IMPORT_PATH}"
+        )
+    endif()
+elseif(qmltui_is_imported AND QT_QML_OUTPUT_DIRECTORY)
+    target_compile_definitions(wstui PRIVATE
+        WIRESHARK_TUI_DOCK_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
+    )
+endif()
+# When QmlTui modules are built in-tree with BUILD_SHARED_LIBS=ON, QML module
+# plugins are loaded dynamically at runtime rather than linked by wstui.
+# Add build-order dependencies so targeted builds (`ninja wstui`)
+# also build the runtime plugins into ${QT_QML_OUTPUT_DIRECTORY}.
+foreach(_qmltui_plugin IN ITEMS QmlTuiCoreplugin QmlTuiControlsplugin QmlTuiDockplugin)
+    if(TARGET ${_qmltui_plugin})
+        add_dependencies(wstui ${_qmltui_plugin})
+    endif()
+endforeach()
+if(UNIX AND NOT APPLE)
+    if(NOT qmltui_is_imported)
         if(TARGET QmlTuiCoreplugin)
             target_link_options(QmlTuiCoreplugin PRIVATE
                 "-Wl,--disable-new-dtags"
@@ -216,6 +276,12 @@ else()
                 "-Wl,-rpath,$ORIGIN/../../../lib:$ORIGIN/../../../run"
             )
         endif()
+    endif()
+    if(NOT qmltui_dock_is_imported AND TARGET QmlTuiDockplugin)
+        target_link_options(QmlTuiDockplugin PRIVATE
+            "-Wl,--disable-new-dtags"
+            "-Wl,-rpath,$ORIGIN/../../../lib:$ORIGIN/../../../run"
+        )
     endif()
 endif()
 if(DEFINED QMLTUI_INSTALL_QMLDIR AND QMLTUI_INSTALL_QMLDIR)

@@ -48,6 +48,8 @@ jobs:
           echo "wireshark_ref=${WIRESHARK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qmltui_url=${QMLTUI_GIT_URL}" >> "$GITHUB_OUTPUT"
           echo "qmltui_ref=${QMLTUI_GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_ref=${QMLTUI_DOCK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qt_version=${QT_CI_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Install build & packaging dependencies
@@ -65,7 +67,7 @@ jobs:
         with:
           version: ${{ steps.versions.outputs.qt_version }}
           arch: ${{ matrix.qt_arch }}
-          archives: qtbase qtdeclarative
+          cache: true
 
       - name: Clone Wireshark source
         run: |
@@ -76,6 +78,8 @@ jobs:
         env:
           QMLTUI_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_url }}
           QMLTUI_GIT_TAG: ${{ steps.versions.outputs.qmltui_ref }}
+          QMLTUI_DOCK_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_dock_url }}
+          QMLTUI_DOCK_GIT_TAG: ${{ steps.versions.outputs.qmltui_dock_ref }}
         run: |
           ./scripts/package.sh \
             "${RUNNER_TEMP}/wireshark" \
@@ -151,6 +155,8 @@ jobs:
           echo "wireshark_ref=${WIRESHARK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qmltui_url=${QMLTUI_GIT_URL}" >> "$GITHUB_OUTPUT"
           echo "qmltui_ref=${QMLTUI_GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}" >> "$GITHUB_OUTPUT"
+          echo "qmltui_dock_ref=${QMLTUI_DOCK_GIT_REF}" >> "$GITHUB_OUTPUT"
           echo "qt_version=${QT_CI_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Install Wireshark C build dependencies via Homebrew
@@ -162,7 +168,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ steps.versions.outputs.qt_version }}
-          archives: qtbase qtdeclarative
+          cache: true
 
       - name: Clone Wireshark source
         run: |
@@ -174,6 +180,8 @@ jobs:
           CMAKE_OSX_DEPLOYMENT_TARGET: "14.0"
           QMLTUI_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_url }}
           QMLTUI_GIT_TAG: ${{ steps.versions.outputs.qmltui_ref }}
+          QMLTUI_DOCK_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_dock_url }}
+          QMLTUI_DOCK_GIT_TAG: ${{ steps.versions.outputs.qmltui_dock_ref }}
         run: |
           ./scripts/package.sh \
             "${RUNNER_TEMP}/wireshark" \
