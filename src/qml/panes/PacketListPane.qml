@@ -44,7 +44,9 @@ TableView {
     selectedTextColor: Theme.selectedFg
     stretchLastColumn: true
     selectedRow: packets.controller.selectedRow
-    columns: packets.controller.columns(packets.width)
+    columns: packets.controller.columnsForLayout(packets.width, packets.controller.sortColumn, packets.controller.sortOrder)
+
+    onHeaderClicked: column => packets.controller.sortByColumn(column)
 
     Keys.priority: Keys.BeforeItem
     Keys.onUpPressed: event => {

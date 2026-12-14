@@ -3,6 +3,7 @@
 
 #include "core/capture_controller.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -33,6 +34,11 @@ CaptureController::CaptureController(QObject *parent)
     telemetry_.bindCapture(&capture_);
 
     connect(&packets_, &PacketListProxyModel::statusMessage, this, &CaptureController::report);
+    connect(&packets_, &PacketListProxyModel::sortStarted, this,
+            [this](const QString &msg, bool *stopFlag) { beginProgress(msg, stopFlag != nullptr, stopFlag); });
+    connect(&packets_, &PacketListProxyModel::sortProgress, this,
+            [this](int percent) { updateProgress(percent, QStringLiteral("%1%").arg(std::clamp(percent, 0, 100))); });
+    connect(&packets_, &PacketListProxyModel::sortFinished, this, [this]() { endProgress(); });
     connect(&packets_, &QAbstractItemModel::rowsInserted, this, &CaptureController::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::rowsRemoved, this, &CaptureController::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::modelReset, this, &CaptureController::syncVisibleCount);
@@ -153,8 +159,91 @@ bool CaptureController::onTerminalSelectFrame(struct _frame_data *fdata)
     if (row < 0) {
         return false;
     }
-    selectRow(row);
+    selectRowInternal(row);
     return selectedRow_ == row;
+}
+
+void CaptureController::onTerminalProgressBegin(const QString &task, bool cancellable, bool *stopFlag)
+{
+    beginProgress(task, cancellable, stopFlag);
+}
+
+void CaptureController::onTerminalProgressUpdate(int percent, const QString &status)
+{
+    updateProgress(percent, status);
+}
+
+void CaptureController::onTerminalProgressEnd()
+{
+    endProgress();
+}
+
+void CaptureController::beginProgress(const QString &task, bool cancellable, bool *stopFlag)
+{
+    progressActive_ = true;
+    progressTask_ = task.isEmpty() ? QStringLiteral("Working") : task;
+    progressStatus_.clear();
+    progressPercent_ = 0;
+    progressCancellable_ = cancellable && (stopFlag != nullptr);
+    progressCancelled_ = false;
+    lastOpCancelled_ = false;
+    progressStopFlag_ = stopFlag;
+    progressPumpTimer_.start();
+    report(progressTask_);
+    emit progressChanged();
+}
+
+void CaptureController::updateProgress(int percent, const QString &status)
+{
+    const int clamped = std::clamp(percent, 0, 100);
+    progressPercent_ = clamped;
+    if (!status.isEmpty()) {
+        progressStatus_ = status;
+    }
+    if (!progressCancelled_) {
+        const QString msg = progressStatus_.isEmpty()
+                                ? QStringLiteral("%1 (%2%)").arg(progressTask_).arg(progressPercent_)
+                                : QStringLiteral("%1: %2").arg(progressTask_, progressStatus_);
+        report(msg);
+    }
+    emit progressChanged();
+
+    if (!pumpingEvents_ && QCoreApplication::instance() != nullptr &&
+        (!progressPumpTimer_.isValid() || progressPumpTimer_.elapsed() >= 25)) {
+        pumpingEvents_ = true;
+        const auto resetPump = qScopeGuard([this] { pumpingEvents_ = false; });
+        progressPumpTimer_.restart();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+}
+
+void CaptureController::endProgress()
+{
+    if (!progressActive_ && !progressStopFlag_) {
+        return;
+    }
+    lastOpCancelled_ = progressCancelled_;
+    progressActive_ = false;
+    progressCancellable_ = false;
+    progressCancelled_ = false;
+    progressPercent_ = 0;
+    progressTask_.clear();
+    progressStatus_.clear();
+    progressStopFlag_ = nullptr;
+    emit progressChanged();
+}
+
+bool CaptureController::cancelOperation()
+{
+    if (!progressActive_ || !progressCancellable_ || !progressStopFlag_) {
+        return false;
+    }
+    *progressStopFlag_ = true;
+    progressCancelled_ = true;
+    progressStatus_ = QStringLiteral("Cancelling...");
+    report(QStringLiteral("Cancelling %1...").arg(progressTask_));
+    emit progressChanged();
+    return true;
 }
 
 bool CaptureController::onTerminalSelectFieldInfo(struct field_info *fi)
@@ -281,6 +370,7 @@ void CaptureController::clearSelection()
     }
     selectedRow_ = -1;
     emit selectedPacketChanged();
+    emit packetFlagsChanged();
     emit streamInfoChanged();
 }
 
@@ -306,6 +396,11 @@ void CaptureController::close()
         filter_.clear();
         emit filterChanged();
     }
+    if (sortColumn_ != -1 || sortOrder_ != Qt::AscendingOrder) {
+        sortColumn_ = -1;
+        sortOrder_ = Qt::AscendingOrder;
+        emit sortChanged();
+    }
     setFilename(QString());
     telemetry_.clearTimings();
     setBusy(false);
@@ -314,6 +409,7 @@ void CaptureController::close()
     telemetry_.syncTotalBytes();
     emit totalCountChanged();
     syncVisibleCount();
+    emit packetFlagsChanged();
     emit unsavedStateChanged();
 }
 
@@ -480,8 +576,16 @@ bool CaptureController::open(const QString &path)
     if (result != CF_READ_OK) {
         if (capture_.state == FILE_CLOSED) {
             setFilename(QString());
+            clearSelection();
+        } else if (capture_.stop_flag && packets_.rowCount() > 0) {
+            telemetry_.setLoadMs(timer.elapsed());
+            telemetry_.updateFromDistribution();
+            selectRow(0);
+            emit unsavedStateChanged();
+            report(QStringLiteral("Loading cancelled (%1 packets loaded)").arg(capture_.count));
+        } else {
+            clearSelection();
         }
-        clearSelection();
         return false;
     }
     const qint64 elapsed = timer.elapsed();
@@ -538,10 +642,16 @@ void CaptureController::selectRow(int row)
     if (busy_) {
         return;
     }
+    selectRowInternal(row);
+}
+
+void CaptureController::selectRowInternal(int row)
+{
     frame_data *frame = (row >= 0 && row < packets_.rowCount()) ? packets_.getRowFdata(row) : nullptr;
     if (frame && row == selectedRow_ && capture_.current_frame == frame && capture_.edt) {
         return;
     }
+    const bool wasBusy = busy_;
     setBusy(true);
     if (frame) {
         // Detach protocol tree before cf_select_packet() frees the previous epan_dissect_t.
@@ -553,6 +663,7 @@ void CaptureController::selectRow(int row)
             updateDataSourcesFromEdt(frame);
             followStream_.invalidateStreamInfoCache();
             emit selectedPacketChanged();
+            emit packetFlagsChanged();
             emit streamInfoChanged();
         } else {
             clearSelection();
@@ -560,7 +671,7 @@ void CaptureController::selectRow(int row)
     } else {
         clearSelection();
     }
-    setBusy(false);
+    setBusy(wasBusy);
 }
 
 bool CaptureController::applyFilter(const QString &filter)
@@ -587,6 +698,11 @@ bool CaptureController::applyFilter(const QString &filter)
     const auto result = cf_filter_packets(&capture_, expression.data(), false);
     packets_.flushVisibleRows();
     packet_source_.invalidateAllColumnStrings();
+    if (sortColumn_ != -1 || sortOrder_ != Qt::AscendingOrder) {
+        sortColumn_ = -1;
+        sortOrder_ = Qt::AscendingOrder;
+        emit sortChanged();
+    }
     setBusy(false);
     syncVisibleCount();
     if (result != CF_OK) {
@@ -604,8 +720,14 @@ bool CaptureController::applyFilter(const QString &filter)
         row = 0;
     }
     selectRow(row);
-    report(
-        QStringLiteral("%1 / %2 packets | filter in %3 ms").arg(packets_.rowCount()).arg(capture_.count).arg(elapsed));
+    if (capture_.stop_flag) {
+        report(QStringLiteral("Filter cancelled (%1 / %2 packets)").arg(packets_.rowCount()).arg(capture_.count));
+    } else {
+        report(QStringLiteral("%1 / %2 packets | filter in %3 ms")
+                   .arg(packets_.rowCount())
+                   .arg(capture_.count)
+                   .arg(elapsed));
+    }
     return true;
 }
 
@@ -689,7 +811,7 @@ bool CaptureController::followCurrentStream()
 }
 
 QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDirection direction,
-                                                Wstui::FollowFormat format, const QString &protocol)
+                                                Wstui::FollowFormat format, const QString &protocol, int maxLines)
 {
     if (busy_) {
         return {{QStringLiteral("valid"), false}};
@@ -705,7 +827,33 @@ QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDi
     req.direction = direction;
     req.format = format;
     req.protocol = protocol;
+    req.maxLines = maxLines;
     auto res = followStream_.followStreamData(req);
+    setBusy(false);
+    return res;
+}
+
+QVariantMap CaptureController::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+                                                  Wstui::FollowDirection direction, Wstui::FollowFormat format,
+                                                  const QString &protocol)
+{
+    if (busy_) {
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("exists"), false},
+                {QStringLiteral("error"), QStringLiteral("Capture controller is busy")}};
+    }
+    setBusy(true);
+    FollowStreamRequest req;
+    req.capture = &capture_;
+    req.selectedRow = selectedRow_;
+    req.rowCount = packets_.rowCount();
+    req.busy = false;
+    req.initialized = runtime_.isInitialized();
+    req.streamIndex = streamIndex;
+    req.direction = direction;
+    req.format = format;
+    req.protocol = protocol;
+    auto res = followStream_.exportFollowStream(req, savePath, allowOverwrite);
     setBusy(false);
     return res;
 }
@@ -777,6 +925,11 @@ QModelIndex CaptureController::selectByteAt(int offset)
 
 QVariantList CaptureController::columns(int width) const
 {
+    return columnsForLayout(width, sortColumn_, static_cast<int>(sortOrder_));
+}
+
+QVariantList CaptureController::columnsForLayout(int width, int sortColumn, int sortOrder) const
+{
     QVariantList columns;
     int remaining = width;
     int infoColumn = -1;
@@ -811,8 +964,12 @@ QVariantList CaptureController::columns(int width) const
             break;
         }
         remaining -= cells;
+        QString title = packets_.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
+        if (col == sortColumn) {
+            title += (sortOrder == static_cast<int>(Qt::DescendingOrder)) ? QStringLiteral(" ▼") : QStringLiteral(" ▲");
+        }
         columns.append(QVariantMap{
-            {QStringLiteral("title"), packets_.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString()},
+            {QStringLiteral("title"), title},
             {QStringLiteral("width"), cells},
             {QStringLiteral("leftPadding"), 0},
             {QStringLiteral("rightPadding"), 1},
@@ -824,6 +981,187 @@ QVariantList CaptureController::columns(int width) const
         columns[infoColumn] = info;
     }
     return columns;
+}
+
+void CaptureController::sortByColumn(int column)
+{
+    if (busy_ || capture_.state == FILE_CLOSED || column < 0 || column >= packets_.columnCount()) {
+        return;
+    }
+    const Qt::SortOrder nextOrder =
+        (sortColumn_ == column && sortOrder_ == Qt::AscendingOrder) ? Qt::DescendingOrder : Qt::AscendingOrder;
+
+    const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    lastOpCancelled_ = false;
+    setBusy(true);
+    packets_.sort(column, nextOrder);
+    setBusy(false);
+
+    if (lastOpCancelled_) {
+        return;
+    }
+
+    sortColumn_ = column;
+    sortOrder_ = nextOrder;
+    emit sortChanged();
+
+    if (prevFrame > 0) {
+        const int nextRow = packets_.packetNumberToRow(prevFrame);
+        if (nextRow >= 0 && nextRow != selectedRow_) {
+            selectedRow_ = nextRow;
+            emit selectedPacketChanged();
+        }
+    }
+
+    const QString colTitle = packets_.headerData(column, Qt::Horizontal, Qt::DisplayRole).toString();
+    report(QStringLiteral("Sorted by %1 (%2)")
+               .arg(colTitle,
+                    nextOrder == Qt::DescendingOrder ? QStringLiteral("descending") : QStringLiteral("ascending")));
+}
+
+void CaptureController::cycleSortColumn()
+{
+    if (busy_ || capture_.state == FILE_CLOSED) {
+        return;
+    }
+    const int colCount = packets_.columnCount();
+    if (colCount <= 0) {
+        return;
+    }
+    const int nextCol = (sortColumn_ + 1) % colCount;
+    sortByColumn(nextCol);
+}
+
+void CaptureController::toggleSortOrder()
+{
+    if (sortColumn_ < 0) {
+        sortByColumn(0);
+        if (sortColumn_ == 0 && sortOrder_ == Qt::AscendingOrder) {
+            sortByColumn(0);
+        }
+        return;
+    }
+    sortByColumn(sortColumn_);
+}
+
+void CaptureController::resetSort()
+{
+    if (busy_ || capture_.state == FILE_CLOSED) {
+        return;
+    }
+    if (sortColumn_ == -1) {
+        return;
+    }
+    const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    lastOpCancelled_ = false;
+    setBusy(true);
+    packets_.sort(0, Qt::AscendingOrder);
+    setBusy(false);
+
+    if (lastOpCancelled_) {
+        return;
+    }
+
+    sortColumn_ = -1;
+    sortOrder_ = Qt::AscendingOrder;
+    emit sortChanged();
+
+    if (prevFrame > 0) {
+        const int nextRow = packets_.packetNumberToRow(prevFrame);
+        if (nextRow >= 0 && nextRow != selectedRow_) {
+            selectedRow_ = nextRow;
+            emit selectedPacketChanged();
+        }
+    }
+    report(QStringLiteral("Restored default frame order"));
+}
+
+bool CaptureController::toggleMarkSelected()
+{
+    if (busy_ || capture_.state == FILE_CLOSED || selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
+        return false;
+    }
+    const QModelIndex proxyIdx = packets_.index(selectedRow_, 0);
+    const QModelIndex srcIdx = packets_.mapToSource(proxyIdx);
+    if (!srcIdx.isValid()) {
+        return false;
+    }
+    frame_data *fdata = packets_.getRowFdata(selectedRow_);
+    if (!fdata) {
+        return false;
+    }
+    packet_source_.toggleFrameMark({srcIdx});
+    emit packetFlagsChanged();
+    report(fdata->marked ? QStringLiteral("Marked Frame #%1").arg(fdata->num)
+                         : QStringLiteral("Unmarked Frame #%1").arg(fdata->num));
+    return true;
+}
+
+bool CaptureController::toggleIgnoreSelected()
+{
+    if (busy_ || capture_.state == FILE_CLOSED || selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
+        return false;
+    }
+    const QModelIndex proxyIdx = packets_.index(selectedRow_, 0);
+    const QModelIndex srcIdx = packets_.mapToSource(proxyIdx);
+    if (!srcIdx.isValid()) {
+        return false;
+    }
+    frame_data *fdata = packets_.getRowFdata(selectedRow_);
+    if (!fdata) {
+        return false;
+    }
+    packet_source_.toggleFrameIgnore({srcIdx});
+    emit packetFlagsChanged();
+    report(fdata->ignored ? QStringLiteral("Ignored Frame #%1").arg(fdata->num)
+                          : QStringLiteral("Unignored Frame #%1").arg(fdata->num));
+    return true;
+}
+
+void CaptureController::clearAllMarks()
+{
+    if (busy_ || capture_.state == FILE_CLOSED || capture_.marked_count == 0) {
+        return;
+    }
+    QVector<PacketListRecord *> allRecords;
+    const int total = packet_source_.rowCount();
+    allRecords.reserve(total);
+    for (int r = 0; r < total; ++r) {
+        if (PacketListRecord *rec = packet_source_.physicalRecordAt(r)) {
+            if (rec->frameData() && rec->frameData()->marked) {
+                allRecords.append(rec);
+            }
+        }
+    }
+    if (!allRecords.isEmpty()) {
+        packet_source_.setFrameMark(allRecords, false);
+        packet_source_.notifyStyleChanged();
+        emit packetFlagsChanged();
+        report(QStringLiteral("Cleared all marked packets"));
+    }
+}
+
+void CaptureController::clearAllIgnores()
+{
+    if (busy_ || capture_.state == FILE_CLOSED || capture_.ignored_count == 0) {
+        return;
+    }
+    QVector<PacketListRecord *> allRecords;
+    const int total = packet_source_.rowCount();
+    allRecords.reserve(total);
+    for (int r = 0; r < total; ++r) {
+        if (PacketListRecord *rec = packet_source_.physicalRecordAt(r)) {
+            if (rec->frameData() && rec->frameData()->ignored) {
+                allRecords.append(rec);
+            }
+        }
+    }
+    if (!allRecords.isEmpty()) {
+        packet_source_.setFrameIgnore(allRecords, false);
+        packet_source_.notifyStyleChanged();
+        emit packetFlagsChanged();
+        report(QStringLiteral("Cleared all ignored packets"));
+    }
 }
 
 QString CaptureController::selectedPacketSummary() const

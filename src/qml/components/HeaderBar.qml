@@ -66,11 +66,19 @@ Panel {
             width: 16
             height: 1
             points: root.telemetry.rateHistory
+            lowColor: Theme.sparkLow
+            mediumColor: Theme.sparkMedium
+            elevatedColor: Theme.sparkElevated
+            highColor: Theme.sparkHigh
+            criticalColor: Theme.sparkCritical
         }
 
         Text {
             id: statusText
             text: {
+                if (root.controller.progressActive) {
+                    return root.controller.progressCancellable ? qsTr("[%1% · Esc Cancel]").arg(root.controller.progressPercent) : qsTr("[%1%]").arg(root.controller.progressPercent);
+                }
                 if (root.liveCapture.capturing) {
                     return root.following ? qsTr("[● Live]") : qsTr("[● Live (paused)]");
                 }
@@ -84,6 +92,9 @@ Panel {
             }
             textFormat: Text.PlainText
             color: {
+                if (root.controller.progressActive) {
+                    return Theme.accentAmber;
+                }
                 if (root.liveCapture.capturing) {
                     return root.following ? Theme.accentGreen : Theme.accentAmber;
                 }
@@ -172,6 +183,35 @@ Panel {
         Text {
             visible: (root.telemetry.loadMs > 0 || root.telemetry.filterMs > 0) && root.width >= LayoutMetrics.headerTimingWidth
             text: root.telemetry.filterMs > 0 ? qsTr("Filter: %1ms").arg(root.telemetry.filterMs) : qsTr("Load: %1ms").arg(root.telemetry.loadMs)
+            textFormat: Text.PlainText
+            color: Theme.textDim
+        }
+
+        Text {
+            visible: root.controller.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: "│"
+            textFormat: Text.PlainText
+            color: Theme.divLine
+        }
+
+        Text {
+            visible: root.controller.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: qsTr("Marked: %1").arg(root.controller.markedCount)
+            textFormat: Text.PlainText
+            color: Theme.accentAmber
+            bold: true
+        }
+
+        Text {
+            visible: root.controller.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: "│"
+            textFormat: Text.PlainText
+            color: Theme.divLine
+        }
+
+        Text {
+            visible: root.controller.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: qsTr("Ignored: %1").arg(root.controller.ignoredCount)
             textFormat: Text.PlainText
             color: Theme.textDim
         }

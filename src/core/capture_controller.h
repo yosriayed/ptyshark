@@ -4,6 +4,7 @@
 #include <config.h>
 
 #include <QAbstractItemModel>
+#include <QElapsedTimer>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
@@ -50,6 +51,11 @@ class CaptureController : public QObject, private TerminalCallbackSink
     Q_PROPERTY(PacketSearchController *search READ search CONSTANT FINAL)
 
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
+    Q_PROPERTY(bool progressActive READ progressActive NOTIFY progressChanged FINAL)
+    Q_PROPERTY(QString progressTask READ progressTask NOTIFY progressChanged FINAL)
+    Q_PROPERTY(QString progressStatus READ progressStatus NOTIFY progressChanged FINAL)
+    Q_PROPERTY(int progressPercent READ progressPercent NOTIFY progressChanged FINAL)
+    Q_PROPERTY(bool progressCancellable READ progressCancellable NOTIFY progressChanged FINAL)
     Q_PROPERTY(bool hasUnsavedData READ hasUnsavedData NOTIFY unsavedStateChanged FINAL)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString filter READ filter NOTIFY filterChanged FINAL)
@@ -62,6 +68,12 @@ class CaptureController : public QObject, private TerminalCallbackSink
     Q_PROPERTY(QString selectedStream READ selectedStream NOTIFY streamInfoChanged FINAL)
     Q_PROPERTY(int selectedStreamId READ selectedStreamId NOTIFY streamInfoChanged FINAL)
     Q_PROPERTY(QString selectedStreamProto READ selectedStreamProto NOTIFY streamInfoChanged FINAL)
+    Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged FINAL)
+    Q_PROPERTY(int sortOrder READ sortOrder NOTIFY sortChanged FINAL)
+    Q_PROPERTY(int markedCount READ markedCount NOTIFY packetFlagsChanged FINAL)
+    Q_PROPERTY(int ignoredCount READ ignoredCount NOTIFY packetFlagsChanged FINAL)
+    Q_PROPERTY(bool selectedMarked READ selectedMarked NOTIFY packetFlagsChanged FINAL)
+    Q_PROPERTY(bool selectedIgnored READ selectedIgnored NOTIFY packetFlagsChanged FINAL)
     Q_PROPERTY(QString logPath READ logPath WRITE setLogPath NOTIFY logPathChanged FINAL)
     Q_PROPERTY(bool noMouse READ noMouse WRITE setNoMouse NOTIFY noMouseChanged FINAL)
 
@@ -90,6 +102,11 @@ public:
 
     bool busy() const { return busy_; }
     void setBusy(bool busy);
+    bool progressActive() const { return progressActive_; }
+    QString progressTask() const { return progressTask_; }
+    QString progressStatus() const { return progressStatus_; }
+    int progressPercent() const { return progressPercent_; }
+    bool progressCancellable() const { return progressCancellable_; }
     bool hasUnsavedData() const;
 
     QString status() const { return status_; }
@@ -103,6 +120,12 @@ public:
     QString selectedStream() const;
     int selectedStreamId() const;
     QString selectedStreamProto() const;
+    int sortColumn() const { return sortColumn_; }
+    int sortOrder() const { return static_cast<int>(sortOrder_); }
+    int markedCount() const { return static_cast<int>(capture_.marked_count); }
+    int ignoredCount() const { return static_cast<int>(capture_.ignored_count); }
+    bool selectedMarked() const { return capture_.current_frame && capture_.current_frame->marked; }
+    bool selectedIgnored() const { return capture_.current_frame && capture_.current_frame->ignored; }
 
     QString logPath() const { return logPath_; }
     void setLogPath(const QString &path);
@@ -119,19 +142,34 @@ public:
     Q_INVOKABLE bool clearFilter() { return applyFilter(QString()); }
     Q_INVOKABLE void report(const QString &message);
     Q_INVOKABLE QVariantList columns(int width) const;
+    Q_INVOKABLE QVariantList columnsForLayout(int width, int sortColumn, int sortOrder) const;
+    Q_INVOKABLE void sortByColumn(int column);
+    Q_INVOKABLE void cycleSortColumn();
+    Q_INVOKABLE void toggleSortOrder();
+    Q_INVOKABLE void resetSort();
+    Q_INVOKABLE bool toggleMarkSelected();
+    Q_INVOKABLE bool toggleIgnoreSelected();
+    Q_INVOKABLE void clearAllMarks();
+    Q_INVOKABLE void clearAllIgnores();
     Q_INVOKABLE bool followCurrentStream();
     Q_INVOKABLE QModelIndex findFieldAtOffset(int offset) const;
     Q_INVOKABLE QModelIndex selectByteAt(int offset);
+    Q_INVOKABLE bool cancelOperation();
     Q_INVOKABLE QString selectedPacketSummary() const;
 
     QVariantMap followStreamData(int streamIndex = -1, Wstui::FollowDirection direction = Wstui::FollowDirection::Both,
                                  Wstui::FollowFormat format = Wstui::FollowFormat::Ascii,
-                                 const QString &protocol = QString());
+                                 const QString &protocol = QString(),
+                                 int maxLines = FollowStreamService::kDefaultPreviewLines);
+    QVariantMap exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+                                   Wstui::FollowDirection direction, Wstui::FollowFormat format,
+                                   const QString &protocol);
 
     void clearSelection();
 
 signals:
     void busyChanged();
+    void progressChanged();
     void unsavedStateChanged();
     void statusChanged();
     void filterChanged();
@@ -140,6 +178,8 @@ signals:
     void visibleCountChanged();
     void selectedPacketChanged();
     void streamInfoChanged();
+    void sortChanged();
+    void packetFlagsChanged();
     void logPathChanged();
     void noMouseChanged();
     void matchedFieldRequested(const QModelIndex &index);
@@ -155,7 +195,14 @@ private:
     void onTerminalPacketListThawed() override;
     bool onTerminalSelectFrame(struct _frame_data *fdata) override;
     bool onTerminalSelectFieldInfo(struct field_info *fi) override;
+    void onTerminalProgressBegin(const QString &task, bool cancellable, bool *stopFlag) override;
+    void onTerminalProgressUpdate(int percent, const QString &status) override;
+    void onTerminalProgressEnd() override;
 
+    void beginProgress(const QString &task, bool cancellable, bool *stopFlag);
+    void updateProgress(int percent, const QString &status);
+    void endProgress();
+    void selectRowInternal(int row);
     void setFilename(const QString &name);
     void syncVisibleCount();
     void updateDataSourcesFromEdt(const frame_data *frame);
@@ -186,7 +233,19 @@ private:
     QString logPath_;
     int selectedRow_ = -1;
     int lastVisibleCount_ = 0;
+    int sortColumn_ = -1;
+    Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
+    bool lastOpCancelled_ = false;
     bool busy_ = false;
+    bool progressActive_ = false;
+    bool progressCancellable_ = false;
+    bool progressCancelled_ = false;
+    bool pumpingEvents_ = false;
+    int progressPercent_ = 0;
+    QString progressTask_;
+    QString progressStatus_;
+    bool *progressStopFlag_ = nullptr;
+    QElapsedTimer progressPumpTimer_;
     bool noMouse_ = false;
     bool cfCallbackRegistered_ = false;
     quint64 reportSerial_ = 0;

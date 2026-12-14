@@ -18,6 +18,18 @@ public:
     virtual void onTerminalPacketListThawed() = 0;
     virtual bool onTerminalSelectFrame(struct _frame_data *fdata) = 0;
     virtual bool onTerminalSelectFieldInfo(struct field_info *fi) = 0;
+    virtual void onTerminalProgressBegin(const QString &task, bool cancellable, bool *stopFlag)
+    {
+        Q_UNUSED(task);
+        Q_UNUSED(cancellable);
+        Q_UNUSED(stopFlag);
+    }
+    virtual void onTerminalProgressUpdate(int percent, const QString &status)
+    {
+        Q_UNUSED(percent);
+        Q_UNUSED(status);
+    }
+    virtual void onTerminalProgressEnd() {}
 };
 
 void setTerminalCallbackSink(TerminalCallbackSink *sink);

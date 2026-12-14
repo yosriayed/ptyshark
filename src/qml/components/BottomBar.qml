@@ -9,6 +9,7 @@ Item {
     id: root
 
     enum Mode {
+        Progress,
         Filter,
         Find,
         GoTo,
@@ -19,6 +20,8 @@ Item {
     required property LiveCaptureController liveCapture
     property string selectedStream: ""
     property bool hasFilter: false
+    property bool isProgressActive: false
+    property bool isProgressCancellable: false
     property bool isFilterActive: false
     property bool isFindActive: false
     property bool isGoToActive: false
@@ -28,6 +31,9 @@ Item {
     property bool modalActive: false
 
     readonly property int mode: {
+        if (root.isProgressActive) {
+            return BottomBar.Mode.Progress;
+        }
         if (root.isFilterActive) {
             return BottomBar.Mode.Filter;
         }
@@ -45,6 +51,20 @@ Item {
 
     readonly property var actions: {
         switch (root.mode) {
+        case BottomBar.Mode.Progress:
+            return root.isProgressCancellable ? [
+                {
+                    key: qsTr("Esc"),
+                    label: qsTr("Cancel Operation"),
+                    action: "cancelOperation"
+                }
+            ] : [
+                {
+                    key: qsTr("Working…"),
+                    label: "",
+                    action: ""
+                }
+            ];
         case BottomBar.Mode.Filter:
             return [
                 {

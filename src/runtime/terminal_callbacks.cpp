@@ -3,6 +3,8 @@
 
 #include "runtime/terminal_callbacks.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdarg>
 
 #include "fileset.h"
@@ -18,6 +20,8 @@
 
 struct progdlg {
     QString task;
+    bool cancellable = false;
+    bool *stopFlag = nullptr;
 };
 
 namespace
@@ -132,29 +136,43 @@ bool packet_list_multi_select_active()
 void packet_list_recent_write_all(FILE *) {}
 void main_window_update() {}
 void color_filter_add_cb(color_filter_t *, void *) {}
-progdlg_t *create_progress_dlg(void *, const char *task, const char *, bool, bool *)
+progdlg_t *create_progress_dlg(void *, const char *task, const char *item, bool, bool *stopFlag)
 {
-    auto *dlg = new progdlg{QString::fromUtf8(task ? task : "Loading")};
+    QString title = (task && task[0] != '\0') ? QString::fromUtf8(task) : QStringLiteral("Loading");
+    if (item && item[0] != '\0') {
+        title += QLatin1Char(' ') + QString::fromUtf8(item);
+    }
+    auto *dlg = new progdlg{std::move(title), stopFlag != nullptr, stopFlag};
     if (g_terminalSink) {
-        g_terminalSink->onTerminalReport(dlg->task);
+        g_terminalSink->onTerminalProgressBegin(dlg->task, dlg->cancellable, stopFlag);
     }
     return dlg;
 }
-progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bool s, bool *stop, float)
+progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bool s, bool *stop, float progress)
 {
-    return create_progress_dlg(w, t, i, s, stop);
+    progdlg_t *dlg = create_progress_dlg(w, t, i, s, stop);
+    update_progress_dlg(dlg, progress, nullptr);
+    return dlg;
 }
-void update_progress_dlg(progdlg_t *dlg, float, const char *status)
+void update_progress_dlg(progdlg_t *dlg, float percentage, const char *status)
 {
     if (!dlg) {
         return;
     }
     if (g_terminalSink) {
-        g_terminalSink->onTerminalReport(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
+        const float clamped = std::clamp(percentage, 0.0f, 1.0f);
+        const int percent = static_cast<int>(std::lround(clamped * 100.0f));
+        g_terminalSink->onTerminalProgressUpdate(percent, status ? QString::fromUtf8(status) : QString());
     }
 }
 void destroy_progress_dlg(progdlg_t *dlg)
 {
+    if (!dlg) {
+        return;
+    }
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalProgressEnd();
+    }
     delete dlg;
 }
 void *simple_dialog(ESD_TYPE_E, int, const char *format, ...)

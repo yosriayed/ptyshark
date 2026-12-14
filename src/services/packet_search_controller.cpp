@@ -183,10 +183,19 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
     cf->dir = forward ? SD_FORWARD : SD_BACKWARD;
     cf->search_pos = 0;
     cf->search_in_progress = true;
+    cf->stop_flag = false;
     g_free(cf->sfilter);
     cf->sfilter = g_strdup(queryUtf8.constData());
 
-    const auto finishSearch = qScopeGuard([cf] { cf->search_in_progress = false; });
+    if (host_.setBusy) {
+        host_.setBusy(true);
+    }
+    const auto finishSearch = qScopeGuard([this, cf] {
+        cf->search_in_progress = false;
+        if (host_.setBusy) {
+            host_.setBusy(false);
+        }
+    });
 
     bool found = false;
     if (mode == Wstui::FindMode::DisplayFilter) {
@@ -236,6 +245,15 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
                                       : QStringLiteral("Match found"));
         }
         return true;
+    }
+
+    if (cf->stop_flag) {
+        const QString cancelledMsg = QStringLiteral("Search cancelled");
+        setSearchResult(false, cancelledMsg);
+        if (host_.report) {
+            host_.report(cancelledMsg);
+        }
+        return false;
     }
 
     QString notFoundMsg;
