@@ -13,10 +13,13 @@
 
 #include "tui_proto_tree_model.h"
 
+#include <ui/qt/utils/proto_node.h>
+
 TuiProtoTreeModel::TuiProtoTreeModel(QObject *parent) : ProtoTreeModel(parent)
 {
     connect(this, &QAbstractItemModel::modelReset, this, [this]() {
         primary_tvb_ = has_pending_primary_tvb_ ? pending_primary_tvb_ : nullptr;
+        primary_ds_ = primary_tvb_ ? tvb_get_ds_tvb(primary_tvb_) : nullptr;
         pending_primary_tvb_ = nullptr;
         has_pending_primary_tvb_ = false;
     });
@@ -43,21 +46,33 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
     const int fieldLengthRole = static_cast<int>(ProtoTreeRole::FieldLength);
     if (role == fieldStartRole || role == fieldLengthRole) {
         ProtoNode *index_node = protoNodeFromIndex(index);
-        if (!index_node) {
+        if (!index_node || !index_node->isValid()) {
             return role == fieldStartRole ? -1 : 0;
         }
-        FieldInformation finfo(index_node);
-        if (!finfo.isValid() || !finfo.fieldInfo() || !finfo.fieldInfo()->ds_tvb) {
+        proto_node *pnode = index_node->protoNode();
+        field_info *fi = pnode ? pnode->finfo : nullptr;
+        if (!fi || !fi->hfinfo || !fi->ds_tvb) {
             return role == fieldStartRole ? -1 : 0;
         }
-        if (primary_tvb_) {
-            tvbuff_t *primary_ds = tvb_get_ds_tvb(primary_tvb_);
-            if (primary_ds && finfo.fieldInfo()->ds_tvb != primary_ds) {
-                return role == fieldStartRole ? -1 : 0;
+        const bool hasLabel = (fi->hfinfo->blurb != nullptr && fi->hfinfo->blurb[0] != '\0') ||
+                              (fi->hfinfo->name != nullptr && fi->hfinfo->name[0] != '\0');
+        if (!hasLabel) {
+            return role == fieldStartRole ? -1 : 0;
+        }
+        if (primary_ds_ && fi->ds_tvb != primary_ds_) {
+            return role == fieldStartRole ? -1 : 0;
+        }
+
+        const unsigned tvbLen = tvb_captured_length(fi->ds_tvb);
+        int start = fi->start;
+        int length = fi->length;
+        if (start >= 0 && static_cast<unsigned>(start) >= tvbLen) {
+            if (fi->appendix_length > 0 && static_cast<unsigned>(fi->appendix_start) < tvbLen) {
+                start = static_cast<int>(fi->appendix_start);
+                length = static_cast<int>(fi->appendix_length);
             }
         }
-        return role == fieldStartRole ? static_cast<int>(finfo.position().start)
-                                      : static_cast<int>(finfo.position().length);
+        return role == fieldStartRole ? start : length;
     }
 
     return ProtoTreeModel::data(index, role);

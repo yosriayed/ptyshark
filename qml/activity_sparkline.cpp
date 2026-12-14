@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "activity_sparkline.h"
-#include "capture_controller.h"
+#include "qml/activity_sparkline.h"
 
 #include <QByteArrayView>
 #include <algorithm>
@@ -43,31 +42,12 @@ ActivitySparkline::ActivitySparkline(QObject *parent) : qmltui::Item(parent)
     setImplicitHeight(1);
 }
 
-void ActivitySparkline::setInterfaceName(const QString &name)
-{
-    if (interfaceName_ != name) {
-        interfaceName_ = name;
-        markDirty();
-        emit interfaceNameChanged();
-    }
-}
-
 void ActivitySparkline::setPoints(const QList<int> &pts)
 {
-    if (points_ != pts || !pointsSet_) {
+    if (points_ != pts) {
         points_ = pts;
-        pointsSet_ = true;
         markDirty();
         emit pointsChanged();
-    }
-}
-
-void ActivitySparkline::setRevision(int rev)
-{
-    if (revision_ != rev) {
-        revision_ = rev;
-        markDirty();
-        emit revisionChanged();
     }
 }
 
@@ -89,24 +69,6 @@ void ActivitySparkline::setSelectedColor(const qmltui::Color &col)
     }
 }
 
-void ActivitySparkline::setController(CaptureController *ctrl)
-{
-    if (controller_.data() != ctrl) {
-        if (controller_) {
-            disconnect(controller_, &QObject::destroyed, this, nullptr);
-        }
-        controller_ = ctrl;
-        if (controller_) {
-            connect(controller_, &QObject::destroyed, this, [this]() {
-                markDirty();
-                emit controllerChanged();
-            });
-        }
-        markDirty();
-        emit controllerChanged();
-    }
-}
-
 void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY,
                               const qmltui::ClipRect &clipRect) const
 {
@@ -120,27 +82,15 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
         return;
     }
 
-    QList<int> fetchedPoints;
-    const QList<int> *pointsPtr = nullptr;
-    if (pointsSet_) {
-        pointsPtr = &points_;
-    } else if (controller_) {
-        fetchedPoints = !interfaceName_.isEmpty() ? controller_->pointsFor(interfaceName_) : controller_->rateHistory();
-        pointsPtr = &fetchedPoints;
-    } else {
-        return;
-    }
-
-    const QList<int> &points = *pointsPtr;
     const int targetY = absY;
-    const int count = static_cast<int>(points.size());
+    const int count = static_cast<int>(points_.size());
     const int startIdx = (count >= w) ? (count - w) : 0;
     const int visibleCount = count - startIdx;
 
     int maxVal = 0;
     for (int i = startIdx; i < count; ++i) {
-        if (points[i] > maxVal) {
-            maxVal = points[i];
+        if (points_[i] > maxVal) {
+            maxVal = points_[i];
         }
     }
 
@@ -172,7 +122,7 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
             continue;
         }
 
-        const int v = points[startIdx + col];
+        const int v = points_[startIdx + col];
         if (v <= 0) {
             buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
             continue;
@@ -182,7 +132,7 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
 
         uint32_t fg = 0;
         if (selected_ && selectedColor_.isValid()) {
-            fg = selectedColor_.argb32();
+            fg = selectedColor_.paintedArgb32();
         } else if (v < kRateLowThreshold) {
             fg = qmltui::Color::fromAnsiIndex(kAnsiGreen).argb32();
         } else if (v < kRateMediumThreshold) {

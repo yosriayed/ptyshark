@@ -10,6 +10,9 @@ Panel {
     id: root
 
     required property CaptureController controller
+    required property LiveCaptureController liveCapture
+    required property TrafficTelemetry telemetry
+    required property PacketBytesController packetBytes
     property bool following: true
 
     implicitHeight: 3
@@ -28,11 +31,11 @@ Panel {
 
         Text {
             text: {
-                if (root.controller.capturing) {
-                    return root.controller.captureInterface;
+                if (root.liveCapture.capturing) {
+                    return root.liveCapture.captureInterface;
                 }
-                if (root.controller.captureStopped) {
-                    return qsTr("%1 (stopped)").arg(root.controller.captureInterface);
+                if (root.liveCapture.captureStopped) {
+                    return qsTr("%1 (stopped)").arg(root.liveCapture.captureInterface);
                 }
                 if (root.controller.filename.length > 0) {
                     return root.controller.filename;
@@ -40,7 +43,7 @@ Panel {
                 return qsTr("idle");
             }
             textFormat: Text.PlainText
-            color: root.controller.capturing ? Theme.accentGreen : Theme.accentCyan
+            color: root.liveCapture.capturing ? Theme.accentGreen : Theme.accentCyan
         }
     }
 
@@ -50,8 +53,8 @@ Panel {
 
         Text {
             id: rateText
-            visible: root.controller.capturing && (root.width >= 115 || (root.width >= 95 && !sparkItem.visible))
-            text: root.controller.trafficRateFormatted
+            visible: root.liveCapture.capturing && (root.width >= LayoutMetrics.headerFullWidth || (root.width >= LayoutMetrics.headerCompactWidth && !sparkItem.visible))
+            text: root.telemetry.trafficRateFormatted
             textFormat: Text.PlainText
             color: Theme.accentCyan
             bold: true
@@ -59,20 +62,19 @@ Panel {
 
         ActivitySparkline {
             id: sparkItem
-            visible: (root.controller.capturing || root.controller.totalCount > 0) && (root.width >= 115 || (root.width >= 95 && !root.controller.capturing))
+            visible: (root.liveCapture.capturing || root.controller.totalCount > 0) && (root.width >= LayoutMetrics.headerFullWidth || (root.width >= LayoutMetrics.headerCompactWidth && !root.liveCapture.capturing))
             width: 16
             height: 1
-            controller: root.controller
-            points: root.controller.rateHistory
+            points: root.telemetry.rateHistory
         }
 
         Text {
             id: statusText
             text: {
-                if (root.controller.capturing) {
+                if (root.liveCapture.capturing) {
                     return root.following ? qsTr("[● Live]") : qsTr("[● Live (paused)]");
                 }
-                if (root.controller.captureStopped) {
+                if (root.liveCapture.captureStopped) {
                     return qsTr("[S] Resume  [❚❚ Stopped]");
                 }
                 if (root.controller.totalCount > 0) {
@@ -82,10 +84,10 @@ Panel {
             }
             textFormat: Text.PlainText
             color: {
-                if (root.controller.capturing) {
+                if (root.liveCapture.capturing) {
                     return root.following ? Theme.accentGreen : Theme.accentAmber;
                 }
-                if (root.controller.captureStopped || root.controller.busy) {
+                if (root.liveCapture.captureStopped || root.controller.busy) {
                     return Theme.accentAmber;
                 }
                 if (root.controller.filter.length > 0) {
@@ -109,7 +111,7 @@ Panel {
         spacing: 1
 
         Text {
-            text: root.controller.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.controller.totalCount).arg(root.controller.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.controller.totalCount)
+            text: root.controller.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.controller.totalCount).arg(root.telemetry.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.controller.totalCount)
             textFormat: Text.PlainText
             color: Theme.textPrimary
             bold: true
@@ -143,29 +145,29 @@ Panel {
         }
 
         Text {
-            visible: root.controller.selectedFrame > 0 && root.width >= 90
+            visible: root.controller.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
             text: "│"
             textFormat: Text.PlainText
             color: Theme.divLine
         }
 
         Text {
-            visible: root.controller.selectedFrame > 0 && root.width >= 90
-            text: qsTr("Size: %1 B").arg(root.controller.byteCount)
+            visible: root.controller.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: qsTr("Size: %1 B").arg(root.packetBytes.byteCount)
             textFormat: Text.PlainText
             color: Theme.textSecondary
         }
 
         Text {
-            visible: (root.controller.loadMs > 0 || root.controller.filterMs > 0) && root.width >= 120
+            visible: (root.telemetry.loadMs > 0 || root.telemetry.filterMs > 0) && root.width >= LayoutMetrics.headerTimingWidth
             text: "│"
             textFormat: Text.PlainText
             color: Theme.divLine
         }
 
         Text {
-            visible: (root.controller.loadMs > 0 || root.controller.filterMs > 0) && root.width >= 120
-            text: root.controller.filterMs > 0 ? qsTr("Filter: %1ms").arg(root.controller.filterMs) : qsTr("Load: %1ms").arg(root.controller.loadMs)
+            visible: (root.telemetry.loadMs > 0 || root.telemetry.filterMs > 0) && root.width >= LayoutMetrics.headerTimingWidth
+            text: root.telemetry.filterMs > 0 ? qsTr("Filter: %1ms").arg(root.telemetry.filterMs) : qsTr("Load: %1ms").arg(root.telemetry.loadMs)
             textFormat: Text.PlainText
             color: Theme.textDim
         }

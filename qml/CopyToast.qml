@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQml
+import QmlTui
+import WiresharkTerminal
+
+Popup {
+    id: root
+
+    property bool suppressed: false
+    property string toastText: ""
+
+    function show(msg: string): void {
+        root.toastText = msg;
+        toastTimer.restart();
+        if (!root.suppressed) {
+            root.open();
+        }
+    }
+
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.bottom: parent ? parent.bottom : undefined
+    anchors.bottomMargin: 2
+    width: Math.min((parent ? parent.width : 80) - 4, toastRow.implicitWidth + 4)
+    height: 3
+    modal: false
+    dimBackground: false
+    closePolicy: Popup.NoAutoClose
+    focusPolicy: Qt.NoFocus
+
+    onSuppressedChanged: {
+        if (root.suppressed && root.visible) {
+            root.close();
+        } else if (!root.suppressed && toastTimer.running && !root.visible) {
+            root.open();
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.bg
+        border.color: Theme.accentGreen
+        border.style: Border.Rounded
+
+        Row {
+            id: toastRow
+            anchors.centerIn: parent
+            spacing: 1
+
+            Text {
+                text: "✓"
+                textFormat: Text.PlainText
+                color: Theme.accentGreen
+                bold: true
+            }
+
+            Text {
+                text: root.toastText
+                textFormat: Text.PlainText
+                color: Theme.textPrimary
+                bold: true
+            }
+        }
+    }
+
+    Timer {
+        id: toastTimer
+        interval: 2000
+        repeat: false
+        onTriggered: root.close()
+    }
+
+    Connections {
+        target: Clipboard
+        function onCopyRequested(text: string): void {
+            if (!text || text.length === 0) {
+                return;
+            }
+            let preview = text.trim();
+            if (preview.indexOf("\n") !== -1) {
+                const lineCount = text.split("\n").length;
+                root.show(qsTr("Copied to clipboard (%1 lines)").arg(lineCount));
+            } else {
+                if (preview.length > 25) {
+                    preview = preview.substring(0, 22) + "...";
+                }
+                root.show(preview.length > 0 ? qsTr("Copied to clipboard: %1").arg(preview) : qsTr("Copied to clipboard"));
+            }
+        }
+    }
+}

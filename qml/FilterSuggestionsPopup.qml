@@ -8,24 +8,19 @@ import WiresharkTerminal
 Item {
     id: root
 
-    property var suggestions: []
+    required property FilterSuggestionModel suggestionModel
     property int selectedIndex: 0
-    property int tokenStart: 0
-    property int tokenLength: 0
     property bool userNavigated: false
     property bool popupOpen: false
     property bool filterActive: false
-    readonly property bool showBadge: suggestionList.width >= 55
+    readonly property bool showBadge: suggestionList.width >= LayoutMetrics.suggestionsBadgeWidth
 
     signal suggestionAccepted(string text, int tokenStart, int tokenLength)
 
-    function setSuggestions(list: var, tStart: int, tLen: int, forceOpen: bool): void {
-        root.suggestions = list || [];
-        root.tokenStart = tStart;
-        root.tokenLength = tLen;
+    function syncAfterModelUpdate(forceOpen: bool): void {
         root.selectedIndex = 0;
         root.userNavigated = false;
-        if (root.suggestions.length === 0) {
+        if (root.suggestionModel.count === 0) {
             root.popupOpen = false;
         } else if (forceOpen) {
             root.popupOpen = true;
@@ -38,44 +33,41 @@ Item {
     }
 
     function selectNext(): void {
-        if (!root.suggestions || root.suggestions.length === 0) {
+        const count = root.suggestionModel.count;
+        if (count === 0) {
             return;
         }
         root.userNavigated = true;
-        if (root.selectedIndex < root.suggestions.length - 1) {
-            root.selectedIndex++;
-        } else {
-            root.selectedIndex = 0;
-        }
+        root.selectedIndex = (root.selectedIndex + 1) % count;
     }
 
     function selectPrevious(): void {
-        if (!root.suggestions || root.suggestions.length === 0) {
+        const count = root.suggestionModel.count;
+        if (count === 0) {
             return;
         }
         root.userNavigated = true;
-        if (root.selectedIndex > 0) {
-            root.selectedIndex--;
-        } else {
-            root.selectedIndex = root.suggestions.length - 1;
-        }
+        root.selectedIndex = (root.selectedIndex + count - 1) % count;
     }
 
     function acceptCurrent(): void {
-        if (!root.suggestions || root.suggestions.length === 0) {
+        const count = root.suggestionModel.count;
+        if (count === 0) {
             return;
         }
-        if (root.selectedIndex >= 0 && root.selectedIndex < root.suggestions.length) {
+        if (root.selectedIndex >= 0 && root.selectedIndex < count) {
             acceptIndex(root.selectedIndex);
         }
     }
 
     function acceptIndex(idx: int): void {
-        if (!root.suggestions || idx < 0 || idx >= root.suggestions.length) {
+        if (idx < 0 || idx >= root.suggestionModel.count) {
             return;
         }
-        const item = root.suggestions[idx];
-        root.suggestionAccepted(item.text, root.tokenStart, root.tokenLength);
+        const text = root.suggestionModel.textAt(idx);
+        if (text.length > 0) {
+            root.suggestionAccepted(text, root.suggestionModel.tokenStart, root.suggestionModel.tokenLength);
+        }
     }
 
     function categoryColor(cat: int): color {
@@ -91,7 +83,7 @@ Item {
         return Theme.accentGreen;
     }
 
-    visible: root.filterActive && root.popupOpen && root.suggestions && root.suggestions.length > 0
+    visible: root.filterActive && root.popupOpen && root.suggestionModel.count > 0
     z: 10
 
     Box {
@@ -101,7 +93,7 @@ Item {
         color: Theme.bg
         heading: qsTr("Suggestions")
         headingColor: Theme.accentCyan
-        badge: root.suggestions.length > 0 ? qsTr("[%1 matches]").arg(root.suggestions.length) : ""
+        badge: root.suggestionModel.count > 0 ? qsTr("[%1 matches]").arg(root.suggestionModel.count) : ""
         badgeColor: Theme.accentGreen
         trailingTitle: qsTr("[Tab] Complete  [↑↓] Select  [Esc] Close")
         trailingTitleColor: Theme.accentAmber
@@ -112,7 +104,7 @@ Item {
             rightPadding: 1
             clip: true
             focusPolicy: Qt.NoFocus
-            model: root.suggestions
+            model: root.suggestionModel
             currentIndex: root.selectedIndex
             onCurrentIndexChanged: {
                 if (root.selectedIndex !== currentIndex) {
@@ -123,7 +115,10 @@ Item {
             delegate: Item {
                 id: itemDelegate
                 required property int index
-                required property var modelData
+                required property string text
+                required property string name
+                required property string type
+                required property int category
 
                 readonly property bool isSelected: itemDelegate.index === root.selectedIndex
 
@@ -156,7 +151,7 @@ Item {
                         Layout.minimumWidth: 24
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.text || ""
+                        text: itemDelegate.text
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : Theme.accentCyan
                         bold: true
@@ -168,7 +163,7 @@ Item {
                         Layout.minimumWidth: 10
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.name || ""
+                        text: itemDelegate.name
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : Theme.textPrimary
                     }
@@ -179,9 +174,9 @@ Item {
                         Layout.minimumWidth: 26
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.type ? ("[" + itemDelegate.modelData.type + "]") : ""
+                        text: itemDelegate.type.length > 0 ? ("[" + itemDelegate.type + "]") : ""
                         textFormat: Text.PlainText
-                        color: itemDelegate.isSelected ? Theme.selectedFg : root.categoryColor(itemDelegate.modelData.category)
+                        color: itemDelegate.isSelected ? Theme.selectedFg : root.categoryColor(itemDelegate.category)
                     }
                 }
 

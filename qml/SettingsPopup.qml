@@ -8,7 +8,7 @@ import WiresharkTerminal
 Popup {
     id: root
 
-    required property CaptureController controller
+    required property SettingsStore settings
     property int activeSection: 0 // 0 = Theme, 1 = Packet Coloring, 2 = Pane Layout
 
     readonly property var layoutPresets: [
@@ -55,7 +55,7 @@ Popup {
 
     readonly property string layoutPresetName: {
         for (let i = 0; i < layoutPresets.length; ++i) {
-            if (layoutPresets[i].id === root.controller.layoutPreset) {
+            if (layoutPresets[i].id === root.settings.layoutPreset) {
                 return layoutPresets[i].name;
             }
         }
@@ -64,7 +64,7 @@ Popup {
 
     readonly property string layoutPresetDescription: {
         for (let i = 0; i < layoutPresets.length; ++i) {
-            if (layoutPresets[i].id === root.controller.layoutPreset) {
+            if (layoutPresets[i].id === root.settings.layoutPreset) {
                 return layoutPresets[i].description;
             }
         }
@@ -72,7 +72,7 @@ Popup {
     }
 
     readonly property string colorModeDescription: {
-        switch (root.controller.colorMode) {
+        switch (root.settings.colorMode) {
         case Wstui.ColorMode.Dark:
             return qsTr("Dark: Subtle dark background tint + pastel text; alerts kept.");
         case Wstui.ColorMode.Text:
@@ -95,13 +95,13 @@ Popup {
 
     function nextOption(): void {
         if (root.activeSection === 0) {
-            root.controller.theme = Theme.nextThemeId();
+            root.settings.theme = Theme.nextThemeId();
         } else if (root.activeSection === 1) {
-            root.controller.nextColorMode();
+            root.settings.nextColorMode();
         } else {
             let idx = -1;
             for (let i = 0; i < root.layoutPresets.length; ++i) {
-                if (root.layoutPresets[i].id === root.controller.layoutPreset) {
+                if (root.layoutPresets[i].id === root.settings.layoutPreset) {
                     idx = i;
                     break;
                 }
@@ -113,13 +113,13 @@ Popup {
 
     function prevOption(): void {
         if (root.activeSection === 0) {
-            root.controller.theme = Theme.prevThemeId();
+            root.settings.theme = Theme.prevThemeId();
         } else if (root.activeSection === 1) {
-            root.controller.prevColorMode();
+            root.settings.prevColorMode();
         } else {
             let idx = 0;
             for (let i = 0; i < root.layoutPresets.length; ++i) {
-                if (root.layoutPresets[i].id === root.controller.layoutPreset) {
+                if (root.layoutPresets[i].id === root.settings.layoutPreset) {
                     idx = i;
                     break;
                 }
@@ -127,6 +127,72 @@ Popup {
             const prevIdx = (idx + root.layoutPresets.length - 1) % root.layoutPresets.length;
             root.layoutPresetSelected(root.layoutPresets[prevIdx].id);
         }
+    }
+
+    component SectionHeader: Row {
+        id: headerRow
+        property bool active: false
+        property string title: ""
+        property string currentLabel: ""
+        property color accentColor: Theme.accentCyan
+
+        spacing: 1
+
+        Text {
+            text: headerRow.active ? "▶ " : "  "
+            textFormat: Text.PlainText
+            color: headerRow.active ? Theme.hiFg : Theme.textDim
+            bold: true
+        }
+        Text {
+            text: headerRow.title
+            textFormat: Text.PlainText
+            color: headerRow.active ? Theme.hiFg : Theme.title
+            bold: headerRow.active
+        }
+        Text {
+            text: "  < " + headerRow.currentLabel + " >"
+            textFormat: Text.PlainText
+            color: headerRow.accentColor
+            bold: true
+        }
+    }
+
+    component OptionPill: Item {
+        id: pill
+        property string label: ""
+        property bool selected: false
+        property int horizontalPad: 4
+
+        signal chosen
+
+        implicitWidth: pill.label.length + pill.horizontalPad
+        implicitHeight: 1
+        width: implicitWidth
+        height: 1
+
+        Rectangle {
+            anchors.fill: parent
+            color: pill.selected ? Theme.selectedBg : "transparent"
+        }
+        Text {
+            anchors.centerIn: parent
+            text: (pill.selected ? "● " : "○ ") + pill.label
+            textFormat: Text.PlainText
+            color: pill.selected ? Theme.selectedFg : Theme.textDim
+            bold: pill.selected
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: pill.chosen()
+        }
+    }
+
+    component SectionDivider: Text {
+        width: parent ? parent.width : 1
+        text: "─".repeat(Math.max(1, width))
+        textFormat: Text.PlainText
+        color: Theme.divLine
     }
 
     anchors.centerIn: parent
@@ -138,7 +204,7 @@ Popup {
     focusPolicy: Qt.StrongFocus
 
     onClosed: {
-        root.controller.flushSettings();
+        root.settings.flush();
     }
 
     Keys.onPressed: event => {
@@ -190,100 +256,47 @@ Popup {
                 width: parent.width
                 spacing: 1
 
-                Row {
-                    spacing: 1
-                    Text {
-                        text: root.activeSection === 0 ? "▶ " : "  "
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 0 ? Theme.hiFg : Theme.textDim
-                        bold: true
-                    }
-                    Text {
-                        text: qsTr("UI Theme:")
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 0 ? Theme.hiFg : Theme.title
-                        bold: root.activeSection === 0
-                    }
-                    Text {
-                        text: "  < " + Theme.currentThemeName + " >"
-                        textFormat: Text.PlainText
-                        color: Theme.accentCyan
-                        bold: true
-                    }
+                SectionHeader {
+                    active: root.activeSection === 0
+                    title: qsTr("UI Theme:")
+                    currentLabel: Theme.currentThemeName
+                    accentColor: Theme.accentCyan
                 }
 
-                GridLayout {
+                Row {
                     leftPadding: 2
-                    columns: 4
-                    columnSpacing: 2
-                    rowSpacing: 0
+                    spacing: 2
                     Repeater {
-                        model: Theme.themes
-                        delegate: Item {
+                        model: Theme.themes.length
+                        delegate: OptionPill {
                             id: themeDelegate
-                            required property Base modelData
+                            required property int index
+                            readonly property Base themeItem: Theme.themes[themeDelegate.index]
 
-                            readonly property bool isCurrent: Theme.activeThemeId === themeDelegate.modelData.themeId
-
-                            implicitWidth: themeDelegate.modelData.shortName.length + 4
-                            implicitHeight: 1
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: themeDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: (themeDelegate.isCurrent ? "● " : "○ ") + themeDelegate.modelData.shortName
-                                textFormat: Text.PlainText
-                                color: themeDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
-                                bold: themeDelegate.isCurrent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    root.activeSection = 0;
-                                    root.controller.theme = themeDelegate.modelData.themeId;
-                                }
+                            label: themeDelegate.themeItem.shortName
+                            selected: Theme.activeThemeId === themeDelegate.themeItem.themeId
+                            horizontalPad: 4
+                            onChosen: {
+                                root.activeSection = 0;
+                                root.settings.theme = themeDelegate.themeItem.themeId;
                             }
                         }
                     }
                 }
             }
 
-            // Divider line
-            Text {
-                width: parent.width
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-            }
+            SectionDivider {}
 
             // Section 2: Packet List Color Scheme
             Column {
                 width: parent.width
                 spacing: 1
 
-                Row {
-                    spacing: 1
-                    Text {
-                        text: root.activeSection === 1 ? "▶ " : "  "
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 1 ? Theme.hiFg : Theme.textDim
-                        bold: true
-                    }
-                    Text {
-                        text: qsTr("Packet Coloring:")
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 1 ? Theme.hiFg : Theme.title
-                        bold: root.activeSection === 1
-                    }
-                    Text {
-                        text: "  < " + root.controller.colorModeName + " >"
-                        textFormat: Text.PlainText
-                        color: Theme.accentGreen
-                        bold: true
-                    }
+                SectionHeader {
+                    active: root.activeSection === 1
+                    title: qsTr("Packet Coloring:")
+                    currentLabel: root.settings.colorModeName
+                    accentColor: Theme.accentGreen
                 }
 
                 Row {
@@ -291,71 +304,34 @@ Popup {
                     spacing: 1
                     Repeater {
                         model: root.colorModes
-                        delegate: Item {
+                        delegate: OptionPill {
                             id: colorModeDelegate
                             required property var modelData
 
-                            readonly property bool isCurrent: root.controller.colorMode === colorModeDelegate.modelData.id
-
-                            width: colorModeDelegate.modelData.name.length + 3
-                            height: 1
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: colorModeDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: (colorModeDelegate.isCurrent ? "● " : "○ ") + colorModeDelegate.modelData.name
-                                textFormat: Text.PlainText
-                                color: colorModeDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
-                                bold: colorModeDelegate.isCurrent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    root.activeSection = 1;
-                                    root.controller.colorMode = colorModeDelegate.modelData.id;
-                                }
+                            label: colorModeDelegate.modelData.name
+                            selected: root.settings.colorMode === colorModeDelegate.modelData.id
+                            horizontalPad: 3
+                            onChosen: {
+                                root.activeSection = 1;
+                                root.settings.colorMode = colorModeDelegate.modelData.id;
                             }
                         }
                     }
                 }
             }
 
-            // Divider line
-            Text {
-                width: parent.width
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-            }
+            SectionDivider {}
 
             // Section 3: Pane Layout Preset
             Column {
                 width: parent.width
                 spacing: 1
 
-                Row {
-                    spacing: 1
-                    Text {
-                        text: root.activeSection === 2 ? "▶ " : "  "
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 2 ? Theme.hiFg : Theme.textDim
-                        bold: true
-                    }
-                    Text {
-                        text: qsTr("Pane Layout:")
-                        textFormat: Text.PlainText
-                        color: root.activeSection === 2 ? Theme.hiFg : Theme.title
-                        bold: root.activeSection === 2
-                    }
-                    Text {
-                        text: "  < " + root.layoutPresetName + " >"
-                        textFormat: Text.PlainText
-                        color: Theme.accentAmber
-                        bold: true
-                    }
+                SectionHeader {
+                    active: root.activeSection === 2
+                    title: qsTr("Pane Layout:")
+                    currentLabel: root.layoutPresetName
+                    accentColor: Theme.accentAmber
                 }
 
                 Row {
@@ -363,32 +339,16 @@ Popup {
                     spacing: 2
                     Repeater {
                         model: root.layoutPresets
-                        delegate: Item {
+                        delegate: OptionPill {
                             id: layoutPresetDelegate
                             required property var modelData
 
-                            readonly property bool isCurrent: root.controller.layoutPreset === layoutPresetDelegate.modelData.id
-
-                            width: layoutPresetDelegate.modelData.name.length + 4
-                            height: 1
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: layoutPresetDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: (layoutPresetDelegate.isCurrent ? "● " : "○ ") + layoutPresetDelegate.modelData.name
-                                textFormat: Text.PlainText
-                                color: layoutPresetDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
-                                bold: layoutPresetDelegate.isCurrent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    root.activeSection = 2;
-                                    root.layoutPresetSelected(layoutPresetDelegate.modelData.id);
-                                }
+                            label: layoutPresetDelegate.modelData.name
+                            selected: root.settings.layoutPreset === layoutPresetDelegate.modelData.id
+                            horizontalPad: 4
+                            onChosen: {
+                                root.activeSection = 2;
+                                root.layoutPresetSelected(layoutPresetDelegate.modelData.id);
                             }
                         }
                     }

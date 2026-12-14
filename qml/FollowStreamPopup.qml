@@ -5,28 +5,14 @@ import QtQml
 import QmlTui
 import WiresharkTerminal
 
-FocusScope {
+Popup {
     id: root
 
-    required property CaptureController controller
+    required property FollowStreamModel followModel
+    required property LiveCaptureController liveCapture
+    required property int totalPacketCount
 
-    property int streamIndex: -1
-    property int direction: Wstui.FollowDirection.Both
-    property int format: Wstui.FollowFormat.Ascii
-    property string proto: ""
-    property int streamId: 0
-    property int streamCount: 0
-    property string currentFilter: ""
-    property string clientEndpoint: ""
-    property string serverEndpoint: ""
-    property double clientBytes: 0
-    property double serverBytes: 0
-    property double totalBytes: 0
-    property var streamLines: []
     readonly property int currentLineIndex: streamListView.currentIndex
-    property bool valid: false
-    readonly property bool loading: root.controller.followLoading
-    property string statusMessage: ""
     property int selectionAnchor: 0
     property int selectionLead: 0
     readonly property int minSelection: Math.min(selectionAnchor, selectionLead)
@@ -36,161 +22,53 @@ FocusScope {
     property bool isSelecting: false
     property bool nativeMouseMode: false
 
-    signal closed
     signal filterApplied(string filter)
+    signal reportMessage(string message)
 
-    function closeStream(): void {
-        liveRefreshTimer.stop();
-        root.controller.closeFollowStream();
-        root.streamLines = [];
-        root.closed();
-    }
-
-    function loadStream(): void {
-        root.statusMessage = "";
-        root.valid = false;
-        root.currentFilter = "";
-        root.streamLines = [];
+    function openForCurrentPacket(): void {
         root.selectionAnchor = 0;
         root.selectionLead = 0;
         root.isSelecting = false;
-        if (root.streamIndex < 0) {
-            root.proto = root.controller.selectedStreamProto;
-        }
-        root.controller.requestFollowStream(root.streamIndex, root.direction, root.format);
+        streamListView.currentIndex = 0;
+        streamListView.contentY = 0;
+        root.open();
+        root.followModel.openForCurrentPacket();
     }
 
-    function refreshStream(): void {
-        if (!root.visible) {
-            return;
-        }
-        root.controller.refreshFollowStream(root.streamIndex, root.direction, root.format);
+    function closeStream(): void {
+        root.close();
     }
 
     function toggleCapture(): void {
-        if (root.controller.capturing) {
-            root.controller.stopCapture();
-        } else if (root.controller.captureStopped && root.controller.captureInterface.length > 0) {
-            root.controller.restartCapture();
-        }
-    }
-
-    function showStream(data: var): void {
-        if (data && data.valid) {
-            const isSameStream = root.valid && root.proto === (data.proto || "") && root.streamId === (data.streamId !== undefined ? data.streamId : 0);
-            const prevLineCount = root.streamLines ? root.streamLines.length : 0;
-            const wasAtBottom = (streamListView.currentIndex >= prevLineCount - 2) || (streamListView.contentY >= Math.max(0, streamListView.contentHeight - streamListView.height));
-            const prevIndex = streamListView.currentIndex;
-            const prevContentY = streamListView.contentY;
-
-            root.valid = true;
-            root.proto = data.proto || "";
-            root.streamId = data.streamId !== undefined ? data.streamId : 0;
-            root.streamIndex = root.streamId;
-            root.streamCount = data.streamCount !== undefined ? data.streamCount : 0;
-            root.currentFilter = data.filter || "";
-            root.clientEndpoint = data.clientEndpoint || "";
-            root.serverEndpoint = data.serverEndpoint || "";
-            root.clientBytes = data.clientBytes !== undefined ? data.clientBytes : 0;
-            root.serverBytes = data.serverBytes !== undefined ? data.serverBytes : 0;
-            root.totalBytes = data.totalBytes !== undefined ? data.totalBytes : 0;
-            root.streamLines = data.lines || [];
-
-            if (isSameStream) {
-                if (wasAtBottom && root.streamLines.length > prevLineCount) {
-                    streamListView.currentIndex = root.streamLines.length - 1;
-                    streamListView.contentY = Math.max(0, streamListView.contentHeight - streamListView.height);
-                } else {
-                    streamListView.currentIndex = Math.min(prevIndex, Math.max(0, root.streamLines.length - 1));
-                    streamListView.contentY = prevContentY;
-                }
-            } else {
-                streamListView.currentIndex = 0;
-                root.selectionAnchor = 0;
-                root.selectionLead = 0;
-                root.isSelecting = false;
-                streamListView.contentY = 0;
-            }
-        } else {
-            const isLive = Boolean(data && data.isLiveUpdate);
-            if (isLive && root.valid) {
-                if (data && data.error) {
-                    root.statusMessage = data.error;
-                }
-                return;
-            }
-            const errStreamId = (data && data.streamId !== undefined) ? data.streamId : -1;
-            if (!root.valid || errStreamId < 0 || root.streamIndex === errStreamId) {
-                root.valid = false;
-                root.proto = "";
-                root.currentFilter = "";
-                root.clientEndpoint = "";
-                root.serverEndpoint = "";
-                root.clientBytes = 0;
-                root.serverBytes = 0;
-                root.totalBytes = 0;
-                root.streamLines = [
-                    {
-                        text: (data && data.error) ? data.error : qsTr("No stream data available for selected packet"),
-                        isServer: false,
-                        packet: 0
-                    }
-                ];
-                streamListView.currentIndex = 0;
-                root.selectionAnchor = 0;
-                root.selectionLead = 0;
-                root.isSelecting = false;
-            }
+        if (root.liveCapture.capturing) {
+            root.liveCapture.stopCapture();
+        } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
+            root.liveCapture.restartCapture();
         }
     }
 
     function prevStream(): void {
-        if (root.loading) {
-            return;
-        }
-        if (root.streamIndex > 0) {
-            root.streamIndex--;
-            loadStream();
-        }
+        root.followModel.prevStream();
     }
 
     function nextStream(): void {
-        if (root.loading) {
-            return;
-        }
-        if (root.streamCount <= 0 || root.streamIndex < root.streamCount - 1 || root.controller.capturing) {
-            root.streamIndex++;
-            loadStream();
-        }
+        root.followModel.nextStream(root.liveCapture.capturing);
     }
 
     function toggleDirection(): void {
-        if (root.loading) {
-            return;
-        }
-        if (root.direction === Wstui.FollowDirection.Both) {
-            root.direction = Wstui.FollowDirection.ClientToServer;
-        } else if (root.direction === Wstui.FollowDirection.ClientToServer) {
-            root.direction = Wstui.FollowDirection.ServerToClient;
-        } else {
-            root.direction = Wstui.FollowDirection.Both;
-        }
-        loadStream();
+        root.followModel.toggleDirection();
     }
 
     function toggleFormat(): void {
-        if (root.loading) {
-            return;
-        }
-        root.format = (root.format === Wstui.FollowFormat.Ascii) ? Wstui.FollowFormat.HexDump : Wstui.FollowFormat.Ascii;
-        loadStream();
+        root.followModel.toggleFormat();
     }
 
     function moveCursor(targetIndex: int, extend: bool): void {
-        if (!root.streamLines || root.streamLines.length === 0) {
+        const count = root.followModel.count;
+        if (count === 0) {
             return;
         }
-        const clamped = Math.max(0, Math.min(root.streamLines.length - 1, targetIndex));
+        const clamped = Math.max(0, Math.min(count - 1, targetIndex));
         streamListView.currentIndex = clamped;
         root.selectionLead = clamped;
         if (!extend) {
@@ -198,13 +76,13 @@ FocusScope {
         }
         if (clamped === 0) {
             streamListView.contentY = 0;
-        } else if (clamped === root.streamLines.length - 1) {
+        } else if (clamped === count - 1) {
             streamListView.contentY = Math.max(0, streamListView.contentHeight - streamListView.height);
         }
     }
 
     function startSelection(index: int): void {
-        if (!root.streamLines || index < 0 || index >= root.streamLines.length) {
+        if (index < 0 || index >= root.followModel.count) {
             return;
         }
         root.selectionAnchor = index;
@@ -214,7 +92,7 @@ FocusScope {
     }
 
     function extendSelection(index: int): void {
-        if (!root.streamLines || index < 0 || index >= root.streamLines.length) {
+        if (index < 0 || index >= root.followModel.count) {
             return;
         }
         root.selectionLead = index;
@@ -222,11 +100,12 @@ FocusScope {
     }
 
     function selectAllLines(): void {
-        if (root.streamLines && root.streamLines.length > 0) {
+        const count = root.followModel.count;
+        if (count > 0) {
             root.selectionAnchor = 0;
-            root.selectionLead = root.streamLines.length - 1;
+            root.selectionLead = count - 1;
             streamListView.currentIndex = root.selectionLead;
-            root.statusMessage = qsTr("Selected all %1 lines").arg(root.streamLines.length);
+            root.followModel.statusMessage = qsTr("Selected all %1 lines").arg(count);
         }
     }
 
@@ -234,78 +113,79 @@ FocusScope {
         root.selectionAnchor = streamListView.currentIndex;
         root.selectionLead = streamListView.currentIndex;
         root.isSelecting = false;
-        root.statusMessage = "";
+        root.followModel.statusMessage = "";
     }
 
     function toggleMouseMode(): void {
         root.nativeMouseMode = !root.nativeMouseMode;
-        root.statusMessage = root.nativeMouseMode ? qsTr("Native terminal mouse active (Shift+drag free selection)") : qsTr("App mouse active (line drag selection)");
+        root.followModel.statusMessage = root.nativeMouseMode ? qsTr("Native terminal mouse active (Shift+drag free selection)") : qsTr("App mouse active (line drag selection)");
     }
 
     function applyFilterAndClose(): void {
-        if (root.loading || !root.valid) {
+        if (root.followModel.loading || !root.followModel.valid) {
             return;
         }
-        if (root.currentFilter.length > 0) {
-            root.filterApplied(root.currentFilter);
+        const flt = root.followModel.filter;
+        if (flt.length > 0) {
+            root.filterApplied(flt);
         }
-        root.closeStream();
+        root.close();
     }
 
     function copyTextOrReport(text: string, emptyMsg: string): void {
         if (text.length === 0) {
-            root.statusMessage = emptyMsg;
-            root.controller.report(emptyMsg);
+            root.followModel.statusMessage = emptyMsg;
+            root.reportMessage(emptyMsg);
             return;
         }
-        root.statusMessage = "";
+        root.followModel.statusMessage = "";
         Clipboard.copy(text);
     }
 
     function copyStream(): void {
-        if (!root.streamLines || root.streamLines.length === 0) {
-            copyTextOrReport("", qsTr("Nothing to copy"));
-            return;
-        }
-        const lines = root.streamLines.map(item => (item && item.text !== undefined) ? item.text : "");
-        copyTextOrReport(lines.join("\n"), qsTr("Nothing to copy"));
+        copyTextOrReport(root.followModel.textForAll(), qsTr("Nothing to copy"));
     }
 
     function copySelection(): void {
-        if (!root.streamLines || root.streamLines.length === 0) {
-            copyTextOrReport("", qsTr("Nothing to copy"));
-            return;
-        }
-        const selected = [];
-        for (let i = root.minSelection; i <= root.maxSelection && i < root.streamLines.length; ++i) {
-            const item = root.streamLines[i];
-            selected.push((item && item.text !== undefined) ? item.text : "");
-        }
-        copyTextOrReport(selected.join("\n"), qsTr("Nothing to copy"));
+        copyTextOrReport(root.followModel.textForRange(root.minSelection, root.maxSelection), qsTr("Nothing to copy"));
     }
 
     function copyCurrentLine(): void {
-        if (!root.streamLines || root.streamLines.length === 0 || streamListView.currentIndex < 0 || streamListView.currentIndex >= root.streamLines.length) {
+        const idx = streamListView.currentIndex;
+        if (idx < 0 || idx >= root.followModel.count) {
             copyTextOrReport("", qsTr("No line selected to copy"));
             return;
         }
-        const item = root.streamLines[streamListView.currentIndex];
-        const text = (item && item.text !== undefined) ? item.text : "";
-        copyTextOrReport(text, qsTr("Selected line is empty"));
+        copyTextOrReport(root.followModel.textForRow(idx), qsTr("Selected line is empty"));
     }
 
+    x: 2
+    y: 1
+    width: parent ? Math.max(20, parent.width - 4) : 76
+    height: parent ? Math.max(10, parent.height - 3) : 20
+    modal: true
+    dimBackground: true
+    closePolicy: Popup.CloseOnOutsideClick
     focusPolicy: Qt.StrongFocus
 
-    onVisibleChanged: {
-        if (visible) {
-            root.forceActiveFocus();
-        } else {
-            liveRefreshTimer.stop();
+    onTotalPacketCountChanged: {
+        if (root.visible && root.liveCapture.capturing) {
+            if (!liveRefreshTimer.running) {
+                liveRefreshTimer.start();
+            }
         }
     }
 
+    onClosed: {
+        liveRefreshTimer.stop();
+        root.selectionAnchor = 0;
+        root.selectionLead = 0;
+        root.isSelecting = false;
+        root.followModel.close();
+    }
+
     Keys.onPressed: event => {
-        if (root.loading && event.key !== Qt.Key_Escape && event.key !== Qt.Key_M) {
+        if (root.followModel.loading && event.key !== Qt.Key_Escape && event.key !== Qt.Key_M) {
             event.accepted = true;
             return;
         }
@@ -318,7 +198,7 @@ FocusScope {
             if (root.hasMultiSelection) {
                 root.clearMultiSelection();
             } else {
-                root.closeStream();
+                root.close();
             }
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             root.applyFilterAndClose();
@@ -349,7 +229,7 @@ FocusScope {
         } else if (event.key === Qt.Key_Home) {
             root.moveCursor(0, shift);
         } else if (event.key === Qt.Key_End) {
-            root.moveCursor((root.streamLines ? root.streamLines.length : 1) - 1, shift);
+            root.moveCursor(Math.max(0, root.followModel.count - 1), shift);
         } else if (event.key === Qt.Key_M) {
             root.toggleMouseMode();
         } else if (event.key === Qt.Key_D || event.key === Qt.Key_Tab) {
@@ -372,64 +252,60 @@ FocusScope {
         interval: 350
         repeat: false
         onTriggered: {
-            if (root.visible && root.controller.capturing) {
-                root.refreshStream();
+            if (root.visible && root.liveCapture.capturing) {
+                root.followModel.refresh();
             }
         }
     }
 
     Connections {
-        target: root.controller
-        function onFollowStreamReady(data: var): void {
-            if (root.visible) {
-                root.showStream(data);
+        target: root.followModel
+        function onStreamUpdated(isSameStream: bool, previousCount: int, newCount: int): void {
+            if (!root.visible) {
+                return;
             }
-        }
-        function onTotalCountChanged(): void {
-            if (root.visible && root.controller.capturing) {
-                if (!liveRefreshTimer.running) {
-                    liveRefreshTimer.start();
+            if (isSameStream) {
+                const prevBottom = Math.max(0, previousCount - streamListView.height);
+                const wasAtBottom = (streamListView.currentIndex >= previousCount - 2) || (streamListView.contentY >= prevBottom);
+                if (wasAtBottom && newCount > previousCount) {
+                    streamListView.currentIndex = newCount - 1;
+                    streamListView.contentY = Math.max(0, streamListView.contentHeight - streamListView.height);
+                } else {
+                    streamListView.currentIndex = Math.min(streamListView.currentIndex, Math.max(0, newCount - 1));
                 }
-            }
-        }
-        function onCapturingChanged(): void {
-            if (root.visible && !root.controller.capturing) {
-                liveRefreshTimer.stop();
-                root.refreshStream();
+            } else {
+                streamListView.currentIndex = 0;
+                root.selectionAnchor = 0;
+                root.selectionLead = 0;
+                root.isSelecting = false;
+                streamListView.contentY = 0;
             }
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: {
-            root.closeStream();
+    Connections {
+        target: root.liveCapture
+        function onCapturingChanged(): void {
+            if (root.visible && !root.liveCapture.capturing) {
+                liveRefreshTimer.stop();
+                root.followModel.refresh();
+            }
         }
     }
 
     Box {
         id: dialogBox
-        anchors {
-            fill: parent
-            leftMargin: 2
-            rightMargin: 2
-            topMargin: 1
-            bottomMargin: 1
-        }
+        anchors.fill: parent
         active: true
         color: Theme.bg
-        heading: (root.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.proto) : qsTr("Follow Stream")) + (root.currentFilter.length > 0 ? (" (" + root.currentFilter + ")") : "")
+        heading: (root.followModel.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.followModel.proto) : qsTr("Follow Stream")) + (root.followModel.filter.length > 0 ? (" (" + root.followModel.filter + ")") : "")
         headingColor: Theme.accentCyan
-        trailingTitle: root.loading ? qsTr("[Esc] Cancel") : (root.controller.capturing ? qsTr("[S] Stop  [Esc] Close  [Enter] Apply") : (root.controller.captureStopped && root.controller.captureInterface.length > 0 ? qsTr("[S] Capture  [Esc] Close  [Enter] Apply") : qsTr("[Esc] Close  [Enter] Apply")))
+        trailingTitle: root.followModel.loading ? qsTr("[Esc] Cancel") : (root.liveCapture.capturing ? qsTr("[S] Stop  [Esc] Close  [Enter] Apply") : (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0 ? qsTr("[S] Capture  [Esc] Close  [Enter] Apply") : qsTr("[Esc] Close  [Enter] Apply")))
         trailingTitleColor: Theme.accentAmber
         footerLeft: root.hasMultiSelection ? qsTr("←→: Stream  Y: Copy Sel (%1L)  ⇧Y: Line  Esc: Clear Sel  M: %2").arg(root.selectionCount).arg(root.nativeMouseMode ? qsTr("Native Mouse") : qsTr("App Mouse")) : qsTr("←→: Stream  Y: Copy Stream  ⇧Y: Line  ⇧↑↓: Select Lines  M: %1").arg(root.nativeMouseMode ? qsTr("Native Mouse") : qsTr("App Mouse"))
         footerLeftColor: Theme.textDim
-        footerRight: root.loading ? qsTr("Loading stream…") : (root.statusMessage.length > 0 ? root.statusMessage : (root.hasMultiSelection ? qsTr("Selected %1 lines").arg(root.selectionCount) : (root.streamLines.length > 0 ? qsTr("Line %1/%2").arg(streamListView.currentIndex + 1).arg(root.streamLines.length) : "")))
-        footerRightColor: root.statusMessage.length > 0 ? Theme.accentGreen : (root.hasMultiSelection ? Theme.accentAmber : Theme.hiFg)
-
-        MouseArea {
-            anchors.fill: parent
-        }
+        footerRight: root.followModel.loading ? qsTr("Loading stream…") : (root.followModel.statusMessage.length > 0 ? root.followModel.statusMessage : (root.hasMultiSelection ? qsTr("Selected %1 lines").arg(root.selectionCount) : (root.followModel.count > 0 ? qsTr("Line %1/%2").arg(streamListView.currentIndex + 1).arg(root.followModel.count) : "")))
+        footerRightColor: root.followModel.statusMessage.length > 0 ? Theme.accentGreen : (root.hasMultiSelection ? Theme.accentAmber : Theme.hiFg)
 
         Column {
             id: headerArea
@@ -447,36 +323,36 @@ FocusScope {
                 spacing: 2
 
                 Text {
-                    text: (root.clientEndpoint.length > 0 ? root.clientEndpoint : qsTr("Client")) + " ⇄ " + (root.serverEndpoint.length > 0 ? root.serverEndpoint : qsTr("Server"))
+                    text: (root.followModel.clientEndpoint.length > 0 ? root.followModel.clientEndpoint : qsTr("Client")) + " ⇄ " + (root.followModel.serverEndpoint.length > 0 ? root.followModel.serverEndpoint : qsTr("Server"))
                     textFormat: Text.PlainText
                     color: Theme.textPrimary
                     bold: true
                 }
 
                 Text {
-                    visible: headerArea.width >= 55
+                    visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
                     text: "|"
                     textFormat: Text.PlainText
                     color: Theme.divLine
                 }
 
                 Text {
-                    visible: headerArea.width >= 55
-                    text: qsTr("Client: %1 B").arg(root.clientBytes)
+                    visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
+                    text: qsTr("Client: %1 B").arg(root.followModel.clientBytes)
                     textFormat: Text.PlainText
                     color: Theme.accentCyan
                 }
 
                 Text {
-                    visible: headerArea.width >= 70
-                    text: qsTr("Server: %1 B").arg(root.serverBytes)
+                    visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
+                    text: qsTr("Server: %1 B").arg(root.followModel.serverBytes)
                     textFormat: Text.PlainText
                     color: Theme.accentAmber
                 }
 
                 Text {
-                    visible: headerArea.width >= 85
-                    text: qsTr("Total: %1 B").arg(root.totalBytes)
+                    visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
+                    text: qsTr("Total: %1 B").arg(root.followModel.totalBytes)
                     textFormat: Text.PlainText
                     color: Theme.textDim
                 }
@@ -488,7 +364,7 @@ FocusScope {
                 spacing: 2
 
                 Text {
-                    text: root.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
+                    text: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
                     textFormat: Text.PlainText
                     color: Theme.hiFg
                     bold: true
@@ -501,7 +377,7 @@ FocusScope {
                 }
 
                 Text {
-                    text: root.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
+                    text: root.followModel.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
                     textFormat: Text.PlainText
                     color: Theme.hiFg
                     bold: true
@@ -514,13 +390,13 @@ FocusScope {
                 }
 
                 Text {
-                    text: root.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.streamId).arg(root.streamCount) : qsTr("Stream: %1").arg(root.streamId)
+                    text: root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId)
                     textFormat: Text.PlainText
                     color: Theme.accentCyan
                 }
 
                 Text {
-                    visible: headerArea.width >= 85 && root.controller.capturing
+                    visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth && root.liveCapture.capturing
                     text: qsTr("|  ● LIVE")
                     textFormat: Text.PlainText
                     color: Theme.accentGreen
@@ -528,14 +404,14 @@ FocusScope {
                 }
 
                 Text {
-                    visible: headerArea.width >= 75
+                    visible: headerArea.width >= LayoutMetrics.followHeaderMouseWidth
                     text: "|"
                     textFormat: Text.PlainText
                     color: Theme.divLine
                 }
 
                 Text {
-                    visible: headerArea.width >= 75
+                    visible: headerArea.width >= LayoutMetrics.followHeaderMouseWidth
                     text: qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
                     textFormat: Text.PlainText
                     color: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
@@ -567,7 +443,7 @@ FocusScope {
             clip: true
             reuseItems: true
             focusPolicy: Qt.NoFocus
-            model: root.streamLines
+            model: root.followModel
             currentIndex: 0
 
             delegate: Item {
@@ -614,7 +490,7 @@ FocusScope {
                     }
                     onMouseYChanged: {
                         if (root.isSelecting && pressed) {
-                            const targetIdx = Math.max(0, Math.min(root.streamLines.length - 1, lineDelegate.index + mouseY));
+                            const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, lineDelegate.index + mouseY));
                             root.extendSelection(targetIdx);
                         }
                     }
@@ -629,7 +505,7 @@ FocusScope {
                 leftMargin: 3
                 topMargin: 2
             }
-            visible: root.loading
+            visible: root.followModel.loading
             text: qsTr("Loading stream… Press Esc to cancel.")
             textFormat: Text.PlainText
             color: Theme.accentAmber

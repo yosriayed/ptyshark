@@ -2,54 +2,73 @@
 #include "config.h"
 
 #include "terminal_callbacks.h"
-#include "capture_controller.h"
+
+#include <cstdarg>
+
+#include "fileset.h"
+#include <ui/capture_info.h>
+#include <ui/main_statusbar.h>
 #include <ui/packet_list_utils.h>
 #include <ui/progress_dlg.h>
-#include <ui/simple_dialog.h>
-#include <ui/main_statusbar.h>
-#include <ui/ws_ui_util.h>
-#include <cstdarg>
-#include "fileset.h"
-#include <ui/recent_utils.h>
-#include <ui/capture_info.h>
 #include <ui/qt/models/packet_list_record.h>
+#include <ui/recent_utils.h>
+#include <ui/simple_dialog.h>
+#include <ui/ws_ui_util.h>
 #include <wsutil/cmdarg_err.h>
 
 struct progdlg {
     QString task;
 };
 
-static int g_packetListFreezeDepth = 0;
+namespace
+{
 
-static void report(const char *format, va_list args)
+TerminalCallbackSink *g_terminalSink = nullptr;
+int g_packetListFreezeDepth = 0;
+
+void reportToSink(const char *format, va_list args)
 {
     char *message = g_strdup_vprintf(format, args);
-    if (terminalController)
-        terminalController->report(QString::fromUtf8(message));
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalReport(QString::fromUtf8(message));
+    }
     g_free(message);
 }
 
-static void terminal_cmdarg_err(const char *format, va_list args)
+void terminal_cmdarg_err(const char *format, va_list args)
 {
-    if (terminalController) {
-        report(format, args);
+    if (g_terminalSink) {
+        reportToSink(format, args);
     } else {
         stderr_cmdarg_err(format, args);
     }
 }
 
-static void terminal_cmdarg_err_cont(const char *format, va_list args)
+void terminal_cmdarg_err_cont(const char *format, va_list args)
 {
-    if (terminalController) {
+    if (g_terminalSink) {
         char *message = g_strdup_vprintf(format, args);
         const QString text = QString::fromUtf8(message).trimmed();
         g_free(message);
         if (!text.isEmpty()) {
-            const QString current = terminalController->status();
-            terminalController->report(current.isEmpty() ? text : (current + QStringLiteral(" ") + text));
+            const QString current = g_terminalSink->terminalStatus();
+            g_terminalSink->onTerminalReport(current.isEmpty() ? text : (current + QStringLiteral(" ") + text));
         }
     } else {
         stderr_cmdarg_err_cont(format, args);
+    }
+}
+
+} // namespace
+
+void setTerminalCallbackSink(TerminalCallbackSink *sink)
+{
+    g_terminalSink = sink;
+    if (!sink) {
+        if (g_packetListFreezeDepth > 0) {
+            g_packetListFreezeDepth = 0;
+            PacketListRecord::setDissectionPaused(false);
+        }
     }
 }
 
@@ -71,14 +90,15 @@ bool dfilter_recent_add(const char *)
 void dfilter_recent_write_all(FILE *) {}
 void packets_bar_update()
 {
-    if (terminalController)
-        terminalController->report(QString("Loading: %1 packets").arg(terminalController->capture()->count));
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalReport(
+            QStringLiteral("Loading: %1 packets").arg(g_terminalSink->terminalPacketCount()));
+    }
 }
 void packet_list_clear()
 {
-    if (terminalController) {
-        terminalController->clearSelection();
-        terminalController->packetSource().clear();
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalPacketListClear();
     }
 }
 void packet_list_freeze()
@@ -91,8 +111,8 @@ void packet_list_thaw()
 {
     if (g_packetListFreezeDepth > 0 && --g_packetListFreezeDepth == 0) {
         PacketListRecord::setDissectionPaused(false);
-        if (terminalController) {
-            terminalController->packetProxy().flushVisibleRows();
+        if (g_terminalSink) {
+            g_terminalSink->onTerminalPacketListThawed();
         }
     }
 }
@@ -115,8 +135,9 @@ void color_filter_add_cb(color_filter_t *, void *) {}
 progdlg_t *create_progress_dlg(void *, const char *task, const char *, bool, bool *)
 {
     auto *dlg = new progdlg{QString::fromUtf8(task ? task : "Loading")};
-    if (terminalController)
-        terminalController->report(dlg->task);
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalReport(dlg->task);
+    }
     return dlg;
 }
 progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bool s, bool *stop, float)
@@ -125,10 +146,12 @@ progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bo
 }
 void update_progress_dlg(progdlg_t *dlg, float, const char *status)
 {
-    if (!dlg)
+    if (!dlg) {
         return;
-    if (terminalController)
-        terminalController->report(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
+    }
+    if (g_terminalSink) {
+        g_terminalSink->onTerminalReport(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
+    }
 }
 void destroy_progress_dlg(progdlg_t *dlg)
 {
@@ -138,7 +161,7 @@ void *simple_dialog(ESD_TYPE_E, int, const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    report(format, args);
+    reportToSink(format, args);
     va_end(args);
     return nullptr;
 }
@@ -146,7 +169,7 @@ void *simple_dialog_async(ESD_TYPE_E, int, const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    report(format, args);
+    reportToSink(format, args);
     va_end(args);
     return nullptr;
 }
@@ -158,29 +181,29 @@ void simple_message_box(ESD_TYPE_E, bool *, const char *, const char *format, ..
 {
     va_list args;
     va_start(args, format);
-    report(format, args);
+    reportToSink(format, args);
     va_end(args);
 }
 void simple_error_message_box(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    report(format, args);
+    reportToSink(format, args);
     va_end(args);
 }
 void vsimple_error_message_box(const char *format, va_list args)
 {
-    report(format, args);
+    reportToSink(format, args);
 }
 void vsimple_warning_message_box(const char *format, va_list args)
 {
-    report(format, args);
+    reportToSink(format, args);
 }
 void statusbar_push_temporary_msg(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    report(format, args);
+    reportToSink(format, args);
     va_end(args);
 }
 void capture_info_ui_create(capture_info *, capture_session *) {}

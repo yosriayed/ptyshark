@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "config.h"
+
+#include "services/settings_store.h"
+#include "models/tui_packet_colorizer.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSettings>
+#include <chrono>
+
+#include <app/application_flavor.h>
+#include <wsutil/filesystem.h>
+
+namespace
+{
+
+constexpr auto kSaveDebounce = std::chrono::milliseconds(250);
+
+} // namespace
+
+SettingsStore::SettingsStore(TuiPacketColorizer *colorizer, QObject *parent) : QObject(parent), colorizer_(colorizer)
+{
+    saveTimer_.setSingleShot(true);
+    saveTimer_.setInterval(kSaveDebounce);
+    connect(&saveTimer_, &QTimer::timeout, this, &SettingsStore::flush);
+
+    if (colorizer_) {
+        connect(colorizer_, &TuiPacketColorizer::colorModeChanged, this, &SettingsStore::colorModeChanged);
+    }
+}
+
+SettingsStore::~SettingsStore()
+{
+    flush();
+}
+
+QString SettingsStore::resolveSettingsPath() const
+{
+    if (!pathOverride_.isEmpty()) {
+        return pathOverride_;
+    }
+    if (!persistenceReady_) {
+        return QString();
+    }
+    char *path = get_persconffile_path("tui_settings.ini", false, application_configuration_environment_prefix());
+    QString result = QString::fromUtf8(path);
+    g_free(path);
+    return result;
+}
+
+void SettingsStore::load()
+{
+    const QString path = resolveSettingsPath();
+    if (path.isEmpty() || !QFile::exists(path)) {
+        return;
+    }
+
+    QSettings settings(path, QSettings::IniFormat);
+    if (settings.status() != QSettings::NoError) {
+        qWarning("Failed to read settings from %s (status %d)", qPrintable(path), int(settings.status()));
+        return;
+    }
+
+    bool okSchema = false;
+    const int schemaVersion = settings.value(QStringLiteral("schema_version")).toInt(&okSchema);
+    if (!okSchema || schemaVersion != Wstui::kSettingsSchemaVersion) {
+        qWarning("Ignoring settings in %s with unsupported schema_version", qPrintable(path));
+        return;
+    }
+
+    const QString themeStr = settings.value(QStringLiteral("theme")).toString();
+    if (const auto parsedTheme = Wstui::themeFromKey(themeStr)) {
+        if (theme_ != *parsedTheme) {
+            theme_ = *parsedTheme;
+            emit themeChanged();
+        }
+    }
+
+    const QString colorModeStr = settings.value(QStringLiteral("color_mode")).toString();
+    if (const auto parsedMode = Wstui::colorModeFromKey(colorModeStr)) {
+        if (colorizer_) {
+            colorizer_->setColorMode(*parsedMode);
+        }
+    }
+
+    const QString presetStr = settings.value(QStringLiteral("layout_preset")).toString();
+    if (const auto parsedPreset = Wstui::layoutPresetFromKey(presetStr)) {
+        if (layoutPreset_ != *parsedPreset) {
+            layoutPreset_ = *parsedPreset;
+            emit layoutPresetChanged();
+        }
+    }
+
+    const QByteArray layoutB64 = settings.value(QStringLiteral("layout_b64")).toByteArray();
+    if (!layoutB64.isEmpty()) {
+        const auto decodedResult = QByteArray::fromBase64Encoding(layoutB64, QByteArray::AbortOnBase64DecodingErrors);
+        if (decodedResult.decodingStatus == QByteArray::Base64DecodingStatus::Ok) {
+            const QString decoded = QString::fromUtf8(decodedResult.decoded);
+            if (!decoded.isEmpty() && layout_ != decoded) {
+                layout_ = decoded;
+                emit layoutChanged();
+            }
+        } else {
+            qWarning("Ignoring malformed layout_b64 in %s", qPrintable(path));
+        }
+    }
+}
+
+void SettingsStore::save()
+{
+    const QString path = resolveSettingsPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const QFileInfo fi(path);
+    if (!fi.dir().mkpath(QStringLiteral("."))) {
+        qWarning("Failed to create settings directory %s", qPrintable(fi.dir().path()));
+        return;
+    }
+
+    QSettings settings(path, QSettings::IniFormat);
+    settings.setValue(QStringLiteral("schema_version"), Wstui::kSettingsSchemaVersion);
+    settings.setValue(QStringLiteral("theme"), Wstui::themeKey(theme_));
+    settings.setValue(QStringLiteral("color_mode"), Wstui::colorModeKey(colorMode()));
+    settings.setValue(QStringLiteral("layout_preset"), Wstui::layoutPresetKey(layoutPreset_));
+    if (layout_.isEmpty()) {
+        settings.remove(QStringLiteral("layout_b64"));
+    } else {
+        settings.setValue(QStringLiteral("layout_b64"), QString::fromLatin1(layout_.toUtf8().toBase64()));
+    }
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        qWarning("Failed to persist settings to %s (status %d)", qPrintable(path), int(settings.status()));
+    }
+}
+
+void SettingsStore::scheduleSave()
+{
+    dirty_ = true;
+    saveTimer_.start();
+}
+
+void SettingsStore::flush()
+{
+    saveTimer_.stop();
+    if (!dirty_) {
+        return;
+    }
+    dirty_ = false;
+    if (persistenceReady_ || !pathOverride_.isEmpty()) {
+        save();
+    }
+}
+
+void SettingsStore::setTheme(Wstui::ThemeId theme)
+{
+    if (theme_ != theme) {
+        theme_ = theme;
+        emit themeChanged();
+        scheduleSave();
+    }
+}
+
+Wstui::ColorMode SettingsStore::colorMode() const
+{
+    return colorizer_ ? colorizer_->colorMode() : Wstui::ColorMode::Dark;
+}
+
+void SettingsStore::setColorMode(Wstui::ColorMode mode)
+{
+    if (colorizer_ && colorizer_->colorMode() != mode) {
+        colorizer_->setColorMode(mode);
+        scheduleSave();
+    }
+}
+
+void SettingsStore::applyCliColorMode(Wstui::ColorMode mode)
+{
+    if (colorizer_) {
+        colorizer_->setColorMode(mode);
+    }
+}
+
+QString SettingsStore::colorModeName() const
+{
+    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::ColorMode::Dark);
+}
+
+void SettingsStore::nextColorMode()
+{
+    if (colorizer_) {
+        colorizer_->nextColorMode();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::prevColorMode()
+{
+    if (colorizer_) {
+        colorizer_->prevColorMode();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::setLayoutPreset(Wstui::LayoutPreset preset)
+{
+    if (layoutPreset_ != preset) {
+        layoutPreset_ = preset;
+        emit layoutPresetChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::setLayout(const QString &layout)
+{
+    if (layout_ != layout) {
+        layout_ = layout;
+        emit layoutChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::resetLayout()
+{
+    setLayoutPreset(Wstui::LayoutPreset::Auto);
+    setLayout(QString());
+    flush();
+}

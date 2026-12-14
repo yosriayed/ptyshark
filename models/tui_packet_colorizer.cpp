@@ -16,8 +16,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include <epan/color_filters.h>
 #include "ui/recent.h"
+#include <epan/color_filters.h>
 #include <ui/qt/models/packet_list_model.h>
 #include <ui/qt/models/packet_list_record.h>
 
@@ -169,6 +169,13 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb
     out_fg = bright_fg;
 }
 
+uint64_t packColorKey(int bgR, int bgG, int bgB, int fgR, int fgG, int fgB)
+{
+    return (static_cast<uint64_t>(bgR & 0xff) << 40) | (static_cast<uint64_t>(bgG & 0xff) << 32) |
+           (static_cast<uint64_t>(bgB & 0xff) << 24) | (static_cast<uint64_t>(fgR & 0xff) << 16) |
+           (static_cast<uint64_t>(fgG & 0xff) << 8) | static_cast<uint64_t>(fgB & 0xff);
+}
+
 } // namespace
 
 TuiPacketColorizer::TuiPacketColorizer(QObject *parent)
@@ -214,6 +221,7 @@ void TuiPacketColorizer::setColorMode(Wstui::ColorMode mode)
         return;
     }
     color_mode_ = mode;
+    color_cache_.clear();
     if (model_) {
         model_->notifyStyleChanged();
     }
@@ -237,6 +245,25 @@ QString TuiPacketColorizer::colorModeName() const
     return Wstui::colorModeName(color_mode_);
 }
 
+const TuiPacketColorizer::CachedStyle &TuiPacketColorizer::resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB,
+                                                                              int fgR, int fgG, int fgB) const
+{
+    auto it = color_cache_.constFind(key);
+    if (it != color_cache_.constEnd()) {
+        return *it;
+    }
+    const Rgb orig_bg{bgR, bgG, bgB, true};
+    const Rgb orig_fg{fgR, fgG, fgB, true};
+    Rgb out_bg;
+    Rgb out_fg;
+    adaptColorsForDarkMode(orig_bg, orig_fg, color_mode_, out_bg, out_fg);
+    CachedStyle entry = {
+        out_bg.valid ? QVariant(out_bg.toHex()) : QVariant(),
+        out_fg.valid ? QVariant(out_fg.toHex()) : QVariant(),
+    };
+    return *color_cache_.insert(key, std::move(entry));
+}
+
 QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int role) const
 {
     if (!record) {
@@ -254,16 +281,19 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_bg_;
         }
-        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != Wstui::ColorMode::Off) {
+        if (color_mode_ == Wstui::ColorMode::Off || color_mode_ == Wstui::ColorMode::Text) {
+            return QVariant();
+        }
+        if (fdata->color_filter && recent.packet_list_colorize) {
             const auto *cf = static_cast<const color_filter_t *>(fdata->color_filter);
-            const Rgb orig_bg{cf->bg_color.red >> 8, cf->bg_color.green >> 8, cf->bg_color.blue >> 8, true};
-            const Rgb orig_fg{cf->fg_color.red >> 8, cf->fg_color.green >> 8, cf->fg_color.blue >> 8, true};
-            Rgb out_bg;
-            Rgb out_fg;
-            adaptColorsForDarkMode(orig_bg, orig_fg, color_mode_, out_bg, out_fg);
-            if (out_bg.valid) {
-                return out_bg.toHex();
-            }
+            const int bgR = cf->bg_color.red >> 8;
+            const int bgG = cf->bg_color.green >> 8;
+            const int bgB = cf->bg_color.blue >> 8;
+            const int fgR = cf->fg_color.red >> 8;
+            const int fgG = cf->fg_color.green >> 8;
+            const int fgB = cf->fg_color.blue >> 8;
+            const uint64_t key = packColorKey(bgR, bgG, bgB, fgR, fgG, fgB);
+            return resolveFilterStyle(key, bgR, bgG, bgB, fgR, fgG, fgB).bg;
         }
         return QVariant();
     }
@@ -275,16 +305,19 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_fg_;
         }
-        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != Wstui::ColorMode::Off) {
+        if (color_mode_ == Wstui::ColorMode::Off) {
+            return QVariant();
+        }
+        if (fdata->color_filter && recent.packet_list_colorize) {
             const auto *cf = static_cast<const color_filter_t *>(fdata->color_filter);
-            const Rgb orig_bg{cf->bg_color.red >> 8, cf->bg_color.green >> 8, cf->bg_color.blue >> 8, true};
-            const Rgb orig_fg{cf->fg_color.red >> 8, cf->fg_color.green >> 8, cf->fg_color.blue >> 8, true};
-            Rgb out_bg;
-            Rgb out_fg;
-            adaptColorsForDarkMode(orig_bg, orig_fg, color_mode_, out_bg, out_fg);
-            if (out_fg.valid) {
-                return out_fg.toHex();
-            }
+            const int bgR = cf->bg_color.red >> 8;
+            const int bgG = cf->bg_color.green >> 8;
+            const int bgB = cf->bg_color.blue >> 8;
+            const int fgR = cf->fg_color.red >> 8;
+            const int fgG = cf->fg_color.green >> 8;
+            const int fgB = cf->fg_color.blue >> 8;
+            const uint64_t key = packColorKey(bgR, bgG, bgB, fgR, fgG, fgB);
+            return resolveFilterStyle(key, bgR, bgG, bgB, fgR, fgG, fgB).fg;
         }
         return QVariant();
     }

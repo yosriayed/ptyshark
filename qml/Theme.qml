@@ -48,6 +48,10 @@ QtObject {
     readonly property color textPrimary: root.activePalette.textPrimary
     readonly property color textSecondary: root.activePalette.textSecondary
     readonly property color textDim: root.activePalette.textDim
+    readonly property color bytesFieldFg: root.activePalette.bytesFieldFg
+    readonly property color bytesFieldBg: root.activePalette.bytesFieldBg
+    readonly property color bytesSelectedFg: root.activePalette.bytesSelectedFg
+    readonly property color bytesSelectedBg: root.activePalette.bytesSelectedBg
 
     function nextThemeId(): int {
         let idx = 0;

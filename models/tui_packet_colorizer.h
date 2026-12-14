@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QVariant>
+#include <cstdint>
 
 #include "wstui_types.h"
 
@@ -35,10 +37,18 @@ signals:
     void colorModeChanged();
 
 private:
+    struct CachedStyle {
+        QVariant bg;
+        QVariant fg;
+    };
+
+    const CachedStyle &resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB, int fgR, int fgG, int fgB) const;
+
     QPointer<PacketListModel> model_;
     Wstui::ColorMode color_mode_ = Wstui::ColorMode::Dark;
     QString marked_bg_;
     QString marked_fg_;
     QString ignored_bg_;
     QString ignored_fg_;
+    mutable QHash<uint64_t, CachedStyle> color_cache_;
 };

@@ -24,9 +24,11 @@ public:
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
 
     void setRootNode(proto_node *root_node, tvbuff_t *primary_tvb = nullptr);
+    tvbuff_t *primaryDataSource() const { return primary_ds_; }
 
 private:
     tvbuff_t *primary_tvb_ = nullptr;
+    tvbuff_t *primary_ds_ = nullptr;
     tvbuff_t *pending_primary_tvb_ = nullptr;
     bool has_pending_primary_tvb_ = false;
 };

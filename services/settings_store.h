@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+#include "wstui_types.h"
+
+class TuiPacketColorizer;
+
+class SettingsStore : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("SettingsStore is owned by CaptureController")
+    Q_DISABLE_COPY_MOVE(SettingsStore)
+
+    Q_PROPERTY(Wstui::ThemeId theme READ theme WRITE setTheme NOTIFY themeChanged FINAL)
+    Q_PROPERTY(Wstui::ColorMode colorMode READ colorMode WRITE setColorMode NOTIFY colorModeChanged FINAL)
+    Q_PROPERTY(QString colorModeName READ colorModeName NOTIFY colorModeChanged FINAL)
+    Q_PROPERTY(
+        Wstui::LayoutPreset layoutPreset READ layoutPreset WRITE setLayoutPreset NOTIFY layoutPresetChanged FINAL)
+    Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged FINAL)
+
+public:
+    explicit SettingsStore(TuiPacketColorizer *colorizer, QObject *parent = nullptr);
+    ~SettingsStore() override;
+
+    void setPersistenceReady(bool ready) { persistenceReady_ = ready; }
+    void setSettingsPathOverride(const QString &path) { pathOverride_ = path; }
+
+    Wstui::ThemeId theme() const { return theme_; }
+    void setTheme(Wstui::ThemeId theme);
+
+    Wstui::ColorMode colorMode() const;
+    void setColorMode(Wstui::ColorMode mode);
+    void applyCliColorMode(Wstui::ColorMode mode);
+    QString colorModeName() const;
+    Q_INVOKABLE void nextColorMode();
+    Q_INVOKABLE void prevColorMode();
+
+    Wstui::LayoutPreset layoutPreset() const { return layoutPreset_; }
+    void setLayoutPreset(Wstui::LayoutPreset preset);
+
+    QString layout() const { return layout_; }
+    void setLayout(const QString &layout);
+    Q_INVOKABLE void resetLayout();
+
+    void load();
+    void save();
+    Q_INVOKABLE void flush();
+
+signals:
+    void themeChanged();
+    void colorModeChanged();
+    void layoutPresetChanged();
+    void layoutChanged();
+
+private:
+    QString resolveSettingsPath() const;
+    void scheduleSave();
+
+    QPointer<TuiPacketColorizer> colorizer_;
+    QString pathOverride_;
+    bool persistenceReady_ = false;
+
+    Wstui::ThemeId theme_ = Wstui::ThemeId::WiresharkDark;
+    Wstui::LayoutPreset layoutPreset_ = Wstui::LayoutPreset::Auto;
+    QString layout_;
+
+    QTimer saveTimer_;
+    bool dirty_ = false;
+};

@@ -8,15 +8,17 @@ import WiresharkTerminal
 Popup {
     id: root
 
-    required property CaptureController controller
+    required property InterfaceListModel interfaces
+    required property LiveCaptureController liveCapture
     property int selectedIndex: 0
 
     function openPicker(): void {
-        if (root.controller.interfaceList.length > 0) {
-            root.selectedIndex = Math.min(Math.max(0, root.selectedIndex), root.controller.interfaceList.length - 1);
+        if (root.interfaces.count > 0) {
+            root.selectedIndex = Math.min(Math.max(0, root.selectedIndex), root.interfaces.count - 1);
         } else {
             root.selectedIndex = 0;
         }
+        root.interfaces.highlightedRow = root.selectedIndex;
         root.open();
     }
 
@@ -27,16 +29,16 @@ Popup {
     }
 
     function selectNext(): void {
-        if (root.selectedIndex < root.controller.interfaceList.length - 1) {
+        if (root.selectedIndex < root.interfaces.count - 1) {
             root.selectedIndex++;
         }
     }
 
     function selectCurrent(): void {
-        if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
-            const iface = root.controller.interfaceList[root.selectedIndex];
+        if (root.interfaces.count > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.interfaces.count) {
+            const ifaceName = root.interfaces.interfaceNameAt(root.selectedIndex);
             const filterText = (cfilterInput.text || "").trim();
-            if (root.controller.startCapture(iface.name, filterText)) {
+            if (root.liveCapture.startCapture(ifaceName, filterText)) {
                 root.close();
             }
         }
@@ -50,6 +52,10 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnOutsideClick
     initialFocusItem: cfilterInput
     focusPolicy: Qt.StrongFocus
+
+    onSelectedIndexChanged: {
+        root.interfaces.highlightedRow = root.selectedIndex;
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Up) {
@@ -65,12 +71,14 @@ Popup {
     }
 
     Connections {
-        target: root.controller
-        function onInterfaceListChanged(): void {
-            if (root.controller.interfaceList.length > 0) {
-                if (root.selectedIndex < 0 || root.selectedIndex >= root.controller.interfaceList.length) {
+        target: root.interfaces
+        function onCountChanged(): void {
+            if (root.interfaces.count > 0) {
+                if (root.selectedIndex < 0 || root.selectedIndex >= root.interfaces.count) {
                     root.selectedIndex = 0;
                 }
+            } else {
+                root.selectedIndex = 0;
             }
         }
     }
@@ -82,27 +90,11 @@ Popup {
         color: Theme.bg
         heading: qsTr("Select Capture Interface")
         headingColor: Theme.accentCyan
-        badge: qsTr("[%1 available]").arg(root.controller.interfaceList.length)
+        badge: qsTr("[%1 available]").arg(root.interfaces.count)
         badgeColor: Theme.accentGreen
         trailingTitle: qsTr("[Enter] Start  [Esc] Cancel")
         trailingTitleColor: Theme.accentAmber
-        footerLeft: {
-            if (root.controller.interfaceStatsRevision < 0) {
-                return "";
-            }
-            if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
-                const iface = root.controller.interfaceList[root.selectedIndex];
-                const name = (iface && iface.name) ? iface.name : "";
-                const rate = root.controller.interfaceRate(name);
-                if (rate > 0) {
-                    return qsTr("Traffic on %1: %2 pkts/s").arg(name).arg(rate);
-                }
-                if (root.controller.interfaceIsActive(name)) {
-                    return qsTr("Active interface (%1)").arg(name);
-                }
-            }
-            return "";
-        }
+        footerLeft: root.interfaces.highlightedSummary
         footerLeftColor: Theme.accentGreen
 
         // Column headers
@@ -179,7 +171,7 @@ Popup {
             }
             rightPadding: 1
             clip: true
-            model: root.controller.interfaceList
+            model: root.interfaces
             currentIndex: root.selectedIndex
             onCurrentIndexChanged: {
                 if (root.selectedIndex !== currentIndex) {
@@ -190,10 +182,13 @@ Popup {
             delegate: Item {
                 id: itemDelegate
                 required property int index
-                required property var modelData
+                required property string name
+                required property string description
+                required property bool loopback
+                required property bool active
+                required property var points
 
                 readonly property bool isSelected: itemDelegate.index === root.selectedIndex
-                readonly property bool hasTraffic: root.controller.interfaceStatsRevision >= 0 && root.controller.interfaceIsActive(itemDelegate.modelData.name || "")
 
                 width: Math.max(1, ifaceListView.width - ifaceListView.rightPadding)
                 height: 1
@@ -224,7 +219,7 @@ Popup {
                         Layout.minimumWidth: 12
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.name || ""
+                        text: itemDelegate.name
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : Theme.accentCyan
                         bold: true
@@ -234,9 +229,7 @@ Popup {
                         Layout.preferredWidth: 14
                         Layout.minimumWidth: 14
                         Layout.preferredHeight: 1
-                        controller: root.controller
-                        interfaceName: itemDelegate.modelData.name || ""
-                        revision: root.controller.interfaceStatsRevision
+                        points: itemDelegate.points
                         selected: itemDelegate.isSelected
                         selectedColor: Theme.selectedFg
                     }
@@ -245,9 +238,9 @@ Popup {
                         Layout.preferredWidth: 10
                         Layout.minimumWidth: 10
                         Layout.preferredHeight: 1
-                        text: itemDelegate.modelData.loopback ? qsTr("[Loopback]") : qsTr("[Physical]")
+                        text: itemDelegate.loopback ? qsTr("[Loopback]") : qsTr("[Physical]")
                         textFormat: Text.PlainText
-                        color: itemDelegate.isSelected ? Theme.selectedFg : (itemDelegate.modelData.loopback ? Theme.accentAmber : (itemDelegate.hasTraffic ? Theme.accentGreen : Theme.textDim))
+                        color: itemDelegate.isSelected ? Theme.selectedFg : (itemDelegate.loopback ? Theme.accentAmber : (itemDelegate.active ? Theme.accentGreen : Theme.textDim))
                     }
 
                     Text {
@@ -256,7 +249,7 @@ Popup {
                         Layout.minimumWidth: 10
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.description || qsTr("(No description)")
+                        text: itemDelegate.description.length > 0 ? itemDelegate.description : qsTr("(No description)")
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : Theme.textPrimary
                     }

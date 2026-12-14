@@ -8,21 +8,20 @@ import WiresharkTerminal
 Box {
     id: root
 
-    required property CaptureController controller
+    required property FilterSuggestionModel suggestionModel
+    required property string appliedFilter
     property bool isFilterActive: false
     property alias filterInputItem: filterInput
     property FilterSuggestionsPopup suggestionsPopup: null
-
-    property bool syntaxValid: true
-    property string syntaxError: ""
-    property bool syntaxEmpty: true
+    property bool pendingForceOpen: false
+    property bool updateQueued: false
 
     signal filterAccepted(string filterText)
     signal filterCancelled
 
     function openFilter(): void {
         root.isFilterActive = true;
-        filterInput.text = root.controller.filter;
+        filterInput.text = root.appliedFilter;
         filterInput.focus = true;
         filterInput.selectAll();
         root.updateSuggestions(true);
@@ -30,16 +29,18 @@ Box {
 
     function closeFilter(): void {
         debounceTimer.stop();
+        root.updateQueued = false;
         if (root.suggestionsPopup) {
             root.suggestionsPopup.dismiss();
         }
         root.isFilterActive = false;
         filterInput.focus = false;
-        filterInput.text = root.controller.filter;
+        filterInput.text = root.appliedFilter;
     }
 
     function applyCurrentFilter(): void {
         debounceTimer.stop();
+        root.updateQueued = false;
         if (root.suggestionsPopup) {
             root.suggestionsPopup.dismiss();
         }
@@ -47,16 +48,44 @@ Box {
         root.filterAccepted(filterInput.text);
     }
 
-    function updateSuggestions(forceOpen: bool): void {
-        if (!root.isFilterActive || !root.controller) {
+    function acceptCurrentSuggestion(): void {
+        debounceTimer.stop();
+        root.updateQueued = false;
+        if (root.suggestionsPopup && root.suggestionsPopup.visible) {
+            root.suggestionsPopup.acceptCurrent();
+        }
+    }
+
+    function queueCoalescedUpdate(forceOpen: bool): void {
+        if (forceOpen) {
+            root.pendingForceOpen = true;
+        }
+        if (!root.updateQueued) {
+            root.updateQueued = true;
+            Qt.callLater(root.flushQueuedUpdate);
+        }
+    }
+
+    function flushQueuedUpdate(): void {
+        if (!root.updateQueued) {
             return;
         }
-        const res = root.controller.filterSuggestions(filterInput.text, filterInput.cursorPosition);
-        root.syntaxValid = res.syntaxValid;
-        root.syntaxError = res.syntaxError || "";
-        root.syntaxEmpty = res.syntaxEmpty;
+        root.updateQueued = false;
+        if (root.isFilterActive) {
+            root.updateSuggestions(root.pendingForceOpen);
+        }
+    }
+
+    function updateSuggestions(forceOpen: bool): void {
+        if (!root.isFilterActive) {
+            return;
+        }
+        debounceTimer.stop();
+        root.updateQueued = false;
+        root.pendingForceOpen = false;
+        root.suggestionModel.update(filterInput.text, filterInput.cursorPosition);
         if (root.suggestionsPopup) {
-            root.suggestionsPopup.setSuggestions(res.suggestions, res.tokenStart, res.tokenLength, forceOpen);
+            root.suggestionsPopup.syncAfterModelUpdate(forceOpen);
         }
     }
 
@@ -85,51 +114,51 @@ Box {
         if (!root.isFilterActive) {
             return Theme.border;
         }
-        if (root.syntaxEmpty) {
+        if (root.suggestionModel.syntaxEmpty) {
             return Theme.borderFocus;
         }
-        return root.syntaxValid ? Theme.accentGreen : Theme.accentRed;
+        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
     }
     heading: qsTr("Display Filter")
     headingColor: {
         if (!root.isFilterActive) {
             return Theme.title;
         }
-        if (root.syntaxEmpty) {
+        if (root.suggestionModel.syntaxEmpty) {
             return Theme.accentCyan;
         }
-        return root.syntaxValid ? Theme.accentGreen : Theme.accentRed;
+        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
     }
     badge: {
         if (!root.isFilterActive) {
-            return root.controller.filter.length > 0 ? qsTr("[● Active]") : "";
+            return root.appliedFilter.length > 0 ? qsTr("[● Active]") : "";
         }
-        if (root.syntaxEmpty) {
+        if (root.suggestionModel.syntaxEmpty) {
             return "";
         }
-        return root.syntaxValid ? qsTr("[✓ Valid]") : qsTr("[✗ Invalid]");
+        return root.suggestionModel.syntaxValid ? qsTr("[✓ Valid]") : qsTr("[✗ Invalid]");
     }
     badgeColor: {
         if (!root.isFilterActive) {
             return Theme.accentCyan;
         }
-        return root.syntaxValid ? Theme.accentGreen : Theme.accentRed;
+        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
     }
     trailingTitle: {
         if (!root.isFilterActive) {
-            if (root.controller.filter.length > 0) {
+            if (root.appliedFilter.length > 0) {
                 return qsTr("[C] Clear  [/] Edit");
             }
             return qsTr("[/] Filter");
         }
-        if (!root.syntaxEmpty && !root.syntaxValid && root.syntaxError.length > 0) {
-            let err = root.syntaxError;
+        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid && root.suggestionModel.syntaxError.length > 0) {
+            let err = root.suggestionModel.syntaxError;
             if (err.length > 36) {
                 err = err.substring(0, 33) + "...";
             }
             return "[✗ " + err + "]";
         }
-        if (root.suggestionsPopup && root.suggestionsPopup.visible && root.suggestionsPopup.suggestions.length > 0) {
+        if (root.suggestionsPopup && root.suggestionsPopup.visible && root.suggestionModel.count > 0) {
             return qsTr("[Tab] Complete  [↑↓] Select  [Enter] Apply");
         }
         return qsTr("[Enter] Apply  [Esc] Cancel");
@@ -138,13 +167,19 @@ Box {
         if (!root.isFilterActive) {
             return Theme.textDim;
         }
-        if (!root.syntaxEmpty && !root.syntaxValid) {
+        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid) {
             return Theme.accentRed;
         }
-        if (!root.syntaxEmpty && root.syntaxValid) {
+        if (!root.suggestionModel.syntaxEmpty && root.suggestionModel.syntaxValid) {
             return Theme.accentGreen;
         }
         return Theme.accentAmber;
+    }
+
+    onAppliedFilterChanged: {
+        if (!root.isFilterActive) {
+            filterInput.text = root.appliedFilter;
+        }
     }
 
     onIsFilterActiveChanged: {
@@ -157,7 +192,7 @@ Box {
     }
 
     Component.onCompleted: {
-        filterInput.text = root.controller.filter;
+        filterInput.text = root.appliedFilter;
     }
 
     Timer {
@@ -166,16 +201,7 @@ Box {
         repeat: false
         onTriggered: {
             if (root.isFilterActive) {
-                root.updateSuggestions(true);
-            }
-        }
-    }
-
-    Connections {
-        target: root.controller
-        function onFilterChanged(): void {
-            if (!root.isFilterActive) {
-                filterInput.text = root.controller.filter;
+                root.updateSuggestions(root.pendingForceOpen);
             }
         }
     }
@@ -214,13 +240,18 @@ Box {
 
             onTextChanged: {
                 if (root.isFilterActive) {
-                    debounceTimer.restart();
+                    if (root.suggestionsPopup && root.suggestionsPopup.popupOpen) {
+                        root.queueCoalescedUpdate(true);
+                    } else {
+                        root.pendingForceOpen = true;
+                        debounceTimer.restart();
+                    }
                 }
             }
 
             onCursorPositionChanged: {
                 if (root.isFilterActive && root.suggestionsPopup && root.suggestionsPopup.popupOpen) {
-                    root.updateSuggestions(false);
+                    root.queueCoalescedUpdate(false);
                 }
             }
 
@@ -288,7 +319,7 @@ Box {
         }
         height: 1
         spacing: 1
-        visible: !root.isFilterActive && root.controller.filter.length > 0
+        visible: !root.isFilterActive && root.appliedFilter.length > 0
 
         Text {
             Layout.minimumWidth: implicitWidth
@@ -302,7 +333,7 @@ Box {
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             clip: true
-            text: root.controller.filter
+            text: root.appliedFilter
             textFormat: Text.PlainText
             color: Theme.title
             bold: true
@@ -320,7 +351,7 @@ Box {
         }
         clip: true
         spacing: 1
-        visible: !root.isFilterActive && root.controller.filter.length === 0
+        visible: !root.isFilterActive && root.appliedFilter.length === 0
 
         Text {
             text: qsTr("No display filter applied.")
