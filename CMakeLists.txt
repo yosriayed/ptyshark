@@ -20,7 +20,9 @@ option(ENABLE_WIRESHARK_TUI_TESTS "Enable wireshark-tui automated tests" ON)
 option(WSTUI_DEMO_UPDATE_DOCS "Write wstui_demo recordings directly into git-tracked doc/assets/" OFF)
 
 function(_wstui_git_shallow_for_ref ref out_var)
-    if("${ref}" MATCHES "^[0-9a-fA-F]{40}$")
+    # CMake regex does not support {m,n} quantifiers; check length + hex charset explicitly.
+    string(LENGTH "${ref}" _ref_len)
+    if(_ref_len GREATER_EQUAL 7 AND _ref_len LESS_EQUAL 40 AND "${ref}" MATCHES "^[0-9a-fA-F]+$")
         set(${out_var} FALSE PARENT_SCOPE)
     else()
         set(${out_var} TRUE PARENT_SCOPE)
