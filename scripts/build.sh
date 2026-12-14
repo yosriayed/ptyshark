@@ -6,10 +6,35 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TUI_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WIRESHARK_SRC="${1:-${WIRESHARK_SRC:-${TUI_DIR}/../wireshark}}"
+WIRESHARK_SRC="${1:-${WIRESHARK_SRC:-}}"
 BUILD_DIR="${2:-${BUILD_DIR:-${TUI_DIR}/build}}"
 
 shift $(( $# >= 2 ? 2 : $# ))
+
+if [[ -n "${WIRESHARK_SRC}" ]]; then
+    if [[ ! -f "${WIRESHARK_SRC}/CMakeLists.txt" ]]; then
+        echo "Error: Wireshark source directory not found: ${WIRESHARK_SRC}" >&2
+        exit 1
+    fi
+elif [[ -f "${TUI_DIR}/../wireshark/CMakeLists.txt" ]]; then
+    WIRESHARK_SRC="${TUI_DIR}/../wireshark"
+elif [[ -f "${TUI_DIR}/third_party/wireshark/CMakeLists.txt" ]]; then
+    WIRESHARK_SRC="${TUI_DIR}/third_party/wireshark"
+else
+    # Auto-fetch shallow Wireshark checkout from versions.env (gitignored).
+    # shellcheck source=../versions.env
+    . "${TUI_DIR}/versions.env"
+    WIRESHARK_SRC="${TUI_DIR}/third_party/wireshark"
+    mkdir -p "${TUI_DIR}/third_party"
+    echo "==> Fetching Wireshark (${WIRESHARK_GIT_URL} @ ${WIRESHARK_GIT_REF}) into ${WIRESHARK_SRC}..."
+    if ! git clone --depth 1 --branch "${WIRESHARK_GIT_REF}" "${WIRESHARK_GIT_URL}" "${WIRESHARK_SRC}" 2>/dev/null; then
+        rm -rf "${WIRESHARK_SRC}"
+        git init "${WIRESHARK_SRC}"
+        git -C "${WIRESHARK_SRC}" remote add origin "${WIRESHARK_GIT_URL}"
+        git -C "${WIRESHARK_SRC}" fetch --depth 1 origin "${WIRESHARK_GIT_REF}"
+        git -C "${WIRESHARK_SRC}" checkout --detach FETCH_HEAD
+    fi
+fi
 
 EXTRA_CMAKE_ARGS=()
 # If sibling local QmlTui checkouts exist and caller didn't override, use them.
