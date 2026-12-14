@@ -117,13 +117,13 @@ void packet_list_thaw()
     }
 }
 void packet_list_queue_draw() {}
-bool packet_list_select_row_from_data(frame_data *)
+bool packet_list_select_row_from_data(frame_data *fdata)
 {
-    return false;
+    return g_terminalSink ? g_terminalSink->onTerminalSelectFrame(fdata) : false;
 }
-bool packet_list_select_finfo(field_info *)
+bool packet_list_select_finfo(field_info *fi)
 {
-    return false;
+    return g_terminalSink ? g_terminalSink->onTerminalSelectFieldInfo(fi) : false;
 }
 bool packet_list_multi_select_active()
 {

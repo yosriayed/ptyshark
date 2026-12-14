@@ -3,6 +3,9 @@
 
 #include <QString>
 
+struct _frame_data;
+struct field_info;
+
 class TerminalCallbackSink
 {
 public:
@@ -13,6 +16,8 @@ public:
     virtual unsigned terminalPacketCount() const = 0;
     virtual void onTerminalPacketListClear() = 0;
     virtual void onTerminalPacketListThawed() = 0;
+    virtual bool onTerminalSelectFrame(struct _frame_data *fdata) = 0;
+    virtual bool onTerminalSelectFieldInfo(struct field_info *fi) = 0;
 };
 
 void setTerminalCallbackSink(TerminalCallbackSink *sink);

@@ -88,10 +88,15 @@ void LiveCaptureController::clearInterfaceState()
 {
     const bool hadIface = !captureInterface_.isEmpty();
     const bool hadStopped = captureStopped_;
+    const bool hadWriteFile = !writeFile_.isEmpty();
     captureInterface_.clear();
+    writeFile_.clear();
     captureStopped_ = false;
     if (hadIface) {
         emit captureInterfaceChanged();
+    }
+    if (hadWriteFile) {
+        emit writeFileChanged();
     }
     if (hadStopped) {
         emit capturingChanged();
@@ -312,7 +317,8 @@ void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *se
     }
 }
 
-bool LiveCaptureController::startCapture(const QString &iface, const QString &cfilter, int maxPackets)
+bool LiveCaptureController::startCapture(const QString &iface, const QString &cfilter, int maxPackets,
+                                         const QString &writeFile)
 {
     if (!host_.isInitialized || !host_.isInitialized() || (host_.isBusy && host_.isBusy())) {
         return false;
@@ -328,6 +334,7 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         pendingIface_ = iface;
         pendingCfilter_ = cfilter;
         pendingMaxPackets_ = maxPackets;
+        pendingWriteFile_ = writeFile;
         if (capturing_) {
             stopCapture();
         }
@@ -405,6 +412,19 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         }
     }
 
+    const QString trimmedWriteFile = writeFile.trimmed();
+    if (!trimmedWriteFile.isEmpty()) {
+        preOptSerial = host_.reportSerial ? host_.reportSerial() : 0;
+        status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'w',
+                                      trimmedWriteFile.toUtf8().constData());
+        if (status != 0) {
+            if (host_.report && (!host_.reportSerial || host_.reportSerial() == preOptSerial)) {
+                host_.report(QStringLiteral("Failed to configure capture output file: ") + trimmedWriteFile);
+            }
+            return false;
+        }
+    }
+
     capture_opts_.real_time_mode = true;
     capture_opts_.show_info = false;
 
@@ -413,11 +433,13 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
     const QString prevIface = captureInterface_;
     const QString prevFilter = captureFilter_;
     const int prevMaxPackets = maxPackets_;
+    const QString prevWriteFile = writeFile_;
     const QString prevFilename = host_.filename ? host_.filename() : QString();
 
     captureInterface_ = targetIface;
     captureFilter_ = trimmedFilter;
     maxPackets_ = maxPackets;
+    writeFile_ = trimmedWriteFile;
     if (host_.setFilename) {
         host_.setFilename(QStringLiteral("live:%1").arg(targetIface));
     }
@@ -437,6 +459,7 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         captureInterface_ = prevIface;
         captureFilter_ = prevFilter;
         maxPackets_ = prevMaxPackets;
+        writeFile_ = prevWriteFile;
         if (host_.setFilename) {
             host_.setFilename(prevFilename);
         }
@@ -455,6 +478,9 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
     }
 
     emit captureInterfaceChanged();
+    if (prevWriteFile != writeFile_) {
+        emit writeFileChanged();
+    }
 
     capturing_ = true;
     captureStopping_ = false;
@@ -489,12 +515,25 @@ void LiveCaptureController::stopCapture()
     }
 }
 
+void LiveCaptureController::stopForGuardedAction(const QString &actionId)
+{
+    if (!capturing_ && !captureStopping_) {
+        emit guardedStopFinished(actionId);
+        return;
+    }
+    pendingAction_ = PendingAction::GuardedCallback;
+    pendingGuardedAction_ = actionId;
+    if (capturing_) {
+        stopCapture();
+    }
+}
+
 void LiveCaptureController::toggleCapture()
 {
     if (capturing_ || captureStopping_) {
         stopCapture();
     } else if (captureStopped_ && !captureInterface_.isEmpty()) {
-        startCapture(captureInterface_, captureFilter_, maxPackets_);
+        startCapture(captureInterface_, captureFilter_, maxPackets_, writeFile_);
     } else if (host_.interfaces) {
         host_.interfaces->setPickerOpen(!host_.interfaces->isPickerOpen());
     }
@@ -503,7 +542,7 @@ void LiveCaptureController::toggleCapture()
 void LiveCaptureController::restartCapture()
 {
     if (!captureInterface_.isEmpty()) {
-        startCapture(captureInterface_, captureFilter_, maxPackets_);
+        startCapture(captureInterface_, captureFilter_, maxPackets_, writeFile_);
     }
 }
 
@@ -532,10 +571,18 @@ void LiveCaptureController::executePendingAction()
         const QString iface = pendingIface_;
         const QString cfilter = pendingCfilter_;
         const int maxPkts = pendingMaxPackets_;
+        const QString writePath = pendingWriteFile_;
         pendingIface_.clear();
         pendingCfilter_.clear();
         pendingMaxPackets_ = 0;
-        startCapture(iface, cfilter, maxPkts);
+        pendingWriteFile_.clear();
+        startCapture(iface, cfilter, maxPkts, writePath);
+        break;
+    }
+    case PendingAction::GuardedCallback: {
+        const QString actionId = pendingGuardedAction_;
+        pendingGuardedAction_.clear();
+        emit guardedStopFinished(actionId);
         break;
     }
     case PendingAction::None:

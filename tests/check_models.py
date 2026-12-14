@@ -152,7 +152,8 @@ class TestTsharkParity(WstuiModelTestCase):
         http_data = self.inspect(CAPTURES / "http.pcap")
         self.assertEqual(http_data["selected_stream"], "tcp.stream eq 0")
         self.assertEqual(http_data["selected_stream_id"], 0)
-        self.assertEqual(http_data["selected_stream_proto"], "TCP")
+        self.assertEqual(http_data["selected_stream_proto"], "HTTP")
+        self.assertEqual(http_data["available_follow_protocols"][:2], ["HTTP", "TCP"])
 
         dns_0 = self.inspect(CAPTURES / "dns_port.pcap", "--row", "0")
         self.assertEqual(dns_0["selected_stream"], "udp.stream eq 0")
@@ -270,14 +271,25 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
         self.assertNotEqual(missing_worker.returncode, 0)
         self.assertTrue(missing_worker.stderr.strip())
 
-        tcp_reference = self.inspect(CAPTURES / "http.pcap", "--inspect-follow")
-        tcp_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(CAPTURES / "http.pcap"), "frames": tcp_reference["count"]}),
-            input_text=json.dumps({"request": 1, "proto": "TCP", "stream": 0, "direction": 0, "format": 0}) + "\n",
+        http_reference = self.inspect(CAPTURES / "http.pcap", "--inspect-follow")
+        multi_worker = self.run_frontend(
+            "--follow-worker", json.dumps({"path": str(CAPTURES / "http.pcap"), "frames": http_reference["count"]}),
+            input_text="".join([
+                json.dumps({"request": 1, "proto": "HTTP", "stream": 0, "direction": 0, "format": 0}) + "\n",
+                json.dumps({"request": 2, "proto": "TCP", "stream": 0, "direction": 0, "format": 0}) + "\n",
+            ]),
             timeout=30,
         )
-        self.assertEqual(tcp_worker.returncode, 0, tcp_worker.stderr)
-        self.assertEqual(json.loads(tcp_worker.stdout)["data"], tcp_reference["follow"])
+        self.assertEqual(multi_worker.returncode, 0, multi_worker.stderr)
+        multi_replies = [json.loads(line) for line in multi_worker.stdout.splitlines()]
+        self.assertEqual(multi_replies[0]["data"], http_reference["follow"])
+        self.assertTrue(multi_replies[1]["data"]["valid"])
+        self.assertEqual(multi_replies[1]["data"]["proto"], "TCP")
+
+        # CLI validation: -w/--write requires -i/--interface
+        bad_write = self.run_frontend("-w", str(self.tmpdir / "out.pcapng"), timeout=30)
+        self.assertEqual(bad_write.returncode, 2)
+        self.assertIn("-w/--write", bad_write.stderr)
 
     def test_ascii_wrapping_and_crlf(self) -> None:
         payloads = [

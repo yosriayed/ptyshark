@@ -44,12 +44,64 @@ Item {
         }
     }
 
+    // Multi-buffer data source tab strip (shown only when packet has > 1 data source)
+    Row {
+        id: dataSourceTabs
+        objectName: "dataSourceTabs"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+        }
+        height: visible ? 1 : 0
+        visible: root.packetBytes.dataSourceCount > 1 && root.height >= 2
+        spacing: 1
+        clip: true
+
+        Repeater {
+            model: root.packetBytes.dataSources
+            delegate: Item {
+                id: dsTabDelegate
+                required property var modelData
+                readonly property bool isActive: Number(dsTabDelegate.modelData.index) === root.packetBytes.activeDataSourceIndex
+
+                implicitWidth: tabText.implicitWidth + 2
+                implicitHeight: 1
+                width: implicitWidth
+                height: 1
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: dsTabDelegate.isActive ? Theme.selectedBg : "transparent"
+                }
+
+                Text {
+                    id: tabText
+                    anchors.centerIn: parent
+                    text: dsTabDelegate.modelData.name + " (" + dsTabDelegate.modelData.length + " B)"
+                    textFormat: Text.PlainText
+                    color: dsTabDelegate.isActive ? Theme.selectedFg : Theme.textDim
+                    bold: dsTabDelegate.isActive
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        bytes.contentY = 0;
+                        root.packetBytes.setActiveDataSourceIndex(Number(dsTabDelegate.modelData.index));
+                        bytes.focus = true;
+                    }
+                }
+            }
+        }
+    }
+
     Text {
         id: bytesHeader
         anchors {
             left: parent.left
             right: parent.right
-            top: parent.top
+            top: dataSourceTabs.bottom
         }
         height: visible ? 1 : 0
         visible: root.height >= 1
@@ -75,6 +127,18 @@ Item {
 
         Keys.onPressed: event => {
             if ((event.modifiers & Qt.AltModifier) !== 0) {
+                return;
+            }
+            if (event.key === Qt.Key_BracketLeft && root.packetBytes.dataSourceCount > 1) {
+                bytes.contentY = 0;
+                root.packetBytes.prevDataSource();
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_BracketRight && root.packetBytes.dataSourceCount > 1) {
+                bytes.contentY = 0;
+                root.packetBytes.nextDataSource();
+                event.accepted = true;
                 return;
             }
             const total = root.packetBytes.byteCount;

@@ -10,6 +10,8 @@ Item {
 
     enum Mode {
         Filter,
+        Find,
+        GoTo,
         Resize,
         Normal
     }
@@ -18,6 +20,8 @@ Item {
     property string selectedStream: ""
     property bool hasFilter: false
     property bool isFilterActive: false
+    property bool isFindActive: false
+    property bool isGoToActive: false
     property bool isResizeModeActive: false
     property bool isZoomed: false
     property bool following: true
@@ -26,6 +30,12 @@ Item {
     readonly property int mode: {
         if (root.isFilterActive) {
             return BottomBar.Mode.Filter;
+        }
+        if (root.isFindActive) {
+            return BottomBar.Mode.Find;
+        }
+        if (root.isGoToActive) {
+            return BottomBar.Mode.GoTo;
         }
         if (root.isResizeModeActive) {
             return BottomBar.Mode.Resize;
@@ -53,14 +63,50 @@ Item {
                     action: ""
                 },
                 {
+                    key: qsTr("Ctrl+P/N"),
+                    label: qsTr("History"),
+                    action: ""
+                },
+                {
                     key: qsTr("Esc"),
                     label: qsTr("Cancel"),
                     action: "filterCancel"
+                }
+            ];
+        case BottomBar.Mode.Find:
+            return [
+                {
+                    key: qsTr("Enter"),
+                    label: qsTr("Find Next"),
+                    action: "findNext"
                 },
                 {
-                    key: qsTr("Ctrl+A"),
-                    label: qsTr("Select All"),
-                    action: ""
+                    key: qsTr("⇧Enter"),
+                    label: qsTr("Prev"),
+                    action: "findPrev"
+                },
+                {
+                    key: qsTr("Alt+M"),
+                    label: qsTr("Mode"),
+                    action: "findMode"
+                },
+                {
+                    key: qsTr("Esc"),
+                    label: qsTr("Close"),
+                    action: "findClose"
+                }
+            ];
+        case BottomBar.Mode.GoTo:
+            return [
+                {
+                    key: qsTr("Enter"),
+                    label: qsTr("Jump"),
+                    action: "gotoSubmit"
+                },
+                {
+                    key: qsTr("Esc"),
+                    label: qsTr("Cancel"),
+                    action: "gotoCancel"
                 }
             ];
         case BottomBar.Mode.Resize:
@@ -143,6 +189,13 @@ Item {
                         key: "O",
                         label: qsTr("Settings"),
                         action: "settings"
+                    });
+                }
+                if (root.width >= LayoutMetrics.bottomBarHelpWidth) {
+                    list.push({
+                        key: "?",
+                        label: qsTr("Help"),
+                        action: "help"
                     });
                 }
                 if (root.width >= LayoutMetrics.bottomBarQuitWidth) {

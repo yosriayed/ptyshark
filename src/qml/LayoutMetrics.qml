@@ -21,6 +21,7 @@ QtObject {
     readonly property int bottomBarClearWidth: 85
     readonly property int bottomBarQuitWidth: 85
     readonly property int bottomBarSettingsWidth: 95
+    readonly property int bottomBarHelpWidth: 102
     readonly property int bottomBarZoomWidth: 108
 
     readonly property int followHeaderClientWidth: 55

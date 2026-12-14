@@ -95,9 +95,11 @@ int main(int argc, char **argv)
         return WstuiApp::printInterfaceList(controller, log);
     }
 
-    if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter"))) &&
+    if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
+         parser.isSet(QStringLiteral("write"))) &&
         !parser.isSet(QStringLiteral("interface"))) {
-        return log.reportStartupError(2, QStringLiteral("-c/--count and -f/--capture-filter require -i/--interface"));
+        return log.reportStartupError(
+            2, QStringLiteral("-c/--count, -f/--capture-filter, and -w/--write require -i/--interface"));
     }
 
     int captureCount = 0;
@@ -121,7 +123,8 @@ int main(int argc, char **argv)
     } else if (parser.isSet(QStringLiteral("interface"))) {
         const QString iface = parser.value(QStringLiteral("interface"));
         const QString cfilter = parser.value(QStringLiteral("capture-filter"));
-        if (!controller.liveCapture()->startCapture(iface, cfilter, captureCount)) {
+        const QString writeFile = parser.value(QStringLiteral("write"));
+        if (!controller.liveCapture()->startCapture(iface, cfilter, captureCount, writeFile)) {
             return log.reportStartupError(2, controller.status());
         }
     } else {

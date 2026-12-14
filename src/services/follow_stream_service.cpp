@@ -55,7 +55,7 @@ FollowStreamService::~FollowStreamService()
 void FollowStreamService::invalidateStreamInfoCache()
 {
     streamInfoCached_ = false;
-    cachedStreamInfo_.reset();
+    cachedStreams_.clear();
 }
 
 void FollowStreamService::clearFollowStreamCache()
@@ -79,73 +79,110 @@ void FollowStreamService::closeFollowStream()
     activeFollowProto_.clear();
 }
 
-std::optional<StreamInfo> FollowStreamService::streamInfo(const capture_file *capture, int selectedRow,
+namespace
+{
+
+int followerPriority(const QString &protoName)
+{
+    const QString upper = protoName.toUpper();
+    if (upper == QLatin1String("HTTP2") || upper == QLatin1String("HTTP/2")) {
+        return 10;
+    }
+    if (upper == QLatin1String("HTTP")) {
+        return 20;
+    }
+    if (upper == QLatin1String("WEBSOCKET")) {
+        return 25;
+    }
+    if (upper == QLatin1String("TLS") || upper == QLatin1String("SSL")) {
+        return 30;
+    }
+    if (upper == QLatin1String("QUIC")) {
+        return 40;
+    }
+    if (upper == QLatin1String("SIP")) {
+        return 45;
+    }
+    if (upper == QLatin1String("TCP")) {
+        return 80;
+    }
+    if (upper == QLatin1String("UDP")) {
+        return 85;
+    }
+    if (upper == QLatin1String("DCCP")) {
+        return 90;
+    }
+    return 50;
+}
+
+} // namespace
+
+QVector<StreamInfo> FollowStreamService::availableStreams(const capture_file *capture, int selectedRow,
                                                           int rowCount) const
 {
     if (!capture || selectedRow < 0 || selectedRow >= rowCount || !capture->edt) {
-        return std::nullopt;
+        return {};
     }
 
     if (streamInfoCached_) {
-        return cachedStreamInfo_;
+        return cachedStreams_;
     }
 
-    auto cacheAndReturn = [&](std::optional<StreamInfo> info) -> std::optional<StreamInfo> {
+    auto cacheAndReturn = [&](QVector<StreamInfo> list) -> QVector<StreamInfo> {
         streamInfoCached_ = true;
-        cachedStreamInfo_ = info;
-        return info;
+        cachedStreams_ = std::move(list);
+        return cachedStreams_;
     };
 
     packet_info *pi = &capture->edt->pi;
     if (!pi || !pi->layers) {
-        return cacheAndReturn(std::nullopt);
+        return cacheAndReturn({});
     }
 
-    auto checkFollower = [&](const char *followerName, const char *layerName) -> std::optional<StreamInfo> {
-        if (!proto_is_frame_protocol(pi->layers, layerName)) {
-            return std::nullopt;
-        }
-        register_follow_t *follower = get_follow_by_name(followerName);
-        if (!follower) {
-            return std::nullopt;
-        }
-        follow_conv_filter_func convFunc = get_follow_conv_func(follower);
-        if (!convFunc) {
-            return std::nullopt;
-        }
-        unsigned sId = 0;
-        unsigned subId = 0;
-        char *flt = convFunc(capture->edt, pi, &sId, &subId);
-        if (!flt) {
-            return std::nullopt;
-        }
-        StreamInfo info = {
-            QString::fromUtf8(followerName),
-            sId,
-            QString::fromUtf8(flt),
-        };
-        g_free(flt);
-        return info;
+    struct CollectCtx {
+        const capture_file *capture = nullptr;
+        packet_info *pi = nullptr;
+        QVector<StreamInfo> results;
     };
 
-    struct FollowerSpec {
-        const char *followerName;
-        const char *layerName;
-    };
-    static constexpr FollowerSpec kFollowers[] = {
-        {"TCP", "tcp"},   {"UDP", "udp"}, {"QUIC", "quic"},   {"DCCP", "dccp"},
-        {"HTTP", "http"}, {"TLS", "tls"}, {"HTTP2", "http2"},
-    };
-    for (const auto &spec : kFollowers) {
-        if (auto info = checkFollower(spec.followerName, spec.layerName)) {
-            return cacheAndReturn(std::move(info));
-        }
-    }
+    CollectCtx ctx{capture, pi, {}};
+    follow_iterate_followers(
+        [](const void *key, void *value, void *userData) -> bool {
+            auto *c = static_cast<CollectCtx *>(userData);
+            const char *shortName = static_cast<const char *>(key);
+            auto *follower = static_cast<register_follow_t *>(value);
+            if (!shortName || !follower) {
+                return false;
+            }
+            const int protoId = get_follow_proto_id(follower);
+            const char *filterName = proto_get_protocol_filter_name(protoId);
+            if (!filterName || !proto_is_frame_protocol(c->pi->layers, filterName)) {
+                return false;
+            }
+            follow_conv_filter_func convFunc = get_follow_conv_func(follower);
+            if (!convFunc) {
+                return false;
+            }
+            unsigned sId = 0;
+            unsigned subId = 0;
+            char *flt = convFunc(c->capture->edt, c->pi, &sId, &subId);
+            if (!flt) {
+                return false;
+            }
+            c->results.push_back(StreamInfo{
+                QString::fromUtf8(shortName),
+                sId,
+                QString::fromUtf8(flt),
+            });
+            g_free(flt);
+            return false;
+        },
+        &ctx);
 
-    auto findInTree = [&](proto_node *rootChild) -> std::optional<StreamInfo> {
+    if (ctx.results.isEmpty() && capture->edt->tree) {
         QVector<proto_node *> stack;
-        if (rootChild) {
-            stack.push_back(rootChild);
+        if (capture->edt->tree->first_child) {
+            stack.push_back(capture->edt->tree->first_child);
         }
         while (!stack.isEmpty()) {
             proto_node *curr = stack.takeLast();
@@ -156,27 +193,50 @@ std::optional<StreamInfo> FollowStreamService::streamInfo(const capture_file *ca
                 const char *abbrev = curr->finfo->hfinfo->abbrev;
                 if (std::strcmp(abbrev, "tcp.stream") == 0) {
                     const unsigned id = static_cast<unsigned>(fvalue_get_uinteger(curr->finfo->value));
-                    return StreamInfo{QStringLiteral("TCP"), id, QStringLiteral("tcp.stream eq %1").arg(id)};
+                    ctx.results.push_back(
+                        StreamInfo{QStringLiteral("TCP"), id, QStringLiteral("tcp.stream eq %1").arg(id)});
+                    break;
                 }
                 if (std::strcmp(abbrev, "udp.stream") == 0) {
                     const unsigned id = static_cast<unsigned>(fvalue_get_uinteger(curr->finfo->value));
-                    return StreamInfo{QStringLiteral("UDP"), id, QStringLiteral("udp.stream eq %1").arg(id)};
+                    ctx.results.push_back(
+                        StreamInfo{QStringLiteral("UDP"), id, QStringLiteral("udp.stream eq %1").arg(id)});
+                    break;
                 }
             }
             if (curr->first_child) {
                 stack.push_back(curr->first_child);
             }
         }
-        return std::nullopt;
-    };
-
-    if (capture->edt->tree) {
-        if (auto info = findInTree(capture->edt->tree->first_child)) {
-            return cacheAndReturn(std::move(info));
-        }
     }
 
-    return cacheAndReturn(std::nullopt);
+    std::stable_sort(ctx.results.begin(), ctx.results.end(), [](const StreamInfo &a, const StreamInfo &b) {
+        const int pa = followerPriority(a.protocol);
+        const int pb = followerPriority(b.protocol);
+        if (pa != pb) {
+            return pa < pb;
+        }
+        return a.protocol.compare(b.protocol, Qt::CaseInsensitive) < 0;
+    });
+
+    return cacheAndReturn(std::move(ctx.results));
+}
+
+std::optional<StreamInfo> FollowStreamService::streamInfo(const capture_file *capture, int selectedRow, int rowCount,
+                                                          const QString &preferredProtocol) const
+{
+    const QVector<StreamInfo> streams = availableStreams(capture, selectedRow, rowCount);
+    if (streams.isEmpty()) {
+        return std::nullopt;
+    }
+    if (!preferredProtocol.isEmpty()) {
+        for (const auto &s : streams) {
+            if (s.protocol.compare(preferredProtocol, Qt::CaseInsensitive) == 0) {
+                return s;
+            }
+        }
+    }
+    return streams.first();
 }
 
 QString FollowStreamService::selectedStream(const capture_file *capture, int selectedRow, int rowCount) const
@@ -288,8 +348,11 @@ void FollowStreamService::requestFollowStream(const FollowStreamRequest &req)
     }
 
     unsigned stream = 0;
+    if (!req.protocol.isEmpty()) {
+        followProtocol_ = req.protocol;
+    }
     if (req.streamIndex < 0 || followProtocol_.isEmpty()) {
-        const auto info = streamInfo(req.capture, req.selectedRow, req.rowCount);
+        const auto info = streamInfo(req.capture, req.selectedRow, req.rowCount, req.protocol);
         if (!info.has_value()) {
             if (!isLiveUpdate) {
                 finishFollowRequest(

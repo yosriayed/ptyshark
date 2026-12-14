@@ -2,7 +2,9 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
@@ -52,12 +54,18 @@ class FollowStreamModel : public QAbstractListModel
     Q_PROPERTY(QString statusMessage READ statusMessage WRITE setStatusMessage NOTIFY statusMessageChanged FINAL)
     Q_PROPERTY(Wstui::FollowDirection direction READ direction NOTIFY metadataChanged FINAL)
     Q_PROPERTY(Wstui::FollowFormat format READ format NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(QStringList availableProtocols READ availableProtocols NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY searchChanged FINAL)
+    Q_PROPERTY(int searchMatchCount READ searchMatchCount NOTIFY searchChanged FINAL)
+    Q_PROPERTY(int currentSearchMatch READ currentSearchMatch NOTIFY searchChanged FINAL)
 
 public:
     enum class Role : int {
         Text = Qt::UserRole + 1,
         IsServer,
         Packet,
+        IsSearchMatch,
+        IsCurrentSearchMatch,
     };
     Q_ENUM(Role)
 
@@ -88,9 +96,15 @@ public:
     void setStatusMessage(const QString &msg);
     Wstui::FollowDirection direction() const { return direction_; }
     Wstui::FollowFormat format() const { return format_; }
+    QStringList availableProtocols() const { return availableProtocols_; }
+    QString searchQuery() const { return searchQuery_; }
+    int searchMatchCount() const { return static_cast<int>(searchMatchRows_.size()); }
+    int currentSearchMatch() const { return (currentSearchIdx_ >= 0) ? (currentSearchIdx_ + 1) : 0; }
 
     // Synchronous inspection/worker/controller helpers
-    std::optional<StreamInfo> streamInfo(const capture_file *capture, int selectedRow, int rowCount) const;
+    QVector<StreamInfo> availableStreams(const capture_file *capture, int selectedRow, int rowCount) const;
+    std::optional<StreamInfo> streamInfo(const capture_file *capture, int selectedRow, int rowCount,
+                                         const QString &preferredProtocol = QString()) const;
     QString selectedStream(const capture_file *capture, int selectedRow, int rowCount) const;
     int selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
@@ -107,9 +121,19 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void prevStream();
     Q_INVOKABLE void nextStream(bool allowBeyondCount);
+    Q_INVOKABLE void nextProtocol();
+    Q_INVOKABLE void prevProtocol();
+    Q_INVOKABLE void selectProtocol(const QString &proto);
     Q_INVOKABLE void toggleDirection();
     Q_INVOKABLE void toggleFormat();
     Q_INVOKABLE void close();
+
+    // In-stream search & packet navigation
+    Q_INVOKABLE int setSearchQuery(const QString &query);
+    Q_INVOKABLE int nextSearchMatch(int fromRow);
+    Q_INVOKABLE int prevSearchMatch(int fromRow);
+    Q_INVOKABLE void clearSearch();
+    Q_INVOKABLE int packetAt(int row) const;
 
     // Clipboard text helpers (avoids copying 5,000-line arrays across QML/JS)
     Q_INVOKABLE QString textForAll() const;
@@ -123,18 +147,21 @@ signals:
     void loadingChanged();
     void metadataChanged();
     void statusMessageChanged();
+    void searchChanged();
     void streamUpdated(bool isSameStream, int previousCount, int newCount);
     void reportMessage(const QString &message);
 
 private:
     void setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend);
     void dispatchRequest(Wstui::FollowUpdateMode mode);
+    void recomputeSearchMatches(bool emitRowChange);
 
     FollowStreamService service_;
     ContextProvider contextProvider_;
     QVector<FollowStreamLine> lines_;
 
     int requestedStreamIndex_ = -1;
+    QString requestedProtocol_;
     Wstui::FollowDirection direction_ = Wstui::FollowDirection::Both;
     Wstui::FollowFormat format_ = Wstui::FollowFormat::Ascii;
     Wstui::FollowDirection loadedDirection_ = Wstui::FollowDirection::Both;
@@ -142,6 +169,8 @@ private:
 
     bool valid_ = false;
     QString proto_;
+    QStringList availableProtocols_;
+    QVector<StreamInfo> packetStreams_;
     int streamId_ = 0;
     int streamCount_ = 0;
     QString filter_;
@@ -151,4 +180,9 @@ private:
     qint64 serverBytes_ = 0;
     qint64 totalBytes_ = 0;
     QString statusMessage_;
+
+    QString searchQuery_;
+    QVector<int> searchMatchRows_;
+    QSet<int> searchMatchRowSet_;
+    int currentSearchIdx_ = -1;
 };

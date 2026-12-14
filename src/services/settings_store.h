@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -24,6 +25,8 @@ class SettingsStore : public QObject
     Q_PROPERTY(
         Wstui::LayoutPreset layoutPreset READ layoutPreset WRITE setLayoutPreset NOTIFY layoutPresetChanged FINAL)
     Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged FINAL)
+    Q_PROPERTY(QStringList recentFiles READ recentFiles NOTIFY recentFilesChanged FINAL)
+    Q_PROPERTY(QStringList filterHistory READ filterHistory NOTIFY filterHistoryChanged FINAL)
 
 public:
     explicit SettingsStore(TuiPacketColorizer *colorizer, QObject *parent = nullptr);
@@ -49,6 +52,15 @@ public:
     void setLayout(const QString &layout);
     Q_INVOKABLE void resetLayout();
 
+    QStringList recentFiles() const { return recentFiles_; }
+    Q_INVOKABLE void recordRecentFile(const QString &path);
+    Q_INVOKABLE void removeRecentFile(const QString &path);
+    Q_INVOKABLE void clearRecentFiles();
+
+    QStringList filterHistory() const { return filterHistory_; }
+    Q_INVOKABLE void recordFilterHistory(const QString &filter);
+    Q_INVOKABLE void clearFilterHistory();
+
     void load();
     void save();
     Q_INVOKABLE void flush();
@@ -58,6 +70,8 @@ signals:
     void colorModeChanged();
     void layoutPresetChanged();
     void layoutChanged();
+    void recentFilesChanged();
+    void filterHistoryChanged();
 
 private:
     QString resolveSettingsPath() const;
@@ -70,6 +84,8 @@ private:
     Wstui::ThemeId theme_ = Wstui::ThemeId::WiresharkDark;
     Wstui::LayoutPreset layoutPreset_ = Wstui::LayoutPreset::Auto;
     QString layout_;
+    QStringList recentFiles_;
+    QStringList filterHistory_;
 
     QTimer saveTimer_;
     bool dirty_ = false;

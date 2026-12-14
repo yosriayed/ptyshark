@@ -149,4 +149,30 @@ std::optional<FollowFormat> followFormatFromInt(int value)
     return static_cast<FollowFormat>(value);
 }
 
+QString findModeName(FindMode mode)
+{
+    switch (mode) {
+    case FindMode::DisplayFilter:
+        return QStringLiteral("Filter");
+    case FindMode::String:
+        return QStringLiteral("String");
+    case FindMode::HexBytes:
+        return QStringLiteral("Hex");
+    }
+    return QStringLiteral("Filter");
+}
+
+QString findScopeName(FindScope scope)
+{
+    switch (scope) {
+    case FindScope::PacketDetails:
+        return QStringLiteral("Details");
+    case FindScope::PacketList:
+        return QStringLiteral("List");
+    case FindScope::PacketBytes:
+        return QStringLiteral("Bytes");
+    }
+    return QStringLiteral("Details");
+}
+
 } // namespace Wstui

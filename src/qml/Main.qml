@@ -17,18 +17,22 @@ Terminal {
     readonly property FilterSuggestionModel suggestionModel: root.controller.filterSuggestions
     readonly property FollowStreamModel followModel: root.controller.followStream
     readonly property LiveCaptureController liveCapture: root.controller.liveCapture
+    readonly property FileBrowserModel fileBrowser: root.controller.fileBrowser
+    readonly property PacketSearchController search: root.controller.search
 
     readonly property bool fits: width >= LayoutMetrics.minTerminalWidth && height >= LayoutMetrics.minTerminalHeight
 
     property bool workspaceReady: false
     property bool applyingLayout: false
+    property string pendingGuardedAction: ""
+    property string pendingGuardedLabel: ""
 
     function activePaneItem(): Item {
         if (packetsPaneContent.activeFocus) {
             return packetsPaneContent;
         }
-        if (detailsPaneContent.activeFocus) {
-            return detailsPaneContent;
+        if (detailsPaneContent.treeItem.activeFocus) {
+            return detailsPaneContent.treeItem;
         }
         if (bytesPaneContent.scrollItem.activeFocus) {
             return bytesPaneContent.scrollItem;
@@ -40,7 +44,7 @@ Terminal {
         if (packetsPaneContent.activeFocus) {
             return "packets";
         }
-        if (detailsPaneContent.activeFocus) {
+        if (detailsPaneContent.treeItem.activeFocus) {
             return "details";
         }
         if (bytesPaneContent.scrollItem.activeFocus) {
@@ -50,14 +54,65 @@ Terminal {
     }
 
     function anyModalOpen(): bool {
-        return root.interfaces.pickerOpen || settingsPopup.visible || followStreamPopup.visible;
+        return root.interfaces.pickerOpen || settingsPopup.visible || followStreamPopup.visible || fileDialogPopup.visible || unsavedCapturePopup.visible || fieldActionPopup.visible || helpPopup.visible;
+    }
+
+    function anyTextBarActive(): bool {
+        return filterBar.isFilterActive || findBar.isInputActive || gotoBar.isInputActive;
+    }
+
+    function closeInlineBars(): void {
+        if (findBar.isOpen) {
+            findBar.closeFind();
+        }
+        if (gotoBar.isOpen) {
+            gotoBar.closeGoTo();
+        }
+    }
+
+    function executeGuardedActionNow(actionId: string): void {
+        if (actionId === "quit") {
+            Qt.quit();
+        } else if (actionId === "open") {
+            fileDialogPopup.openForLoad();
+        } else if (actionId === "picker") {
+            root.interfaces.pickerOpen = true;
+        } else if (actionId === "restartCapture") {
+            root.liveCapture.restartCapture();
+        }
+    }
+
+    function requestGuardedAction(actionId: string, label: string): void {
+        if (!root.controller.hasUnsavedData) {
+            executeGuardedActionNow(actionId);
+            return;
+        }
+        root.pendingGuardedAction = actionId;
+        root.pendingGuardedLabel = label;
+        if (root.liveCapture.capturing) {
+            root.liveCapture.stopForGuardedAction(actionId);
+            return;
+        }
+        unsavedCapturePopup.openPrompt(root.controller.totalCount, label);
+    }
+
+    function openSaveDialog(): void {
+        if (root.liveCapture.capturing) {
+            root.controller.report(qsTr("Stop live capture before saving"));
+            return;
+        }
+        if (root.controller.totalCount <= 0) {
+            root.controller.report(qsTr("No capture packets to save"));
+            return;
+        }
+        fileDialogPopup.openForSave();
     }
 
     function copyContextual(): void {
         let text = "";
         if (packetsPaneContent.activeFocus) {
             text = root.controller.selectedPacketSummary();
-        } else if (detailsPaneContent.activeFocus) {
+        } else if (detailsPaneContent.treeItem.activeFocus) {
             text = detailsPaneContent.currentItemText();
         } else if (bytesPaneContent.scrollItem.activeFocus) {
             text = root.packetBytes.selectedBytesHex();
@@ -89,7 +144,7 @@ Terminal {
         if (anyModalOpen()) {
             return;
         }
-        if (workspace.resizeMode || filterBar.isFilterActive) {
+        if (workspace.resizeMode || anyTextBarActive()) {
             return;
         }
         if (!activePaneItem()) {
@@ -187,6 +242,24 @@ Terminal {
             filterBar.closeFilter();
             root.focusFirstVisiblePane();
             break;
+        case "findNext":
+            findBar.triggerFind(true);
+            break;
+        case "findPrev":
+            findBar.triggerFind(false);
+            break;
+        case "findMode":
+            root.search.nextMode();
+            break;
+        case "findClose":
+            findBar.closeFind();
+            break;
+        case "gotoSubmit":
+            gotoBar.submitGoTo();
+            break;
+        case "gotoCancel":
+            gotoBar.closeGoTo();
+            break;
         case "balance":
             workspace.balanceSplits();
             root.persistCustomLayout();
@@ -198,6 +271,7 @@ Terminal {
             root.copyContextual();
             break;
         case "filter":
+            root.closeInlineBars();
             filterBar.openFilter();
             break;
         case "followStream":
@@ -210,10 +284,16 @@ Terminal {
             packetsPaneContent.toggleFollowing();
             break;
         case "captureToggle":
-            root.liveCapture.toggleCapture();
+            if (root.liveCapture.capturing) {
+                root.liveCapture.stopCapture();
+            } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
+                root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
+            } else {
+                root.requestGuardedAction("picker", qsTr("starting a new capture"));
+            }
             break;
         case "openPicker":
-            root.interfaces.pickerOpen = true;
+            root.requestGuardedAction("picker", qsTr("switching capture interface"));
             break;
         case "clearFilter":
             root.controller.clearFilter();
@@ -224,8 +304,11 @@ Terminal {
         case "settings":
             settingsPopup.openPopup();
             break;
+        case "help":
+            helpPopup.openHelp();
+            break;
         case "quit":
-            Qt.quit();
+            root.requestGuardedAction("quit", qsTr("quitting"));
             break;
         default:
             break;
@@ -274,48 +357,88 @@ Terminal {
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+        const textActive = root.anyTextBarActive();
 
-        if (event.key === Qt.Key_0 && alt && !ctrl && !filterBar.isFilterActive) {
+        if (event.key === Qt.Key_0 && alt && !ctrl && !textActive) {
             root.applyLayoutPreset(Wstui.LayoutPreset.Auto);
             root.controller.report(qsTr("Layout reset to Auto (default)"));
         } else if (alt) {
             return;
-        } else if (event.key === Qt.Key_1 && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_O && ctrl && !textActive) {
+            root.closeInlineBars();
+            root.requestGuardedAction("open", qsTr("opening another capture"));
+        } else if (((event.key === Qt.Key_S && ctrl) || (event.key === Qt.Key_W && !ctrl)) && !textActive) {
+            root.closeInlineBars();
+            root.openSaveDialog();
+        } else if (event.key === Qt.Key_F && ctrl && !filterBar.isFilterActive) {
+            if (gotoBar.isOpen) {
+                gotoBar.closeGoTo();
+            }
+            if (findBar.isOpen && findBar.isInputActive) {
+                findBar.closeFind();
+            } else {
+                findBar.openFind();
+            }
+        } else if (((event.key === Qt.Key_G && ctrl) || (event.key === Qt.Key_Colon && !ctrl)) && !textActive) {
+            if (findBar.isOpen) {
+                findBar.closeFind();
+            }
+            gotoBar.openGoTo();
+        } else if (event.key === Qt.Key_Question && !ctrl && !textActive) {
+            helpPopup.openHelp();
+        } else if (event.key === Qt.Key_N && !ctrl && !textActive && root.search.hasLastSearch) {
+            if (shift || event.text === "N") {
+                root.search.findPrevious();
+            } else {
+                root.search.findNext();
+            }
+        } else if (event.key === Qt.Key_1 && !ctrl && !textActive) {
             root.togglePane(1);
-        } else if (event.key === Qt.Key_2 && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_2 && !ctrl && !textActive) {
             root.togglePane(2);
-        } else if (event.key === Qt.Key_3 && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_3 && !ctrl && !textActive) {
             root.togglePane(3);
-        } else if (event.key === Qt.Key_Z && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_Z && !ctrl && !textActive) {
             workspace.toggleZoom();
-        } else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && !filterBar.isFilterActive) {
+        } else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && !textActive) {
             cycleFocus(event.key === Qt.Key_Backtab || shift);
-        } else if ((event.key === Qt.Key_Slash || (event.key === Qt.Key_F && ctrl)) && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_Slash && !ctrl && !textActive) {
+            root.closeInlineBars();
             filterBar.openFilter();
-        } else if ((event.key === Qt.Key_Y || (event.key === Qt.Key_C && ctrl)) && !filterBar.isFilterActive) {
+        } else if ((event.key === Qt.Key_Y || (event.key === Qt.Key_C && ctrl)) && !textActive) {
             root.copyContextual();
-        } else if ((event.key === Qt.Key_S || (event.key === Qt.Key_E && ctrl)) && !filterBar.isFilterActive) {
-            root.liveCapture.toggleCapture();
-        } else if (event.key === Qt.Key_I && !ctrl && !filterBar.isFilterActive) {
-            root.interfaces.pickerOpen = true;
-        } else if (event.key === Qt.Key_F && !ctrl && !filterBar.isFilterActive) {
+        } else if (((event.key === Qt.Key_S && !ctrl) || (event.key === Qt.Key_E && ctrl)) && !textActive) {
+            if (root.liveCapture.capturing) {
+                root.liveCapture.stopCapture();
+            } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
+                root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
+            } else {
+                root.requestGuardedAction("picker", qsTr("starting a new capture"));
+            }
+        } else if (event.key === Qt.Key_I && !ctrl && !textActive) {
+            root.requestGuardedAction("picker", qsTr("switching capture interface"));
+        } else if (event.key === Qt.Key_F && !ctrl && !textActive) {
             packetsPaneContent.toggleFollowing();
-        } else if (event.key === Qt.Key_G && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_G && !ctrl && !textActive) {
             packetsPaneContent.jumpToNewest();
-        } else if (event.key === Qt.Key_Right && shift && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_Right && shift && !textActive) {
             root.openFollowStream();
-        } else if (event.key === Qt.Key_Right && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_Right && !textActive) {
             root.controller.followCurrentStream();
-        } else if ((event.key === Qt.Key_O || event.key === Qt.Key_F2) && !ctrl && !filterBar.isFilterActive) {
+        } else if ((event.key === Qt.Key_O || event.key === Qt.Key_F2) && !ctrl && !textActive) {
             settingsPopup.openPopup();
-        } else if (event.key === Qt.Key_C && !ctrl && !filterBar.isFilterActive) {
+        } else if (event.key === Qt.Key_C && !ctrl && !textActive) {
             root.controller.clearFilter();
-        } else if (event.key === Qt.Key_Q && !filterBar.isFilterActive) {
-            Qt.quit();
+        } else if (event.key === Qt.Key_Q && !ctrl && !textActive) {
+            root.requestGuardedAction("quit", qsTr("quitting"));
         } else if (event.key === Qt.Key_Escape) {
             if (filterBar.isFilterActive) {
                 filterBar.closeFilter();
                 root.focusFirstVisiblePane();
+            } else if (gotoBar.isOpen) {
+                gotoBar.closeGoTo();
+            } else if (findBar.isOpen) {
+                findBar.closeFind();
             } else if (workspace.zoomedPane !== null) {
                 workspace.toggleZoom();
             } else if (root.controller.filter.length > 0) {
@@ -416,6 +539,7 @@ Terminal {
                 Layout.preferredHeight: 3
                 suggestionModel: root.suggestionModel
                 appliedFilter: root.controller.filter
+                filterHistory: root.settings.filterHistory
                 suggestionsPopup: filterSuggestions
                 footerLeft: {
                     if (root.controller.status.length > 0) {
@@ -457,6 +581,25 @@ Terminal {
                 }
             }
 
+            FindBar {
+                id: findBar
+                objectName: "findBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 3 : 0
+                search: root.search
+                onClosed: Qt.callLater(root.ensurePaneFocus)
+            }
+
+            GoToBar {
+                id: gotoBar
+                objectName: "gotoBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 3 : 0
+                search: root.search
+                totalCount: root.controller.totalCount
+                onClosed: Qt.callLater(root.ensurePaneFocus)
+            }
+
             DockWorkspace {
                 id: workspace
                 objectName: "workspace"
@@ -491,7 +634,7 @@ Terminal {
                     id: dockKeymap
                     target: workspace
                     preset: DockKeymap.AltArrows
-                    enabled: root.fits && !filterBar.isFilterActive && !root.anyModalOpen()
+                    enabled: root.fits && !root.anyTextBarActive() && !root.anyModalOpen()
                 }
 
                 DockSplit {
@@ -551,7 +694,7 @@ Terminal {
                             paneId: "details"
                             title: qsTr("2 Packet Details")
                             closable: false
-                            preferredFocusItem: detailsPaneContent
+                            preferredFocusItem: detailsPaneContent.treeItem
                             Split.fillWidth: true
                             Split.minimumWidth: 36
                             Split.minimumHeight: 3
@@ -583,6 +726,9 @@ Terminal {
                                 syncingByte: bytesPaneContent.syncingByte
                                 onFieldScrollRequested: line => bytesPaneContent.scrollToLine(line)
                                 onFollowStreamDialogRequested: root.openFollowStream()
+                                onFieldActionRequested: (label, abbrev, filterExpr, value) => {
+                                    fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.controller.filter.length > 0);
+                                }
                             }
                         }
 
@@ -673,6 +819,8 @@ Terminal {
         selectedStream: root.controller.selectedStream
         hasFilter: root.controller.filter.length > 0
         isFilterActive: filterBar.isFilterActive
+        isFindActive: findBar.isInputActive
+        isGoToActive: gotoBar.isInputActive
         isResizeModeActive: workspace.resizeMode
         isZoomed: workspace.zoomedPane !== null
         following: packetsPaneContent.following
@@ -711,6 +859,88 @@ Terminal {
         onFilterApplied: flt => {
             root.controller.applyFilter(flt);
         }
+        onJumpToPacketRequested: frameNumber => {
+            root.search.goToFrame(frameNumber);
+        }
+        onClosed: {
+            Qt.callLater(root.ensurePaneFocus);
+        }
+    }
+
+    FileDialogPopup {
+        id: fileDialogPopup
+        objectName: "fileDialogPopup"
+        controller: root.controller
+        fileBrowser: root.fileBrowser
+        settings: root.settings
+        onFileOpened: path => {
+            root.pendingGuardedAction = "";
+            root.pendingGuardedLabel = "";
+            Qt.callLater(root.ensurePaneFocus);
+        }
+        onFileSaved: path => {
+            const nextAction = root.pendingGuardedAction;
+            root.pendingGuardedAction = "";
+            root.pendingGuardedLabel = "";
+            if (nextAction.length > 0) {
+                root.executeGuardedActionNow(nextAction);
+            } else {
+                Qt.callLater(root.ensurePaneFocus);
+            }
+        }
+        onCancelled: {
+            root.pendingGuardedAction = "";
+            root.pendingGuardedLabel = "";
+            Qt.callLater(root.ensurePaneFocus);
+        }
+    }
+
+    UnsavedCapturePopup {
+        id: unsavedCapturePopup
+        objectName: "unsavedCapturePopup"
+        onSaveChosen: {
+            fileDialogPopup.openForSave();
+        }
+        onDiscardChosen: {
+            const nextAction = root.pendingGuardedAction;
+            root.pendingGuardedAction = "";
+            root.pendingGuardedLabel = "";
+            root.executeGuardedActionNow(nextAction);
+        }
+        onCancelChosen: {
+            root.pendingGuardedAction = "";
+            root.pendingGuardedLabel = "";
+            Qt.callLater(root.ensurePaneFocus);
+        }
+    }
+
+    FieldActionPopup {
+        id: fieldActionPopup
+        objectName: "fieldActionPopup"
+        onApplyFilterRequested: (expr, action) => {
+            const composed = root.search.composeFieldFilter(root.controller.filter, expr, action);
+            root.controller.applyFilter(composed);
+            Qt.callLater(root.ensurePaneFocus);
+        }
+        onPrepareFilterRequested: (expr, action) => {
+            const composed = root.search.composeFieldFilter(root.controller.filter, expr, action);
+            root.closeInlineBars();
+            filterBar.openFilterWithText(composed);
+        }
+        onCopyTextRequested: text => {
+            if (text.length > 0) {
+                Clipboard.copy(text);
+            }
+            Qt.callLater(root.ensurePaneFocus);
+        }
+        onClosed: {
+            Qt.callLater(root.ensurePaneFocus);
+        }
+    }
+
+    HelpPopup {
+        id: helpPopup
+        objectName: "helpPopup"
         onClosed: {
             Qt.callLater(root.ensurePaneFocus);
         }
@@ -718,8 +948,35 @@ Terminal {
 
     CopyToast {
         id: copyToast
-        owner: followStreamPopup.visible ? followStreamPopup : null
-        suppressed: settingsPopup.visible || root.interfaces.pickerOpen
+        owner: followStreamPopup.visible ? followStreamPopup : (fieldActionPopup.visible ? fieldActionPopup : null)
+        suppressed: settingsPopup.visible || root.interfaces.pickerOpen || fileDialogPopup.visible || unsavedCapturePopup.visible || helpPopup.visible
+    }
+
+    Connections {
+        target: root.controller
+        function onMatchedFieldRequested(idx: var): void {
+            detailsPaneContent.expandToIndex(idx);
+            if (root.packetBytes.fieldStart >= 0 && root.packetBytes.fieldLength > 0) {
+                bytesPaneContent.scrollToLine(Math.floor(root.packetBytes.fieldStart / 16));
+            }
+        }
+    }
+
+    Connections {
+        target: root.liveCapture
+        function onGuardedStopFinished(actionId: string): void {
+            if (root.pendingGuardedAction !== actionId) {
+                return;
+            }
+            if (root.controller.hasUnsavedData) {
+                unsavedCapturePopup.openPrompt(root.controller.totalCount, root.pendingGuardedLabel);
+            } else {
+                const act = root.pendingGuardedAction;
+                root.pendingGuardedAction = "";
+                root.pendingGuardedLabel = "";
+                root.executeGuardedActionNow(act);
+            }
+        }
     }
 
     Connections {

@@ -70,11 +70,51 @@ enum class FollowUpdateMode : uint8_t {
     LiveRefresh = 1,
 };
 
+enum class FindMode : uint8_t {
+    DisplayFilter = 0,
+    String = 1,
+    HexBytes = 2,
+};
+Q_ENUM_NS(FindMode)
+
+enum class FindScope : uint8_t {
+    PacketDetails = 0,
+    PacketList = 1,
+    PacketBytes = 2,
+};
+Q_ENUM_NS(FindScope)
+
+enum class FieldFilterAction : uint8_t {
+    Selected = 0,
+    NotSelected = 1,
+    AndSelected = 2,
+    OrSelected = 3,
+    AndNotSelected = 4,
+    OrNotSelected = 5,
+};
+Q_ENUM_NS(FieldFilterAction)
+
+enum class FileDialogMode : uint8_t {
+    Open = 0,
+    Save = 1,
+};
+Q_ENUM_NS(FileDialogMode)
+
+enum class SaveScope : uint8_t {
+    AllPackets = 0,
+    DisplayedPackets = 1,
+};
+Q_ENUM_NS(SaveScope)
+
 constexpr int kColorModeCount = 5;
 constexpr int kThemeCount = 3;
 constexpr int kFollowDirectionCount = 3;
 constexpr int kFollowFormatCount = 2;
+constexpr int kFindModeCount = 3;
+constexpr int kFindScopeCount = 3;
 constexpr int kSettingsSchemaVersion = 1;
+constexpr int kMaxRecentFiles = 15;
+constexpr int kMaxFilterHistory = 50;
 
 QString colorModeKey(ColorMode mode);
 QString colorModeName(ColorMode mode);
@@ -89,5 +129,8 @@ std::optional<LayoutPreset> layoutPresetFromKey(QStringView key);
 
 std::optional<FollowDirection> followDirectionFromInt(int value);
 std::optional<FollowFormat> followFormatFromInt(int value);
+
+QString findModeName(FindMode mode);
+QString findScopeName(FindScope scope);
 
 } // namespace Wstui

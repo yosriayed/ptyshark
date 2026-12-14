@@ -15,17 +15,19 @@
 #include <ui/qt/models/packet_list_model.h>
 #include <ui/qt/models/packet_list_proxy_model.h>
 
+#include "models/file_browser_model.h"
 #include "models/filter_suggestion_model.h"
 #include "models/follow_stream_model.h"
 #include "models/interface_list_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
 #include "models/tui_proto_tree_model.h"
+#include "runtime/terminal_callbacks.h"
 #include "runtime/wireshark_runtime.h"
 #include "services/live_capture_controller.h"
+#include "services/packet_search_controller.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
-#include "runtime/terminal_callbacks.h"
 #include "core/wstui_types.h"
 
 class CaptureController : public QObject, private TerminalCallbackSink
@@ -44,8 +46,11 @@ class CaptureController : public QObject, private TerminalCallbackSink
     Q_PROPERTY(FilterSuggestionModel *filterSuggestions READ filterSuggestions CONSTANT FINAL)
     Q_PROPERTY(FollowStreamModel *followStream READ followStream CONSTANT FINAL)
     Q_PROPERTY(LiveCaptureController *liveCapture READ liveCapture CONSTANT FINAL)
+    Q_PROPERTY(FileBrowserModel *fileBrowser READ fileBrowser CONSTANT FINAL)
+    Q_PROPERTY(PacketSearchController *search READ search CONSTANT FINAL)
 
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
+    Q_PROPERTY(bool hasUnsavedData READ hasUnsavedData NOTIFY unsavedStateChanged FINAL)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString filter READ filter NOTIFY filterChanged FINAL)
     Q_PROPERTY(QString filename READ filename NOTIFY filenameChanged FINAL)
@@ -75,6 +80,8 @@ public:
     FilterSuggestionModel *filterSuggestions() { return &filterSuggestions_; }
     FollowStreamModel *followStream() { return &followStream_; }
     LiveCaptureController *liveCapture() { return &liveCapture_; }
+    FileBrowserModel *fileBrowser() { return &fileBrowser_; }
+    PacketSearchController *search() { return &search_; }
 
     PacketListModel &packetSource() { return packet_source_; }
     PacketListProxyModel &packetProxy() { return packets_; }
@@ -83,6 +90,7 @@ public:
 
     bool busy() const { return busy_; }
     void setBusy(bool busy);
+    bool hasUnsavedData() const;
 
     QString status() const { return status_; }
     QString filter() const { return filter_; }
@@ -103,6 +111,8 @@ public:
     void setNoMouse(bool value);
 
     Q_INVOKABLE bool open(const QString &path);
+    Q_INVOKABLE QVariantMap saveCapture(const QString &path, Wstui::SaveScope scope = Wstui::SaveScope::AllPackets,
+                                        bool allowOverwrite = false);
     Q_INVOKABLE void close();
     Q_INVOKABLE void selectRow(int row);
     Q_INVOKABLE bool applyFilter(const QString &filter);
@@ -122,6 +132,7 @@ public:
 
 signals:
     void busyChanged();
+    void unsavedStateChanged();
     void statusChanged();
     void filterChanged();
     void filenameChanged();
@@ -131,6 +142,7 @@ signals:
     void streamInfoChanged();
     void logPathChanged();
     void noMouseChanged();
+    void matchedFieldRequested(const QModelIndex &index);
 
 private:
     static void captureEventCallback(int event, void *data, void *userData);
@@ -141,9 +153,12 @@ private:
     unsigned terminalPacketCount() const override;
     void onTerminalPacketListClear() override;
     void onTerminalPacketListThawed() override;
+    bool onTerminalSelectFrame(struct _frame_data *fdata) override;
+    bool onTerminalSelectFieldInfo(struct field_info *fi) override;
 
     void setFilename(const QString &name);
     void syncVisibleCount();
+    void updateDataSourcesFromEdt(const frame_data *frame);
 
     // Destruction runs in reverse order: runtime_ is torn down LAST, after
     // capture_, models, InterfaceListModel's worker thread, and dumpcap.
@@ -162,6 +177,8 @@ private:
     FollowStreamModel followStream_;
     InterfaceListModel interfaces_;
     LiveCaptureController liveCapture_;
+    FileBrowserModel fileBrowser_;
+    PacketSearchController search_;
 
     QString status_;
     QString filter_;

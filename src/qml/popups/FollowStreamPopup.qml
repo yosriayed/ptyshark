@@ -21,20 +21,90 @@ Popup {
     readonly property int selectionCount: maxSelection - minSelection + 1
     property bool isSelecting: false
     property bool nativeMouseMode: false
+    property bool searchBarOpen: false
+    property int lastClickRow: -1
+    property double lastClickMs: 0
 
     readonly property bool showCaptureToggle: !root.followModel.loading && (root.liveCapture.capturing || (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0))
+    readonly property bool hasMultipleProtocols: root.followModel.availableProtocols.length > 1
 
     signal filterApplied(string filter)
     signal reportMessage(string message)
+    signal jumpToPacketRequested(int frameNumber)
 
     function openForCurrentPacket(): void {
         root.selectionAnchor = 0;
         root.selectionLead = 0;
         root.isSelecting = false;
+        root.searchBarOpen = false;
+        root.lastClickRow = -1;
+        searchInput.text = "";
         streamListView.currentIndex = 0;
         streamListView.contentY = 0;
         root.open();
         root.followModel.openForCurrentPacket();
+    }
+
+    function openSearch(): void {
+        if (root.followModel.loading) {
+            return;
+        }
+        root.searchBarOpen = true;
+        searchInput.text = root.followModel.searchQuery;
+        searchInput.focus = true;
+        searchInput.selectAll();
+    }
+
+    function closeSearch(clearHighlight: bool): void {
+        root.searchBarOpen = false;
+        searchInput.focus = false;
+        if (clearHighlight) {
+            root.followModel.clearSearch();
+            searchInput.text = "";
+        }
+        root.forceActiveFocus();
+    }
+
+    function jumpToLine(row: int): void {
+        if (row < 0 || row >= root.followModel.count) {
+            return;
+        }
+        root.moveCursor(row, false);
+        if (row < streamListView.contentY || row >= streamListView.contentY + streamListView.height) {
+            streamListView.contentY = Math.max(0, row - Math.floor(streamListView.height / 2));
+        }
+    }
+
+    function stepSearch(forward: bool): void {
+        if (root.followModel.searchQuery.length === 0) {
+            return;
+        }
+        const matchedRow = forward ? root.followModel.nextSearchMatch(streamListView.currentIndex) : root.followModel.prevSearchMatch(streamListView.currentIndex);
+        if (matchedRow >= 0) {
+            root.jumpToLine(matchedRow);
+            root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
+        } else {
+            root.followModel.statusMessage = qsTr("No matches");
+        }
+    }
+
+    function jumpToPacketForRow(row: int): void {
+        if (root.followModel.loading || !root.followModel.valid) {
+            return;
+        }
+        const pkt = root.followModel.packetAt(row);
+        if (pkt <= 0) {
+            root.followModel.statusMessage = qsTr("No packet number for this line");
+            return;
+        }
+        root.close();
+        root.jumpToPacketRequested(pkt);
+    }
+
+    function cycleProtocol(): void {
+        if (root.hasMultipleProtocols) {
+            root.followModel.nextProtocol();
+        }
     }
 
     function closeStream(): void {
@@ -220,10 +290,15 @@ Popup {
         root.selectionAnchor = 0;
         root.selectionLead = 0;
         root.isSelecting = false;
+        root.searchBarOpen = false;
+        searchInput.text = "";
         root.followModel.close();
     }
 
     Keys.onPressed: event => {
+        if (root.searchBarOpen && searchInput.activeFocus) {
+            return;
+        }
         if (root.followModel.loading && event.key !== Qt.Key_Escape && event.key !== Qt.Key_M) {
             event.accepted = true;
             return;
@@ -234,11 +309,24 @@ Popup {
         const cur = shift ? root.selectionLead : streamListView.currentIndex;
 
         if (event.key === Qt.Key_Escape) {
-            if (root.hasMultiSelection) {
+            if (root.searchBarOpen) {
+                root.closeSearch(false);
+            } else if (root.followModel.searchQuery.length > 0) {
+                root.followModel.clearSearch();
+                root.followModel.statusMessage = "";
+            } else if (root.hasMultiSelection) {
                 root.clearMultiSelection();
             } else {
                 root.close();
             }
+        } else if (event.key === Qt.Key_Slash) {
+            root.openSearch();
+        } else if (event.key === Qt.Key_N && !ctrl && root.followModel.searchQuery.length > 0) {
+            root.stepSearch(!(shift || event.text === "N"));
+        } else if (event.key === Qt.Key_P && !ctrl && root.hasMultipleProtocols) {
+            root.cycleProtocol();
+        } else if (event.key === Qt.Key_J && !ctrl) {
+            root.jumpToPacketForRow(streamListView.currentIndex);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             root.applyFilterAndClose();
         } else if (event.key === Qt.Key_Y && shift) {
@@ -494,6 +582,19 @@ Popup {
                     spacing: headerArea.width >= 82 ? 2 : 1
 
                     ActionPill {
+                        visible: root.hasMultipleProtocols
+                        keyText: "[P]"
+                        labelText: {
+                            const idx = root.followModel.availableProtocols.indexOf(root.followModel.proto);
+                            const pos = (idx >= 0 ? idx + 1 : 1) + "/" + root.followModel.availableProtocols.length;
+                            return root.followModel.proto + " (" + pos + ")";
+                        }
+                        labelColor: Theme.accentGreen
+                        labelBold: true
+                        onActivated: root.cycleProtocol()
+                    }
+
+                    ActionPill {
                         keyText: "[D]"
                         labelText: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
                         labelColor: Theme.hiFg
@@ -522,6 +623,70 @@ Popup {
                         labelColor: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
                         labelBold: true
                         onActivated: root.toggleMouseMode()
+                    }
+                }
+
+                // Inline in-stream search row (toggled with '/')
+                RowLayout {
+                    id: streamSearchRow
+                    width: parent.width
+                    height: visible ? 1 : 0
+                    visible: root.searchBarOpen
+                    spacing: 1
+
+                    Text {
+                        Layout.minimumWidth: implicitWidth
+                        text: qsTr("Search:")
+                        textFormat: Text.PlainText
+                        color: Theme.accentCyan
+                        bold: true
+                    }
+
+                    TextInput {
+                        id: searchInput
+                        objectName: "followSearchInput"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 10
+                        Layout.preferredHeight: 1
+                        color: Theme.title
+                        cursorVisible: true
+                        placeholderText: qsTr("Find text in stream… (Enter to jump, Esc to close)")
+
+                        onTextChanged: {
+                            if (root.searchBarOpen) {
+                                root.followModel.setSearchQuery(text);
+                            }
+                        }
+
+                        Keys.onPressed: event => {
+                            const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+                            if (event.key === Qt.Key_Escape) {
+                                root.closeSearch(false);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                const first = root.followModel.setSearchQuery(searchInput.text);
+                                if (first >= 0) {
+                                    if (shift) {
+                                        root.stepSearch(false);
+                                    } else {
+                                        root.jumpToLine(first);
+                                        root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
+                                    }
+                                } else if (searchInput.text.length > 0) {
+                                    root.followModel.statusMessage = qsTr("No matches");
+                                }
+                                root.closeSearch(false);
+                                event.accepted = true;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.followModel.searchQuery.length === 0 ? "" : (root.followModel.searchMatchCount > 0 ? qsTr("%1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount) : qsTr("0 matches"))
+                        textFormat: Text.PlainText
+                        color: root.followModel.searchMatchCount > 0 ? Theme.accentGreen : Theme.accentRed
+                        bold: true
                     }
                 }
             }
@@ -581,14 +746,28 @@ Popup {
                     }
 
                     ActionPill {
-                        visible: !root.followModel.loading && (!root.hasMultiSelection || innerArea.width >= 86) && innerArea.width >= 76
+                        visible: !root.followModel.loading
+                        keyText: "[/]"
+                        labelText: qsTr("Find")
+                        onActivated: root.openSearch()
+                    }
+
+                    ActionPill {
+                        visible: !root.followModel.loading && innerArea.width >= 80
+                        keyText: "[J]"
+                        labelText: qsTr("Pkt")
+                        onActivated: root.jumpToPacketForRow(streamListView.currentIndex)
+                    }
+
+                    ActionPill {
+                        visible: !root.followModel.loading && (!root.hasMultiSelection || innerArea.width >= 96) && innerArea.width >= 96
                         keyText: "[⇧Y]"
                         labelText: qsTr("Line")
                         onActivated: root.copyCurrentLine()
                     }
 
                     Text {
-                        visible: !root.followModel.loading && !root.hasMultiSelection && innerArea.width >= 96
+                        visible: !root.followModel.loading && !root.hasMultiSelection && innerArea.width >= 112
                         text: qsTr("⇧↑↓ Select")
                         textFormat: Text.PlainText
                         color: Theme.textDim
@@ -641,6 +820,8 @@ Popup {
                     required property int index
                     required property string text
                     required property bool isServer
+                    required property bool isSearchMatch
+                    required property bool isCurrentSearchMatch
 
                     readonly property bool isCurrent: lineDelegate.index === streamListView.currentIndex
                     readonly property bool isInMultiSelection: root.hasMultiSelection && lineDelegate.index >= root.minSelection && lineDelegate.index <= root.maxSelection
@@ -650,7 +831,7 @@ Popup {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: (lineDelegate.isInMultiSelection || lineDelegate.isCurrent) ? Theme.selectedBg : "transparent"
+                        color: (lineDelegate.isInMultiSelection || lineDelegate.isCurrent) ? Theme.selectedBg : (lineDelegate.isCurrentSearchMatch ? Theme.bytesSelectedBg : (lineDelegate.isSearchMatch ? Theme.bytesFieldBg : "transparent"))
                     }
 
                     RowLayout {
@@ -661,9 +842,9 @@ Popup {
                             Layout.preferredWidth: 2
                             Layout.minimumWidth: 2
                             Layout.preferredHeight: 1
-                            text: lineDelegate.isCurrent ? "▸ " : (lineDelegate.isInMultiSelection ? "▌ " : "  ")
+                            text: lineDelegate.isCurrent ? "▸ " : (lineDelegate.isInMultiSelection ? "▌ " : (lineDelegate.isSearchMatch ? "• " : "  "))
                             textFormat: Text.PlainText
-                            color: Theme.selectedFg
+                            color: lineDelegate.isCurrent || lineDelegate.isInMultiSelection ? Theme.selectedFg : Theme.accentGreen
                             bold: true
                         }
 
@@ -674,8 +855,8 @@ Popup {
                             clip: true
                             textFormat: Text.PlainText
                             text: lineDelegate.text
-                            color: lineDelegate.isInMultiSelection ? Theme.selectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan)
-                            bold: lineDelegate.isInMultiSelection || lineDelegate.isCurrent
+                            color: lineDelegate.isInMultiSelection ? Theme.selectedFg : (lineDelegate.isCurrentSearchMatch ? Theme.bytesSelectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan))
+                            bold: lineDelegate.isInMultiSelection || lineDelegate.isCurrent || lineDelegate.isSearchMatch
                         }
                     }
 
@@ -686,6 +867,14 @@ Popup {
                             if (mouse.modifiers & Qt.ShiftModifier) {
                                 root.extendSelection(lineDelegate.index);
                             } else {
+                                const now = Date.now();
+                                if (root.lastClickRow === lineDelegate.index && (now - root.lastClickMs) < 400) {
+                                    root.lastClickRow = -1;
+                                    root.jumpToPacketForRow(lineDelegate.index);
+                                    return;
+                                }
+                                root.lastClickRow = lineDelegate.index;
+                                root.lastClickMs = now;
                                 root.startSelection(lineDelegate.index);
                             }
                         }

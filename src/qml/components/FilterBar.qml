@@ -10,21 +10,71 @@ Box {
 
     required property FilterSuggestionModel suggestionModel
     required property string appliedFilter
+    property list<string> filterHistory: []
     property bool isFilterActive: false
     property alias filterInputItem: filterInput
     property FilterSuggestionsPopup suggestionsPopup: null
     property bool pendingForceOpen: false
     property bool updateQueued: false
+    property int historyIndex: -1
+    property string historyDraft: ""
+    property bool navigatingHistory: false
 
     signal filterAccepted(string filterText)
     signal filterCancelled
 
     function openFilter(): void {
         root.isFilterActive = true;
+        root.historyIndex = -1;
+        root.historyDraft = root.appliedFilter;
         filterInput.text = root.appliedFilter;
         filterInput.focus = true;
         filterInput.selectAll();
         root.updateSuggestions(true);
+    }
+
+    function openFilterWithText(expression: string): void {
+        root.isFilterActive = true;
+        root.historyIndex = -1;
+        root.historyDraft = expression;
+        filterInput.text = expression;
+        filterInput.focus = true;
+        filterInput.cursorPosition = expression.length;
+        root.updateSuggestions(false);
+    }
+
+    function browseHistory(delta: int): bool {
+        const hist = root.filterHistory;
+        if (!hist || hist.length === 0) {
+            return false;
+        }
+        let nextIdx = root.historyIndex;
+        if (delta > 0) {
+            if (nextIdx === -1) {
+                root.historyDraft = filterInput.text;
+                nextIdx = 0;
+            } else if (nextIdx < hist.length - 1) {
+                nextIdx++;
+            } else {
+                return true;
+            }
+        } else {
+            if (nextIdx === -1) {
+                return false;
+            }
+            nextIdx--;
+        }
+        root.historyIndex = nextIdx;
+        root.navigatingHistory = true;
+        if (root.suggestionsPopup) {
+            root.suggestionsPopup.dismiss();
+        }
+        const nextText = String((nextIdx >= 0 && nextIdx < hist.length) ? hist[nextIdx] : root.historyDraft);
+        filterInput.text = nextText;
+        filterInput.cursorPosition = nextText.length;
+        root.navigatingHistory = false;
+        root.updateSuggestions(false);
+        return true;
     }
 
     function closeFilter(): void {
@@ -236,7 +286,8 @@ Box {
             placeholderText: qsTr("Apply a display filter ... (e.g. ip.addr == 1.2.3.4)")
 
             onTextChanged: {
-                if (root.isFilterActive) {
+                if (root.isFilterActive && !root.navigatingHistory) {
+                    root.historyIndex = -1;
                     if (root.suggestionsPopup && root.suggestionsPopup.popupOpen) {
                         root.queueCoalescedUpdate(true);
                     } else {
@@ -253,6 +304,9 @@ Box {
             }
 
             Keys.onPressed: event => {
+                const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                const alt = (event.modifiers & Qt.AltModifier) !== 0;
+
                 if (event.key === Qt.Key_Escape) {
                     debounceTimer.stop();
                     if (root.suggestionsPopup && root.suggestionsPopup.visible) {
@@ -266,7 +320,34 @@ Box {
                     return;
                 }
 
-                if (root.suggestionsPopup && root.suggestionsPopup.visible) {
+                // Unconditional filter history recall: Ctrl+P / Ctrl+N or Alt+Up / Alt+Down
+                if ((event.key === Qt.Key_P && ctrl) || (event.key === Qt.Key_Up && alt)) {
+                    debounceTimer.stop();
+                    root.browseHistory(1);
+                    event.accepted = true;
+                    return;
+                }
+                if ((event.key === Qt.Key_N && ctrl) || (event.key === Qt.Key_Down && alt)) {
+                    debounceTimer.stop();
+                    root.browseHistory(-1);
+                    event.accepted = true;
+                    return;
+                }
+
+                const popupOpen = Boolean(root.suggestionsPopup && root.suggestionsPopup.visible);
+
+                // History recall on Up/Down when suggestions popup is closed OR input is empty (or already browsing history)
+                if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (!popupOpen || filterInput.text.length === 0 || root.historyIndex >= 0)) {
+                    if (root.filterHistory.length > 0 && (event.key === Qt.Key_Up || root.historyIndex >= 0)) {
+                        debounceTimer.stop();
+                        if (root.browseHistory(event.key === Qt.Key_Up ? 1 : -1)) {
+                            event.accepted = true;
+                            return;
+                        }
+                    }
+                }
+
+                if (popupOpen) {
                     if (event.key === Qt.Key_Down) {
                         root.suggestionsPopup.selectNext();
                         event.accepted = true;

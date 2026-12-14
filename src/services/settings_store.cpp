@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <algorithm>
 #include <chrono>
 
 #include <app/application_flavor.h>
@@ -110,6 +111,28 @@ void SettingsStore::load()
             qWarning("Ignoring malformed layout_b64 in %s", qPrintable(path));
         }
     }
+
+    auto loadStringList = [&](const QString &key, int maxEntries, QStringList &target, void (SettingsStore::*sig)()) {
+        QStringList loaded;
+        const int count = settings.beginReadArray(key);
+        const int capped = (std::min)(count, maxEntries);
+        for (int i = 0; i < capped; ++i) {
+            settings.setArrayIndex(i);
+            const QString val = settings.value(QStringLiteral("value")).toString().trimmed();
+            if (!val.isEmpty() && !loaded.contains(val)) {
+                loaded.append(val);
+            }
+        }
+        settings.endArray();
+        if (target != loaded) {
+            target = std::move(loaded);
+            emit(this->*sig)();
+        }
+    };
+    loadStringList(QStringLiteral("recent_files"), Wstui::kMaxRecentFiles, recentFiles_,
+                   &SettingsStore::recentFilesChanged);
+    loadStringList(QStringLiteral("filter_history"), Wstui::kMaxFilterHistory, filterHistory_,
+                   &SettingsStore::filterHistoryChanged);
 }
 
 void SettingsStore::save()
@@ -135,6 +158,22 @@ void SettingsStore::save()
     } else {
         settings.setValue(QStringLiteral("layout_b64"), QString::fromLatin1(layout_.toUtf8().toBase64()));
     }
+
+    auto writeStringList = [&](const QString &key, const QStringList &list) {
+        settings.remove(key);
+        if (list.isEmpty()) {
+            return;
+        }
+        settings.beginWriteArray(key, static_cast<int>(list.size()));
+        for (int i = 0; i < list.size(); ++i) {
+            settings.setArrayIndex(i);
+            settings.setValue(QStringLiteral("value"), list.at(i));
+        }
+        settings.endArray();
+    };
+    writeStringList(QStringLiteral("recent_files"), recentFiles_);
+    writeStringList(QStringLiteral("filter_history"), filterHistory_);
+
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         qWarning("Failed to persist settings to %s (status %d)", qPrintable(path), int(settings.status()));
@@ -235,4 +274,70 @@ void SettingsStore::resetLayout()
     setLayoutPreset(Wstui::LayoutPreset::Auto);
     setLayout(QString());
     flush();
+}
+
+void SettingsStore::recordRecentFile(const QString &path)
+{
+    const QString trimmed = path.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    const QString canonical = QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
+    QStringList updated = recentFiles_;
+    updated.removeAll(canonical);
+    updated.prepend(canonical);
+    while (updated.size() > Wstui::kMaxRecentFiles) {
+        updated.removeLast();
+    }
+    if (updated != recentFiles_) {
+        recentFiles_ = std::move(updated);
+        emit recentFilesChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::removeRecentFile(const QString &path)
+{
+    const QString cleaned = QDir::cleanPath(path.trimmed());
+    if (recentFiles_.removeAll(cleaned) > 0 || recentFiles_.removeAll(path) > 0) {
+        emit recentFilesChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::clearRecentFiles()
+{
+    if (!recentFiles_.isEmpty()) {
+        recentFiles_.clear();
+        emit recentFilesChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::recordFilterHistory(const QString &filter)
+{
+    const QString trimmed = filter.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    QStringList updated = filterHistory_;
+    updated.removeAll(trimmed);
+    updated.prepend(trimmed);
+    while (updated.size() > Wstui::kMaxFilterHistory) {
+        updated.removeLast();
+    }
+    if (updated != filterHistory_) {
+        filterHistory_ = std::move(updated);
+        emit filterHistoryChanged();
+        scheduleSave();
+    }
+}
+
+void SettingsStore::clearFilterHistory()
+{
+    if (!filterHistory_.isEmpty()) {
+        filterHistory_.clear();
+        emit filterHistoryChanged();
+        scheduleSave();
+    }
 }

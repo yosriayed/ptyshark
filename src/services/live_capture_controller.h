@@ -44,6 +44,8 @@ class LiveCaptureController : public QObject
     Q_PROPERTY(bool capturing READ isCapturing NOTIFY capturingChanged FINAL)
     Q_PROPERTY(bool captureStopped READ isCaptureStopped NOTIFY capturingChanged FINAL)
     Q_PROPERTY(QString captureInterface READ captureInterface NOTIFY captureInterfaceChanged FINAL)
+    Q_PROPERTY(QString writeFile READ writeFile NOTIFY writeFileChanged FINAL)
+    Q_PROPERTY(bool hasWriteFile READ hasWriteFile NOTIFY writeFileChanged FINAL)
 
 public:
     explicit LiveCaptureController(QObject *parent = nullptr);
@@ -59,6 +61,8 @@ public:
     bool isCaptureStopped() const { return captureStopped_; }
     bool isActiveOrStopping() const { return capturing_ || captureStopping_; }
     QString captureInterface() const { return captureInterface_; }
+    QString writeFile() const { return writeFile_; }
+    bool hasWriteFile() const { return !writeFile_.isEmpty(); }
 
     void clearInterfaceState();
     void queueClose();
@@ -67,14 +71,17 @@ public:
     void resetAfterClose();
 
     Q_INVOKABLE bool startCapture(const QString &iface = QString(), const QString &cfilter = QString(),
-                                  int maxPackets = 0);
+                                  int maxPackets = 0, const QString &writeFile = QString());
     Q_INVOKABLE void stopCapture();
+    Q_INVOKABLE void stopForGuardedAction(const QString &actionId);
     Q_INVOKABLE void toggleCapture();
     Q_INVOKABLE void restartCapture();
 
 signals:
     void capturingChanged();
     void captureInterfaceChanged();
+    void writeFileChanged();
+    void guardedStopFinished(const QString &actionId);
 
 private:
     enum class PendingAction : uint8_t {
@@ -82,6 +89,7 @@ private:
         Close = 1,
         Open = 2,
         StartCapture = 3,
+        GuardedCallback = 4,
     };
 
     static void captureSessionCallback(int event, capture_session *cap_session, void *user_data);
@@ -102,9 +110,12 @@ private:
     QString pendingIface_;
     QString pendingCfilter_;
     int pendingMaxPackets_ = 0;
+    QString pendingWriteFile_;
+    QString pendingGuardedAction_;
 
     QString captureInterface_;
     QString captureFilter_;
     int maxPackets_ = 0;
+    QString writeFile_;
     quint64 captureStatusSerial_ = 0;
 };

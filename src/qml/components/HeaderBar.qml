@@ -153,7 +153,11 @@ Panel {
 
         Text {
             visible: root.controller.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
-            text: qsTr("Size: %1 B").arg(root.packetBytes.byteCount)
+            text: {
+                const sources = root.packetBytes.dataSources;
+                const frameLen = (sources && sources.length > 0) ? Number(sources[0].length) : root.packetBytes.byteCount;
+                return qsTr("Size: %1 B").arg(frameLen);
+            }
             textFormat: Text.PlainText
             color: Theme.textSecondary
         }

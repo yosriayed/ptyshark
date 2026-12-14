@@ -134,6 +134,9 @@ void addCommonCliOptions(QCommandLineParser &parser)
     parser.addOption({{QStringLiteral("c"), QStringLiteral("count")},
                       QStringLiteral("Stop after capturing <count> packets"),
                       QStringLiteral("count")});
+    parser.addOption({{QStringLiteral("w"), QStringLiteral("write")},
+                      QStringLiteral("Write live capture packets to <file>"),
+                      QStringLiteral("file")});
     parser.addOption({{QStringLiteral("D"), QStringLiteral("list-interfaces")},
                       QStringLiteral("Print a list of available network interfaces and exit")});
     parser.addOption({{QStringLiteral("Y"), QStringLiteral("filter")},

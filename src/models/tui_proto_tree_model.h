@@ -3,6 +3,7 @@
 
 #include <config.h>
 
+#include <epan/epan_dissect.h>
 #include <epan/tvbuff.h>
 #include <ui/qt/models/proto_tree_model.h>
 
@@ -15,6 +16,11 @@ public:
     enum class ProtoTreeRole : int {
         FieldStart = Qt::UserRole + 1,
         FieldLength = Qt::UserRole + 2,
+        DataSourceIndex = Qt::UserRole + 3,
+        FieldAbbrev = Qt::UserRole + 4,
+        FieldFilterExpr = Qt::UserRole + 5,
+        FieldValue = Qt::UserRole + 6,
+        HasChildren = Qt::UserRole + 7,
     };
     Q_ENUM(ProtoTreeRole)
 
@@ -23,12 +29,14 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
 
-    void setRootNode(proto_node *root_node, tvbuff_t *primary_tvb = nullptr);
+    void setRootNode(proto_node *root_node, epan_dissect_t *edt = nullptr);
     tvbuff_t *primaryDataSource() const { return primary_ds_; }
+    epan_dissect_t *dissectInfo() const { return edt_; }
 
 private:
+    epan_dissect_t *edt_ = nullptr;
     tvbuff_t *primary_tvb_ = nullptr;
     tvbuff_t *primary_ds_ = nullptr;
-    tvbuff_t *pending_primary_tvb_ = nullptr;
-    bool has_pending_primary_tvb_ = false;
+    epan_dissect_t *pending_edt_ = nullptr;
+    bool has_pending_edt_ = false;
 };

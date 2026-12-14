@@ -45,6 +45,11 @@ QVariant FollowStreamModel::data(const QModelIndex &index, int role) const
         return line.isServer;
     case static_cast<int>(Role::Packet):
         return line.packet;
+    case static_cast<int>(Role::IsSearchMatch):
+        return searchMatchRowSet_.contains(row);
+    case static_cast<int>(Role::IsCurrentSearchMatch):
+        return currentSearchIdx_ >= 0 && currentSearchIdx_ < searchMatchRows_.size() &&
+               searchMatchRows_.at(currentSearchIdx_) == row;
     default:
         return QVariant();
     }
@@ -56,6 +61,8 @@ QHash<int, QByteArray> FollowStreamModel::roleNames() const
         {static_cast<int>(Role::Text), "text"},
         {static_cast<int>(Role::IsServer), "isServer"},
         {static_cast<int>(Role::Packet), "packet"},
+        {static_cast<int>(Role::IsSearchMatch), "isSearchMatch"},
+        {static_cast<int>(Role::IsCurrentSearchMatch), "isCurrentSearchMatch"},
     };
     return roles;
 }
@@ -68,10 +75,16 @@ void FollowStreamModel::setStatusMessage(const QString &msg)
     }
 }
 
-std::optional<StreamInfo> FollowStreamModel::streamInfo(const capture_file *capture, int selectedRow,
+QVector<StreamInfo> FollowStreamModel::availableStreams(const capture_file *capture, int selectedRow,
                                                         int rowCount) const
 {
-    return service_.streamInfo(capture, selectedRow, rowCount);
+    return service_.availableStreams(capture, selectedRow, rowCount);
+}
+
+std::optional<StreamInfo> FollowStreamModel::streamInfo(const capture_file *capture, int selectedRow, int rowCount,
+                                                        const QString &preferredProtocol) const
+{
+    return service_.streamInfo(capture, selectedRow, rowCount, preferredProtocol);
 }
 
 QString FollowStreamModel::selectedStream(const capture_file *capture, int selectedRow, int rowCount) const
@@ -117,20 +130,78 @@ void FollowStreamModel::shutdown()
 void FollowStreamModel::openForCurrentPacket()
 {
     requestedStreamIndex_ = -1;
+    requestedProtocol_.clear();
     direction_ = Wstui::FollowDirection::Both;
     format_ = Wstui::FollowFormat::Ascii;
     setStatusMessage(QString());
     valid_ = false;
     filter_.clear();
+    availableProtocols_.clear();
+    packetStreams_.clear();
+    clearSearch();
     if (contextProvider_) {
         const FollowStreamContext ctx = contextProvider_();
-        proto_ = service_.selectedStreamProto(ctx.capture, ctx.selectedRow, ctx.rowCount);
+        packetStreams_ = service_.availableStreams(ctx.capture, ctx.selectedRow, ctx.rowCount);
+        for (const auto &s : packetStreams_) {
+            availableProtocols_.append(s.protocol);
+        }
+        if (!packetStreams_.isEmpty()) {
+            proto_ = packetStreams_.first().protocol;
+            requestedProtocol_ = proto_;
+            requestedStreamIndex_ = static_cast<int>(packetStreams_.first().streamId);
+        } else {
+            proto_.clear();
+        }
     } else {
         proto_.clear();
     }
     setLines({}, false);
     emit metadataChanged();
     dispatchRequest(Wstui::FollowUpdateMode::Initial);
+}
+
+void FollowStreamModel::selectProtocol(const QString &proto)
+{
+    if (loading() || proto.isEmpty()) {
+        return;
+    }
+    for (const auto &s : packetStreams_) {
+        if (s.protocol.compare(proto, Qt::CaseInsensitive) == 0) {
+            if (proto_.compare(s.protocol, Qt::CaseInsensitive) == 0 &&
+                requestedStreamIndex_ == static_cast<int>(s.streamId)) {
+                return;
+            }
+            requestedProtocol_ = s.protocol;
+            proto_ = s.protocol;
+            request(static_cast<int>(s.streamId), direction_, format_);
+            return;
+        }
+    }
+}
+
+void FollowStreamModel::nextProtocol()
+{
+    if (loading() || availableProtocols_.size() <= 1) {
+        return;
+    }
+    int idx = availableProtocols_.indexOf(proto_);
+    if (idx < 0) {
+        idx = 0;
+    }
+    selectProtocol(availableProtocols_.at((idx + 1) % availableProtocols_.size()));
+}
+
+void FollowStreamModel::prevProtocol()
+{
+    if (loading() || availableProtocols_.size() <= 1) {
+        return;
+    }
+    int idx = availableProtocols_.indexOf(proto_);
+    if (idx < 0) {
+        idx = 0;
+    }
+    const int count = static_cast<int>(availableProtocols_.size());
+    selectProtocol(availableProtocols_.at((idx + count - 1) % count));
 }
 
 void FollowStreamModel::request(int streamIndex, Wstui::FollowDirection direction, Wstui::FollowFormat format)
@@ -211,6 +282,10 @@ void FollowStreamModel::close()
     }
     setLines({}, false);
     setStatusMessage(QString());
+    clearSearch();
+    availableProtocols_.clear();
+    packetStreams_.clear();
+    requestedProtocol_.clear();
     valid_ = false;
     emit metadataChanged();
 }
@@ -227,6 +302,7 @@ void FollowStreamModel::dispatchRequest(Wstui::FollowUpdateMode mode)
         req.initialized = ctx.initialized;
     }
     req.streamIndex = requestedStreamIndex_;
+    req.protocol = requestedProtocol_;
     req.direction = direction_;
     req.format = format_;
     req.updateMode = mode;
@@ -256,6 +332,7 @@ void FollowStreamModel::setLines(QVector<FollowStreamLine> &&nextLines, bool all
                 lines_.push_back(std::move(nextLines[i]));
             }
             endInsertRows();
+            recomputeSearchMatches(true);
             emit countChanged();
             return;
         }
@@ -263,10 +340,136 @@ void FollowStreamModel::setLines(QVector<FollowStreamLine> &&nextLines, bool all
 
     beginResetModel();
     lines_ = std::move(nextLines);
+    searchMatchRows_.clear();
+    searchMatchRowSet_.clear();
+    currentSearchIdx_ = -1;
     endResetModel();
+    if (!searchQuery_.isEmpty()) {
+        recomputeSearchMatches(true);
+    } else {
+        emit searchChanged();
+    }
     if (newCount != oldCount) {
         emit countChanged();
     }
+}
+
+void FollowStreamModel::recomputeSearchMatches(bool emitRowChange)
+{
+    const bool hadMatches = !searchMatchRows_.isEmpty();
+    const int prevMatchRow = (currentSearchIdx_ >= 0 && currentSearchIdx_ < searchMatchRows_.size())
+                                 ? searchMatchRows_.at(currentSearchIdx_)
+                                 : -1;
+    searchMatchRows_.clear();
+    searchMatchRowSet_.clear();
+    currentSearchIdx_ = -1;
+
+    if (!searchQuery_.isEmpty()) {
+        for (int i = 0; i < lines_.size(); ++i) {
+            if (lines_.at(i).text.contains(searchQuery_, Qt::CaseInsensitive)) {
+                searchMatchRows_.append(i);
+                searchMatchRowSet_.insert(i);
+            }
+        }
+        if (!searchMatchRows_.isEmpty()) {
+            const auto it = std::lower_bound(searchMatchRows_.begin(), searchMatchRows_.end(), prevMatchRow);
+            currentSearchIdx_ =
+                (it != searchMatchRows_.end()) ? static_cast<int>(std::distance(searchMatchRows_.begin(), it)) : 0;
+        }
+    }
+
+    if (emitRowChange && (hadMatches || !searchMatchRows_.isEmpty()) && !lines_.isEmpty()) {
+        emit dataChanged(index(0, 0), index(static_cast<int>(lines_.size()) - 1, 0),
+                         {static_cast<int>(Role::IsSearchMatch), static_cast<int>(Role::IsCurrentSearchMatch)});
+    }
+    emit searchChanged();
+}
+
+int FollowStreamModel::setSearchQuery(const QString &query)
+{
+    if (searchQuery_ == query) {
+        return (currentSearchIdx_ >= 0 && currentSearchIdx_ < searchMatchRows_.size())
+                   ? searchMatchRows_.at(currentSearchIdx_)
+                   : -1;
+    }
+    searchQuery_ = query;
+    currentSearchIdx_ = -1;
+    recomputeSearchMatches(true);
+    return (currentSearchIdx_ >= 0 && currentSearchIdx_ < searchMatchRows_.size())
+               ? searchMatchRows_.at(currentSearchIdx_)
+               : -1;
+}
+
+int FollowStreamModel::nextSearchMatch(int fromRow)
+{
+    if (searchMatchRows_.isEmpty()) {
+        return -1;
+    }
+    const int prevIdx = currentSearchIdx_;
+    auto it = std::upper_bound(searchMatchRows_.begin(), searchMatchRows_.end(), fromRow);
+    if (it == searchMatchRows_.end()) {
+        it = searchMatchRows_.begin();
+    }
+    currentSearchIdx_ = static_cast<int>(std::distance(searchMatchRows_.begin(), it));
+    if (prevIdx != currentSearchIdx_) {
+        if (prevIdx >= 0 && prevIdx < searchMatchRows_.size()) {
+            const QModelIndex oldIdx = index(searchMatchRows_.at(prevIdx), 0);
+            emit dataChanged(oldIdx, oldIdx, {static_cast<int>(Role::IsCurrentSearchMatch)});
+        }
+        const QModelIndex newIdx = index(searchMatchRows_.at(currentSearchIdx_), 0);
+        emit dataChanged(newIdx, newIdx, {static_cast<int>(Role::IsCurrentSearchMatch)});
+        emit searchChanged();
+    }
+    return searchMatchRows_.at(currentSearchIdx_);
+}
+
+int FollowStreamModel::prevSearchMatch(int fromRow)
+{
+    if (searchMatchRows_.isEmpty()) {
+        return -1;
+    }
+    const int prevIdx = currentSearchIdx_;
+    auto it = std::lower_bound(searchMatchRows_.begin(), searchMatchRows_.end(), fromRow);
+    if (it == searchMatchRows_.begin()) {
+        currentSearchIdx_ = static_cast<int>(searchMatchRows_.size()) - 1;
+    } else {
+        --it;
+        currentSearchIdx_ = static_cast<int>(std::distance(searchMatchRows_.begin(), it));
+    }
+    if (prevIdx != currentSearchIdx_) {
+        if (prevIdx >= 0 && prevIdx < searchMatchRows_.size()) {
+            const QModelIndex oldIdx = index(searchMatchRows_.at(prevIdx), 0);
+            emit dataChanged(oldIdx, oldIdx, {static_cast<int>(Role::IsCurrentSearchMatch)});
+        }
+        const QModelIndex newIdx = index(searchMatchRows_.at(currentSearchIdx_), 0);
+        emit dataChanged(newIdx, newIdx, {static_cast<int>(Role::IsCurrentSearchMatch)});
+        emit searchChanged();
+    }
+    return searchMatchRows_.at(currentSearchIdx_);
+}
+
+void FollowStreamModel::clearSearch()
+{
+    if (searchQuery_.isEmpty() && searchMatchRows_.isEmpty() && currentSearchIdx_ == -1) {
+        return;
+    }
+    searchQuery_.clear();
+    searchMatchRows_.clear();
+    searchMatchRowSet_.clear();
+    currentSearchIdx_ = -1;
+    if (!lines_.isEmpty()) {
+        emit dataChanged(index(0, 0), index(static_cast<int>(lines_.size()) - 1, 0),
+                         {static_cast<int>(Role::IsSearchMatch), static_cast<int>(Role::IsCurrentSearchMatch)});
+    }
+    emit searchChanged();
+}
+
+int FollowStreamModel::packetAt(int row) const
+{
+    if (row < 0 || row >= lines_.size()) {
+        return 0;
+    }
+    return static_cast<int>(lines_.at(row).packet);
 }
 
 void FollowStreamModel::applyPayload(const QVariantMap &data)

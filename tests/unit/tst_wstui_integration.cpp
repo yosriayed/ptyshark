@@ -123,21 +123,28 @@ private slots:
         QVERIFY(!model->syntaxError().isEmpty());
     }
 
-    void testProtoTreeModelMultiTvbFiltering()
+    void testProtoTreeModelMultiTvbAndDataSources()
     {
         QVERIFY2(controller_->open(capturePath(QStringLiteral("http-brotli.pcapng"))),
                  qPrintable(controller_->status()));
         QAbstractItemModelTester treeTester(controller_->protocol(),
                                             QAbstractItemModelTester::FailureReportingMode::Fatal);
 
-        // Find the HTTP response packet with Brotli-decompressed body (has secondary tvb).
+        // Find the HTTP response packet with Brotli-decompressed body (has secondary data source tvb).
         bool foundPrimaryField = false;
-        bool foundSecondaryFilteredField = false;
+        bool foundSecondaryBuffer = false;
+        bool foundSecondaryField = false;
+        bool foundFilterExpr = false;
         const int fieldStartRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldStart);
         const int fieldLengthRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldLength);
+        const int dataSourceRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::DataSourceIndex);
+        const int filterExprRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldFilterExpr);
 
         for (int row = 0; row < controller_->visibleCount(); ++row) {
             controller_->selectRow(row);
+            if (controller_->packetBytes()->dataSourceCount() > 1) {
+                foundSecondaryBuffer = true;
+            }
             auto *tree = controller_->protocol();
             QVector<QModelIndex> stack;
             for (int r = 0; r < tree->rowCount(); ++r) {
@@ -147,15 +154,20 @@ private slots:
                 const QModelIndex idx = stack.takeLast();
                 const int start = tree->data(idx, fieldStartRole).toInt();
                 const int length = tree->data(idx, fieldLengthRole).toInt();
-                const QString label = tree->data(idx, Qt::DisplayRole).toString();
-                if (start >= 0 && length > 0) {
+                const int dsIdx = tree->data(idx, dataSourceRole).toInt();
+                const QString filterExpr = tree->data(idx, filterExprRole).toString();
+                if (!filterExpr.isEmpty()) {
+                    foundFilterExpr = true;
+                }
+                if (start >= 0 && length > 0 && dsIdx == 0) {
                     foundPrimaryField = true;
                 }
-                if (label.contains(QStringLiteral("Line-based text data")) ||
-                    label.contains(QStringLiteral("Content-encoded entity body"))) {
-                    if (start == -1 && length == 0) {
-                        foundSecondaryFilteredField = true;
-                    }
+                if (dsIdx > 0 && start >= 0 && length > 0) {
+                    foundSecondaryField = true;
+                    controller_->packetBytes()->selectField(start, length, dsIdx);
+                    QCOMPARE(controller_->packetBytes()->activeDataSourceIndex(), dsIdx);
+                    const QModelIndex reverseIdx = controller_->selectByteAt(start);
+                    QVERIFY(reverseIdx.isValid());
                 }
                 for (int c = 0; c < tree->rowCount(idx); ++c) {
                     stack.push_back(tree->index(c, 0, idx));
@@ -163,8 +175,10 @@ private slots:
             }
         }
         QVERIFY(foundPrimaryField);
-        QVERIFY2(foundSecondaryFilteredField,
-                 "Expected Brotli-decompressed secondary-tvb fields to return (-1, 0) instead of primary offsets");
+        QVERIFY(foundSecondaryBuffer);
+        QVERIFY2(foundSecondaryField,
+                 "Expected Brotli-decompressed secondary-tvb fields to expose valid offsets and dataSourceIndex > 0");
+        QVERIFY(foundFilterExpr);
         controller_->close();
     }
 
@@ -262,6 +276,140 @@ private slots:
         ifaces->refresh();
         QVERIFY(ifaces->interfaceNameAt(-1).isEmpty());
         QVERIFY(ifaces->interfaceNameAt(ifaces->count()).isEmpty());
+    }
+
+    void testSaveAndExportCapture()
+    {
+        QTemporaryDir outDir;
+        QVERIFY(outDir.isValid());
+
+        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(controller_->totalCount(), 4);
+
+        // Filter to 2 packets and export Displayed Only to .pcapng
+        QVERIFY(controller_->applyFilter(QStringLiteral("frame.number <= 2")));
+        QCOMPARE(controller_->visibleCount(), 2);
+
+        const QString exportedPath = outDir.filePath(QStringLiteral("displayed.pcapng"));
+        const QVariantMap exportRes = controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, false);
+        QVERIFY2(exportRes.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(exportRes.value(QStringLiteral("error")).toString()));
+        QCOMPARE(exportRes.value(QStringLiteral("count")).toInt(), 2);
+
+        // Overwrite protection rejects when allowOverwrite == false
+        const QVariantMap existsRes = controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, false);
+        QVERIFY(!existsRes.value(QStringLiteral("ok")).toBool());
+        QVERIFY(existsRes.value(QStringLiteral("exists")).toBool());
+
+        // allowOverwrite == true succeeds
+        const QVariantMap overwriteRes =
+            controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, true);
+        QVERIFY(overwriteRes.value(QStringLiteral("ok")).toBool());
+
+        // Save All to .pcap
+        const QString savedAllPath = outDir.filePath(QStringLiteral("all.pcap"));
+        const QVariantMap saveAllRes = controller_->saveCapture(savedAllPath, Wstui::SaveScope::AllPackets, false);
+        QVERIFY2(saveAllRes.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(saveAllRes.value(QStringLiteral("error")).toString()));
+        QCOMPARE(controller_->filename(), QStringLiteral("all.pcap"));
+
+        // Verify exported displayed file really has 2 packets and saved-all has 4 packets
+        QVERIFY(controller_->open(exportedPath));
+        QCOMPARE(controller_->totalCount(), 2);
+        QVERIFY(controller_->open(savedAllPath));
+        QCOMPARE(controller_->totalCount(), 4);
+
+        QVERIFY(!controller_->settings()->recentFiles().isEmpty());
+        controller_->close();
+    }
+
+    void testFindPacketAndGoToFrame()
+    {
+        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        controller_->selectRow(0);
+        QCOMPARE(controller_->selectedFrame(), 1);
+
+        auto *search = controller_->search();
+
+        // Go to Frame #3
+        QVERIFY(search->goToFrame(3));
+        QCOMPARE(controller_->selectedFrame(), 3);
+        QVERIFY(!search->goToFrame(0));
+        QVERIFY(!search->goToFrame(99));
+
+        // Find by Display Filter
+        controller_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("frame.number == 4"), Wstui::FindMode::DisplayFilter,
+                                        Wstui::FindScope::PacketDetails, false, true));
+        QCOMPARE(controller_->selectedFrame(), 4);
+
+        // Find by String in Packet Details (case-insensitive) emits matchedFieldRequested
+        QSignalSpy matchSpy(controller_.get(), &CaptureController::matchedFieldRequested);
+        controller_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("offer"), Wstui::FindMode::String,
+                                        Wstui::FindScope::PacketDetails, false, true));
+        QCOMPARE(controller_->selectedFrame(), 2);
+        QVERIFY(matchSpy.size() >= 1);
+
+        // Find by String in Packet List (summary Info column)
+        controller_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("ACK"), Wstui::FindMode::String, Wstui::FindScope::PacketList,
+                                        true, true));
+        QCOMPARE(controller_->selectedFrame(), 4);
+
+        // Find by Hex Bytes (DHCP magic cookie 63 82 53 63)
+        controller_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("63 82 53 63"), Wstui::FindMode::HexBytes,
+                                        Wstui::FindScope::PacketBytes, false, true));
+        QCOMPARE(controller_->selectedFrame(), 2);
+        QVERIFY(search->findNext());
+        QCOMPARE(controller_->selectedFrame(), 3);
+        QVERIFY(search->findPrevious());
+        QCOMPARE(controller_->selectedFrame(), 2);
+
+        // Filter hides Frame #2 -> goToFrame(2) reports hidden & returns false
+        QVERIFY(controller_->applyFilter(QStringLiteral("frame.number == 1 || frame.number == 4")));
+        QVERIFY(!search->goToFrame(2));
+        QVERIFY(controller_->status().contains(QStringLiteral("hidden")));
+        QVERIFY(search->goToFrame(4));
+        QCOMPARE(controller_->selectedFrame(), 4);
+
+        // Display filter history recorded
+        QVERIFY(controller_->settings()->filterHistory().contains(
+            QStringLiteral("frame.number == 1 || frame.number == 4")));
+
+        controller_->close();
+    }
+
+    void testFollowStreamMultiProtocol()
+    {
+        QVERIFY(controller_->open(capturePath(QStringLiteral("http.pcap"))));
+        controller_->selectRow(0);
+
+        const auto streams = controller_->followStream()->availableStreams(
+            controller_->capture(), controller_->selectedRow(), controller_->visibleCount());
+        QVERIFY(streams.size() >= 2);
+        QCOMPARE(streams.first().protocol, QStringLiteral("HTTP"));
+
+        bool hasTcp = false;
+        for (const auto &s : streams) {
+            if (s.protocol == QStringLiteral("TCP")) {
+                hasTcp = true;
+            }
+        }
+        QVERIFY(hasTcp);
+
+        const QVariantMap httpData = controller_->followStreamData(0, Wstui::FollowDirection::Both,
+                                                                   Wstui::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        QVERIFY(httpData.value(QStringLiteral("valid")).toBool());
+        QCOMPARE(httpData.value(QStringLiteral("proto")).toString(), QStringLiteral("HTTP"));
+
+        const QVariantMap tcpData = controller_->followStreamData(0, Wstui::FollowDirection::Both,
+                                                                  Wstui::FollowFormat::Ascii, QStringLiteral("TCP"));
+        QVERIFY(tcpData.value(QStringLiteral("valid")).toBool());
+        QCOMPARE(tcpData.value(QStringLiteral("proto")).toString(), QStringLiteral("TCP"));
+
+        controller_->close();
     }
 };
 

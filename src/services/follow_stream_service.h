@@ -4,7 +4,9 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
+#include <QVector>
 #include <optional>
 
 #include <config.h>
@@ -44,7 +46,9 @@ public:
     explicit FollowStreamService(QObject *parent = nullptr);
     ~FollowStreamService() override;
 
-    std::optional<StreamInfo> streamInfo(const capture_file *capture, int selectedRow, int rowCount) const;
+    QVector<StreamInfo> availableStreams(const capture_file *capture, int selectedRow, int rowCount) const;
+    std::optional<StreamInfo> streamInfo(const capture_file *capture, int selectedRow, int rowCount,
+                                         const QString &preferredProtocol = QString()) const;
     QString selectedStream(const capture_file *capture, int selectedRow, int rowCount) const;
     int selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
@@ -82,7 +86,7 @@ private:
     QString followProtocol_;
 
     mutable bool streamInfoCached_ = false;
-    mutable std::optional<StreamInfo> cachedStreamInfo_ = std::nullopt;
+    mutable QVector<StreamInfo> cachedStreams_;
     QString activeFollowProto_;
 
     follow_info_t follow_info_ = {};

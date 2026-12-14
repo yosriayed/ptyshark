@@ -10,13 +10,15 @@
 #include <QmlTui/Core/Primitives/Color.h>
 #include <QmlTui/Core/Primitives/TextGridBuffer.h>
 
+#include "models/file_browser_model.h"
 #include "models/follow_stream_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
-#include "views/activity_sparkline.h"
-#include "views/packet_bytes_view.h"
+#include "services/packet_search_controller.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
+#include "views/activity_sparkline.h"
+#include "views/packet_bytes_view.h"
 #include "core/wstui_types.h"
 
 namespace
@@ -368,6 +370,180 @@ private slots:
         QVERIFY(model.valid());
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.statusMessage(), QStringLiteral("Temporary read error"));
+    }
+
+    void testFieldFilterComposition()
+    {
+        const QString expr = QStringLiteral("ip.src == 10.0.0.1");
+        const QString cur = QStringLiteral("tcp.port == 80");
+
+        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Wstui::FieldFilterAction::Selected), expr);
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::NotSelected),
+                 QStringLiteral("!(ip.src == 10.0.0.1)"));
+        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Wstui::FieldFilterAction::AndSelected),
+                 expr);
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::AndSelected),
+                 QStringLiteral("(tcp.port == 80) && (ip.src == 10.0.0.1)"));
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::OrSelected),
+                 QStringLiteral("(tcp.port == 80) || (ip.src == 10.0.0.1)"));
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::AndNotSelected),
+                 QStringLiteral("(tcp.port == 80) && !(ip.src == 10.0.0.1)"));
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::OrNotSelected),
+                 QStringLiteral("(tcp.port == 80) || !(ip.src == 10.0.0.1)"));
+    }
+
+    void testSettingsStoreHistoryAndRecents()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString iniPath = dir.filePath(QStringLiteral("tui_settings.ini"));
+
+        {
+            TuiPacketColorizer colorizer;
+            SettingsStore store(&colorizer);
+            store.setSettingsPathOverride(iniPath);
+            store.recordFilterHistory(QStringLiteral("tcp"));
+            store.recordFilterHistory(QStringLiteral("dns"));
+            store.recordFilterHistory(QStringLiteral("tcp")); // deduplicated to front
+            QCOMPARE(store.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
+
+            const QString f1 = dir.filePath(QStringLiteral("a.pcapng"));
+            const QString f2 = dir.filePath(QStringLiteral("b.pcap"));
+            store.recordRecentFile(f1);
+            store.recordRecentFile(f2);
+            store.recordRecentFile(f1);
+            QCOMPARE(store.recentFiles().size(), 2);
+            QVERIFY(store.recentFiles().first().endsWith(QStringLiteral("a.pcapng")));
+            store.flush();
+        }
+
+        {
+            TuiPacketColorizer colorizer;
+            SettingsStore reloaded(&colorizer);
+            reloaded.setSettingsPathOverride(iniPath);
+            reloaded.load();
+            QCOMPARE(reloaded.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
+            QCOMPARE(reloaded.recentFiles().size(), 2);
+            QVERIFY(reloaded.recentFiles().first().endsWith(QStringLiteral("a.pcapng")));
+        }
+    }
+
+    void testFileBrowserModel()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("subdir")));
+
+        auto touch = [&](const QString &name) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("test", 4);
+        };
+        touch(QStringLiteral("notes.txt"));
+        touch(QStringLiteral("capture.pcapng"));
+        touch(QStringLiteral("archive.pcap.gz"));
+
+        FileBrowserModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
+
+        QVERIFY(FileBrowserModel::isCaptureFileName(QStringLiteral("test.pcapng")));
+        QVERIFY(FileBrowserModel::isCaptureFileName(QStringLiteral("test.pcap.gz")));
+        QVERIFY(!FileBrowserModel::isCaptureFileName(QStringLiteral("readme.md")));
+
+        QVERIFY(model.navigateTo(dir.path()));
+        QVERIFY(model.count() >= 4);
+
+        // Expect directories first ("..", "subdir/"), then capture files, then plain files.
+        QStringList names;
+        for (int i = 0; i < model.count(); ++i) {
+            names.append(model.data(model.index(i, 0), static_cast<int>(FileBrowserModel::Role::Name)).toString());
+        }
+        const int subIdx = names.indexOf(QStringLiteral("subdir/"));
+        const int capIdx = names.indexOf(QStringLiteral("capture.pcapng"));
+        const int txtIdx = names.indexOf(QStringLiteral("notes.txt"));
+        QVERIFY(subIdx >= 0 && capIdx > subIdx && txtIdx > capIdx);
+
+        QVERIFY(model.navigateTo(dir.filePath(QStringLiteral("subdir"))));
+        QVERIFY(model.canGoUp());
+        QVERIFY(model.goUp());
+        QCOMPARE(model.currentDir(), QDir::cleanPath(dir.path()));
+    }
+
+    void testPacketBytesMultiBuffer()
+    {
+        PacketBytesController ctrl;
+        QVector<DataSourceBuffer> sources;
+        sources.push_back(DataSourceBuffer{QStringLiteral("Frame"), QByteArray("AAAA"), nullptr});
+        sources.push_back(DataSourceBuffer{QStringLiteral("Decompressed"), QByteArray("HELLO WORLD"), nullptr});
+        ctrl.setDataSources(std::move(sources));
+
+        QCOMPARE(ctrl.dataSourceCount(), 2);
+        QCOMPARE(ctrl.activeDataSourceIndex(), 0);
+        QCOMPARE(ctrl.activeDataSourceName(), QStringLiteral("Frame"));
+        QCOMPARE(ctrl.byteCount(), 4);
+
+        // Selecting a field on secondary data source auto-switches active buffer.
+        ctrl.selectField(6, 5, 1);
+        QCOMPARE(ctrl.activeDataSourceIndex(), 1);
+        QCOMPARE(ctrl.activeDataSourceName(), QStringLiteral("Decompressed"));
+        QCOMPARE(ctrl.byteCount(), 11);
+        QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("57 4f 52 4c 44")); // "WORLD"
+
+        // Manual cycling wraps cleanly
+        ctrl.nextDataSource();
+        QCOMPARE(ctrl.activeDataSourceIndex(), 0);
+        ctrl.prevDataSource();
+        QCOMPARE(ctrl.activeDataSourceIndex(), 1);
+    }
+
+    void testFollowStreamModelSearchAndPacketAt()
+    {
+        FollowStreamModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
+
+        QVariantList lines;
+        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("GET /alpha HTTP/1.1")},
+                                 {QStringLiteral("isServer"), false},
+                                 {QStringLiteral("packet"), 4}});
+        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("Host: example.com")},
+                                 {QStringLiteral("isServer"), false},
+                                 {QStringLiteral("packet"), 4}});
+        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("HTTP/1.1 200 OK alpha")},
+                                 {QStringLiteral("isServer"), true},
+                                 {QStringLiteral("packet"), 6}});
+        model.applyPayload(QVariantMap{
+            {QStringLiteral("valid"), true},
+            {QStringLiteral("proto"), QStringLiteral("HTTP")},
+            {QStringLiteral("streamId"), 0},
+            {QStringLiteral("streamCount"), 1},
+            {QStringLiteral("filter"), QStringLiteral("tcp.stream eq 0")},
+            {QStringLiteral("lines"), lines},
+        });
+
+        QCOMPARE(model.packetAt(0), 4);
+        QCOMPARE(model.packetAt(2), 6);
+        QCOMPARE(model.packetAt(99), 0);
+
+        const int first = model.setSearchQuery(QStringLiteral("ALPHA"));
+        QCOMPARE(first, 0);
+        QCOMPARE(model.searchMatchCount(), 2);
+        QCOMPARE(model.currentSearchMatch(), 1);
+        QCOMPARE(model.data(model.index(0, 0), static_cast<int>(FollowStreamModel::Role::IsSearchMatch)).toBool(),
+                 true);
+        QCOMPARE(
+            model.data(model.index(0, 0), static_cast<int>(FollowStreamModel::Role::IsCurrentSearchMatch)).toBool(),
+            true);
+        QCOMPARE(model.data(model.index(1, 0), static_cast<int>(FollowStreamModel::Role::IsSearchMatch)).toBool(),
+                 false);
+
+        QCOMPARE(model.nextSearchMatch(0), 2);
+        QCOMPARE(model.currentSearchMatch(), 2);
+        QCOMPARE(model.nextSearchMatch(2), 0); // wraps
+        QCOMPARE(model.prevSearchMatch(0), 2); // wraps backward
+
+        model.clearSearch();
+        QCOMPARE(model.searchMatchCount(), 0);
+        QCOMPARE(model.currentSearchMatch(), 0);
     }
 };
 

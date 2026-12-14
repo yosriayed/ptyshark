@@ -8,6 +8,17 @@ A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml
 
 ![Wireshark TUI demo](doc/assets/demo.gif)
 
+## Features
+
+- **Three-Pane Dissection Workspace** — Packet List, expandable Protocol Details tree, and synchronized Hex/ASCII Packet Bytes powered directly by Wireshark's `epan`/`wiretap` engine, running in any terminal (including over SSH) with no X11/Wayland display server.
+- **Multi-Buffer Packet Bytes** — Data-source tabs (`[` / `]`) automatically surface reassembled, decompressed (e.g. Brotli/gzip), and decrypted payloads alongside raw frame bytes, with bidirectional field ↔ byte highlighting.
+- **Display Filter with Autocomplete & History** — Live syntax validation, field/operator suggestions (`/`), and persisted filter history recall (`↑`/`↓`, `Ctrl+P`/`Ctrl+N`).
+- **Apply / Prepare as Filter from Packet Details** — Trigger Field Actions (`A`, leaf `Enter`, or right-click) on any protocol field to apply or prepare `Selected`, `Not Selected`, `And`, or `Or` filters, or copy the filter expression or field value.
+- **Find Packet & Go to Frame `#`** — Non-modal inline Find bar (`Ctrl+F`) supporting Display Filter, String (Packet Details, List, or Bytes with case-sensitivity toggle), and Hex Bytes with `n`/`N` match stepping, plus direct frame jump (`Ctrl+G` or `:`).
+- **Multi-Protocol Follow Stream** — Process-isolated Follow Stream (`Shift+→`) that auto-selects the highest-level available stream protocol (HTTP, HTTP/2, TLS, QUIC, TCP, UDP, etc.), switches protocols (`P`), cycles direction (`D`) and ASCII/Hex Dump (`H`), searches in-stream (`/` + `n`/`N`), and jumps to a line's underlying packet (`J` or double-click).
+- **Live Capture, Save / Export & File Browser** — Interactive capture interface picker (`I`) with live traffic sparklines and BPF capture filter input, CLI capture-to-file (`-i ... -w <file>`), in-app Open File & Recent Files picker (`Ctrl+O`), Save All or Export Displayed packets (`Ctrl+S` / `W` to `.pcapng`, `.pcap`, `.gz`, `.zst`), and unsaved live-capture quit confirmation.
+- **Dockable Panes, Themes & In-App Help** — `QmlTui.Dock` resizable/tabbable panes (`1/2/3`, `Z` zoom, `Alt+Arrows`, `Alt+R`, layout presets), Wireshark Dark/Light/Terminal themes with luminance-adapted packet coloring (`O` / `F2`), contextual clipboard copy (`Y` / `Ctrl+C`), native terminal selection toggle (`--no-mouse`), and a `?` keyboard shortcuts overlay.
+
 ## Quick Install
 
 ### Linux & macOS
@@ -44,9 +55,9 @@ Opening `.pcap` / `.pcapng` files works immediately without elevated privileges.
 wstui capture.pcapng
 wstui -r http.pcap -Y "http"
 
-# Interactive interface picker or direct live capture
+# Interactive interface picker or direct live capture (optionally saving to disk)
 wstui
-wstui -i lo -f "port 53"
+wstui -i lo -f "port 53" -w dns.pcapng
 ```
 
 See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
@@ -78,7 +89,7 @@ ctest --test-dir build -L "WiresharkTUI|Unit" --output-on-failure
 
 - `tst_wstui_units` & `tst_wstui_integration` (`Unit` label): C++ `QTest` suites covering enums, `PacketBytesLayout`/`PacketBytesController`/`PacketBytesView`, `SettingsStore`, `TrafficTelemetry`, `ActivitySparkline`, `FilterSuggestionService`/`FilterSuggestionModel`, `FollowStreamModel` incremental append, `TuiProtoTreeModel` multi-tvb handling, `TuiPacketColorizer` caching, and `CaptureController` workflows with `QAbstractItemModelTester`.
 - `wireshark_tui_models` (`WiresharkTUI` label): `unittest` harness comparing packet counts, display filters, raw frame bytes, protocol trees, stream detection, Follow Stream output, and incremental `--follow-worker` reloads against `tshark` via `wstui_harness`.
-- `wireshark_tui_*` Runner scenarios (`WiresharkTUI` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream modal, filter autocomplete, settings & `QmlTui.Dock` tiling, and 100k-packet non-blocking stream cancellation.
+- `wireshark_tui_*` Runner scenarios (`WiresharkTUI` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream (ASCII/Hex, multi-protocol switching, in-stream search, jump-to-packet), filter autocomplete & history, Find Packet & Go to Frame `#`, Field Actions, Open/Save/Overwrite dialogs, Help overlay, multi-buffer Packet Bytes tabs, and settings & `QmlTui.Dock` tiling.
 - `wstui_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DWSTUI_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
   ```sh
   ctest --test-dir build -L Demo --output-on-failure

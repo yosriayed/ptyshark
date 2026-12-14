@@ -17,6 +17,7 @@ wstui - Interactively capture and analyze network traffic in a terminal
 [ *-i*|*--interface* <capture interface> ]
 [ *-f*|*--capture-filter* <capture filter> ]
 [ *-c*|*--count* <capture packet count> ]
+[ *-w*|*--write* <outfile> ]
 [ *-Y*|*--filter* <display filter> ]
 [ *--color-mode* <auto|dark|text|classic|off> ]
 [ *--no-mouse* ]
@@ -63,6 +64,9 @@ Packet capture filter in libpcap BPF syntax (used with *-i*).
 -c <capture packet count>, --count <capture packet count>::
 Stop live capture automatically after reading __capture packet count__ packets.
 
+-w <outfile>, --write <outfile>::
+Write live capture packets directly to __outfile__ (used with *-i*).
+
 -D, --list-interfaces::
 Print a numbered list of interfaces on which *wstui* can capture and exit.
 
@@ -104,16 +108,24 @@ Print version information and exit.
 *Alt+[* / *Alt+]*:: Cycle tabs inside a tabbed pane group.
 *Alt+R*:: Toggle keyboard resize mode (*Arrows* / *HJKL* resize splits, *Enter* or *Esc* exits). Dividers can also be dragged with the mouse, and pane headers can be dragged to split or merge as tabs.
 *Alt+=* / *Alt+0*:: Balance split ratios or reset the pane layout to the responsive default.
-*/* or *Ctrl+F*:: Focus the Display Filter bar with live validation and field completion.
+*/*:: Focus the Display Filter bar with live validation, field completion, and history recall (*Up*/*Down* or *Ctrl+P*/*Ctrl+N*).
 *C*:: Clear the active display filter.
-*Right*:: Filter by the selected packet's TCP or UDP stream.
-*Shift+Right*:: Open the interactive Follow Stream dialog (*D* cycles direction, *H* toggles ASCII/Hex Dump, *M* toggles mouse mode).
+*Ctrl+F*:: Open the Find Packet bar (cycle Display Filter, String [Details/List/Bytes + case toggle], and Hex Bytes with *Alt+M*, *Alt+S*, *Alt+C*).
+*n* / *N*:: Jump to the next or previous Find Packet match.
+*Ctrl+G* or *:*:: Open the Go to Frame `#` bar.
+*A*, *Enter* (on a leaf field), or *Right-Click* (in Packet Details):: Open Field Actions to Apply or Prepare a display filter (*Selected*, *Not Selected*, *And*, *Or*) or copy the field filter expression or value.
+*[* / *]* (in Packet Bytes):: Switch between Packet Bytes data-source tabs (for example, raw packet vs. decompressed or reassembled buffers).
+*Right*:: Filter by the selected packet's stream.
+*Shift+Right*:: Open the interactive Follow Stream dialog (*P* cycles available protocols such as HTTP/TLS/TCP, *D* cycles direction, *H* toggles ASCII/Hex Dump, */* searches inside the stream with *n*/*N*, *J* or double-click jumps to the underlying packet `#`, *M* toggles mouse mode).
+*Ctrl+O*:: Open a capture file or pick from Recent Files.
+*Ctrl+S* or *W*:: Save all packets or export displayed packets (`.pcapng`, `.pcap`, `.gz`, `.zst`).
 *I*:: Open the capture interface picker.
 *S* or *Ctrl+E*:: Start, stop, or restart packet capture.
 *F* / *G*:: Toggle live auto-scroll or jump to the newest captured packet.
 *Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
 *O* or *F2*:: Open UI theme, packet coloring, and pane layout settings.
-*Q*:: Quit *wstui*.
+*?*:: Toggle the in-app keyboard shortcuts and help overlay.
+*Q*:: Quit *wstui* (prompts to save or discard when an unsaved live capture is open).
 
 == SEE ALSO
 

@@ -5,16 +5,17 @@ import QtQml
 import QmlTui
 import WiresharkTerminal
 
-TreeView {
-    id: protocol
-    objectName: "protocol"
+Item {
+    id: root
 
     required property CaptureController controller
     required property PacketBytesController packetBytes
     property bool syncingByte: false
+    readonly property alias treeItem: protocol
 
     signal fieldScrollRequested(int line)
     signal followStreamDialogRequested
+    signal fieldActionRequested(string label, string abbrev, string filterExpr, string value)
 
     function roleValue(map: var, role: string): var {
         return map ? map[role] : undefined;
@@ -25,37 +26,96 @@ TreeView {
         return val ? String(val) : "";
     }
 
+    function expandToIndex(idx: var): void {
+        protocol.expandToIndex(idx);
+    }
+
+    function triggerCurrentFieldAction(): bool {
+        const data = protocol.currentItemData;
+        if (!data) {
+            return false;
+        }
+        const label = roleValue(data, "text") ? String(roleValue(data, "text")) : "";
+        const abbrev = roleValue(data, "fieldAbbrev") ? String(roleValue(data, "fieldAbbrev")) : "";
+        const expr = roleValue(data, "fieldFilterExpr") ? String(roleValue(data, "fieldFilterExpr")) : "";
+        const val = roleValue(data, "fieldValue") ? String(roleValue(data, "fieldValue")) : "";
+        if (expr.length === 0 && val.length === 0) {
+            return false;
+        }
+        root.fieldActionRequested(label, abbrev, expr, val);
+        return true;
+    }
+
     function updateHighlight(): void {
-        if (protocol.syncingByte) {
+        if (root.syncingByte) {
             return;
         }
         const data = protocol.currentItemData;
         const fieldStart = roleValue(data, "fieldStart");
         const fieldLength = roleValue(data, "fieldLength");
+        const dsIdx = roleValue(data, "dataSourceIndex");
+        const targetDs = (dsIdx !== undefined && dsIdx !== null) ? Number(dsIdx) : -1;
         if (fieldStart !== undefined && fieldLength !== undefined && fieldLength > 0 && fieldStart >= 0) {
-            protocol.packetBytes.selectField(fieldStart, fieldLength);
-            protocol.fieldScrollRequested(Math.floor(fieldStart / 16));
+            root.packetBytes.selectField(fieldStart, fieldLength, targetDs);
+            root.fieldScrollRequested(Math.floor(fieldStart / 16));
         } else {
-            protocol.packetBytes.clearFieldSelection();
+            root.packetBytes.clearFieldSelection();
         }
     }
 
-    model: protocol.controller.protocol
-    textColor: Theme.textPrimary
-    selectionColor: Theme.selectedBg
-    selectedTextColor: Theme.selectedFg
+    TreeView {
+        id: protocol
+        objectName: "protocol"
+        anchors.fill: parent
+        model: root.controller.protocol
+        textColor: Theme.textPrimary
+        selectionColor: Theme.selectedBg
+        selectedTextColor: Theme.selectedFg
 
-    Keys.priority: Keys.BeforeItem
-    Keys.onRightPressed: event => {
-        if ((event.modifiers & Qt.AltModifier) !== 0) {
-            return;
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: event => {
+            const alt = (event.modifiers & Qt.AltModifier) !== 0;
+            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+            if (alt || ctrl) {
+                return;
+            }
+            if (event.key === Qt.Key_A) {
+                if (root.triggerCurrentFieldAction()) {
+                    event.accepted = true;
+                }
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                const hasKids = Boolean(root.roleValue(protocol.currentItemData, "hasChildren"));
+                if (!hasKids && root.triggerCurrentFieldAction()) {
+                    event.accepted = true;
+                }
+            }
         }
-        if ((event.modifiers & Qt.ShiftModifier) !== 0) {
-            protocol.followStreamDialogRequested();
-            event.accepted = true;
+        Keys.onRightPressed: event => {
+            if ((event.modifiers & Qt.AltModifier) !== 0) {
+                return;
+            }
+            if ((event.modifiers & Qt.ShiftModifier) !== 0) {
+                root.followStreamDialogRequested();
+                event.accepted = true;
+            }
         }
+
+        onCurrentItemDataChanged: root.updateHighlight()
+        onCurrentIndexChanged: root.updateHighlight()
+
+        // Explicit data list avoids overriding TreeView's default `delegate`
+        // property while keeping MouseArea a child of TreeView so unhandled
+        // left-clicks and wheel events bubble cleanly to TreeView.
+        data: [
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onPressed: event => {
+                    protocol.focus = true;
+                    root.triggerCurrentFieldAction();
+                    event.accepted = true;
+                }
+            }
+        ]
     }
-
-    onCurrentItemDataChanged: updateHighlight()
-    onCurrentIndexChanged: updateHighlight()
 }

@@ -120,11 +120,19 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
     }
 
     auto *settings = controller.settings();
+    QJsonArray followProtos;
+    const auto streams = controller.followStream()->availableStreams(controller.capture(), controller.selectedRow(),
+                                                                     controller.visibleCount());
+    for (const auto &s : streams) {
+        followProtos.append(s.protocol);
+    }
+
     QJsonObject result = {
         {QStringLiteral("count"), model->rowCount()},
         {QStringLiteral("rows"), rows},
         {QStringLiteral("tree"), treeLabels(controller.protocol())},
         {QStringLiteral("bytes"), QString::fromLatin1(controller.packetBytes()->rawBytes().toHex())},
+        {QStringLiteral("data_source_count"), controller.packetBytes()->dataSourceCount()},
         {QStringLiteral("init_ms"), options.initMs},
         {QStringLiteral("load_ms"), options.loadMs},
         {QStringLiteral("filter_ms"), options.filterMs},
@@ -132,6 +140,7 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
         {QStringLiteral("selected_stream"), controller.selectedStream()},
         {QStringLiteral("selected_stream_id"), controller.selectedStreamId()},
         {QStringLiteral("selected_stream_proto"), controller.selectedStreamProto()},
+        {QStringLiteral("available_follow_protocols"), followProtos},
         {QStringLiteral("color_mode"), settings->colorModeName()},
         {QStringLiteral("theme"), Wstui::themeKey(settings->theme())},
         {QStringLiteral("layout_preset"), Wstui::layoutPresetKey(settings->layoutPreset())},

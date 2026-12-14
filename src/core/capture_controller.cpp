@@ -3,8 +3,10 @@
 
 #include "core/capture_controller.h"
 
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QStringList>
 #include <algorithm>
 #include <cstring>
@@ -13,10 +15,15 @@
 #include <epan/column.h>
 #include <epan/dfilter/dfilter.h>
 #include <epan/epan_dissect.h>
+#include <epan/packet.h>
 #include <epan/prefs.h>
 #include <epan/proto.h>
+#include <ui/packet_range.h>
 #include <ui/qt/utils/field_information.h>
+#include <wiretap/wtap.h>
 #include <wsutil/buffer.h>
+#include <wsutil/file_compressed.h>
+#include <wsutil/filesystem.h>
 
 CaptureController::CaptureController(QObject *parent)
     : QObject(parent), packet_source_(nullptr, &capture_), settings_(&colorizer_, this)
@@ -57,14 +64,30 @@ CaptureController::CaptureController(QObject *parent)
         telemetry_.syncTotalBytes();
         emit totalCountChanged();
         syncVisibleCount();
+        emit unsavedStateChanged();
     };
     host.onCaptureFinished = [this]() {
         packets_.flushVisibleRows();
         telemetry_.syncTotalBytes();
         emit totalCountChanged();
         syncVisibleCount();
+        emit unsavedStateChanged();
     };
     liveCapture_.bindHost(std::move(host));
+    connect(&liveCapture_, &LiveCaptureController::capturingChanged, this, &CaptureController::unsavedStateChanged);
+    connect(&liveCapture_, &LiveCaptureController::writeFileChanged, this, &CaptureController::unsavedStateChanged);
+
+    PacketSearchHost searchHost;
+    searchHost.capture = &capture_;
+    searchHost.packets = &packets_;
+    searchHost.packetBytes = &packetBytes_;
+    searchHost.isInitialized = [this]() { return runtime_.isInitialized(); };
+    searchHost.isBusy = [this]() { return busy_; };
+    searchHost.setBusy = [this](bool busy) { setBusy(busy); };
+    searchHost.selectRow = [this](int row) { selectRow(row); };
+    searchHost.selectMatchedField = [this](field_info *fi) { onTerminalSelectFieldInfo(fi); };
+    searchHost.report = [this](const QString &msg) { report(msg); };
+    search_.bindHost(std::move(searchHost));
 }
 
 CaptureController::~CaptureController()
@@ -118,6 +141,54 @@ void CaptureController::onTerminalPacketListClear()
 void CaptureController::onTerminalPacketListThawed()
 {
     packets_.flushVisibleRows();
+}
+
+bool CaptureController::onTerminalSelectFrame(struct _frame_data *fdata)
+{
+    if (!fdata) {
+        clearSelection();
+        return true;
+    }
+    const int row = packets_.packetNumberToRow(fdata->num);
+    if (row < 0) {
+        return false;
+    }
+    selectRow(row);
+    return selectedRow_ == row;
+}
+
+bool CaptureController::onTerminalSelectFieldInfo(struct field_info *fi)
+{
+    if (!fi || !capture_.edt || !capture_.edt->tree) {
+        return false;
+    }
+    FieldInformation finfo(fi);
+    const QModelIndex idx = protocol_.findFieldInformation(&finfo);
+    if (!idx.isValid()) {
+        return false;
+    }
+    const int start = protocol_.data(idx, static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldStart)).toInt();
+    const int length = protocol_.data(idx, static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldLength)).toInt();
+    const int dsIdx = protocol_.data(idx, static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::DataSourceIndex)).toInt();
+    if (start >= 0 && length > 0) {
+        packetBytes_.selectField(start, length, dsIdx);
+    }
+    emit matchedFieldRequested(idx);
+    return true;
+}
+
+bool CaptureController::hasUnsavedData() const
+{
+    if (capture_.state == FILE_CLOSED) {
+        return false;
+    }
+    if (capture_.count == 0) {
+        return false;
+    }
+    if (liveCapture_.isActiveOrStopping() && !liveCapture_.hasWriteFile()) {
+        return true;
+    }
+    return cf_has_unsaved_data(const_cast<capture_file *>(&capture_));
 }
 
 bool CaptureController::initialize(const char *executable, Wstui::InterfaceDiscovery discovery)
@@ -204,10 +275,10 @@ void CaptureController::clearSelection()
 {
     followStream_.invalidateStreamInfoCache();
     protocol_.setRootNode(nullptr, nullptr);
+    packetBytes_.clear();
     if (capture_.edt || capture_.current_frame) {
         cf_unselect_packet(&capture_);
     }
-    packetBytes_.clear();
     selectedRow_ = -1;
     emit selectedPacketChanged();
     emit streamInfoChanged();
@@ -243,6 +314,135 @@ void CaptureController::close()
     telemetry_.syncTotalBytes();
     emit totalCountChanged();
     syncVisibleCount();
+    emit unsavedStateChanged();
+}
+
+QVariantMap CaptureController::saveCapture(const QString &path, Wstui::SaveScope scope, bool allowOverwrite)
+{
+    auto fail = [this](const QString &msg, bool exists = false) -> QVariantMap {
+        if (!exists && !msg.isEmpty()) {
+            report(msg);
+        }
+        return QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("exists"), exists},
+            {QStringLiteral("error"), msg},
+        };
+    };
+
+    if (!runtime_.isInitialized() || busy_) {
+        return fail(QStringLiteral("Capture controller is busy"));
+    }
+    if (capture_.state == FILE_CLOSED) {
+        return fail(QStringLiteral("No capture is open"));
+    }
+    if (liveCapture_.isActiveOrStopping()) {
+        return fail(QStringLiteral("Stop live capture before saving"));
+    }
+
+    const QString resolvedPath = fileBrowser_.resolvePath(path);
+    if (resolvedPath.isEmpty()) {
+        return fail(QStringLiteral("Enter a destination file path"));
+    }
+
+    const QFileInfo fi(resolvedPath);
+    if (fi.isDir()) {
+        return fail(QStringLiteral("Destination is a directory"));
+    }
+    if (!fi.dir().exists()) {
+        return fail(QStringLiteral("Parent directory does not exist: %1").arg(fi.dir().path()));
+    }
+
+    const QByteArray encodedPath = resolvedPath.toUtf8();
+    const bool isDisplayedExport = (scope == Wstui::SaveScope::DisplayedPackets);
+
+    if (isDisplayedExport && capture_.filename && files_identical(capture_.filename, encodedPath.constData())) {
+        return fail(QStringLiteral("Cannot export displayed packets onto the currently open capture file"));
+    }
+
+    if (fi.exists() && !allowOverwrite) {
+        return fail(QStringLiteral("File already exists"), true);
+    }
+
+    // Infer compression and Wiretap file type from extension (default: pcapng).
+    QString lower = resolvedPath.toLower();
+    ws_compression_type compression = WS_FILE_UNCOMPRESSED;
+    const QString suffix = fi.suffix().toLower();
+    if (!suffix.isEmpty()) {
+        const ws_compression_type detected = ws_extension_to_compression_type(suffix.toUtf8().constData());
+        if (detected != WS_FILE_UNKNOWN_COMPRESSION && detected != WS_FILE_UNCOMPRESSED) {
+            if (!ws_can_write_compression_type(detected)) {
+                return fail(QStringLiteral("Compression format '.%1' is not supported for writing").arg(suffix));
+            }
+            compression = detected;
+            lower.chop(suffix.length() + 1);
+        }
+    }
+
+    unsigned saveFormat = static_cast<unsigned>(wtap_pcapng_file_type_subtype());
+    bool discardComments = false;
+    if (lower.endsWith(QLatin1String(".pcap")) || lower.endsWith(QLatin1String(".cap"))) {
+        saveFormat = static_cast<unsigned>(wtap_pcap_file_type_subtype());
+        discardComments = true;
+    }
+
+    const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    const quint64 preSaveSerial = reportSerial_;
+    setBusy(true);
+
+    cf_write_status_t status = CF_WRITE_ERROR;
+    int exportedCount = static_cast<int>(capture_.count);
+    if (isDisplayedExport) {
+        packet_range_t range = {};
+        packet_range_init(&range, &capture_);
+        const auto cleanupRange = qScopeGuard([&] { packet_range_cleanup(&range); });
+        range.process = range_process_all;
+        range.process_filtered = true;
+        range.include_dependents = true;
+        exportedCount = static_cast<int>(range.displayed_cnt);
+        status = cf_export_specified_packets(&capture_, encodedPath.constData(), &range, saveFormat, compression);
+    } else {
+        followStream_.stopWorker();
+        followStream_.clearCache();
+        status = cf_save_records(&capture_, encodedPath.constData(), saveFormat, compression, discardComments, false);
+        packets_.flushVisibleRows();
+    }
+
+    setBusy(false);
+
+    if (status != CF_WRITE_OK) {
+        const QString errMsg = (reportSerial_ != preSaveSerial && !status_.isEmpty())
+                                   ? status_
+                                   : QStringLiteral("Failed to write capture to %1").arg(resolvedPath);
+        return fail(errMsg);
+    }
+
+    if (!isDisplayedExport) {
+        if (capture_.state != FILE_CLOSED) {
+            setFilename(fi.fileName());
+            int nextRow = prevFrame ? packets_.packetNumberToRow(prevFrame) : -1;
+            if (nextRow < 0 && packets_.rowCount() > 0) {
+                nextRow = 0;
+            }
+            selectRow(nextRow);
+        }
+        emit totalCountChanged();
+        syncVisibleCount();
+        emit unsavedStateChanged();
+    }
+
+    settings_.recordRecentFile(resolvedPath);
+    const QString successMsg =
+        isDisplayedExport ? QStringLiteral("Exported %1 displayed packets to %2").arg(exportedCount).arg(fi.fileName())
+                          : QStringLiteral("Saved %1 packets to %2").arg(capture_.count).arg(fi.fileName());
+    report(successMsg);
+    return QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("exists"), false},
+        {QStringLiteral("path"), resolvedPath},
+        {QStringLiteral("count"), isDisplayedExport ? exportedCount : static_cast<int>(capture_.count)},
+        {QStringLiteral("message"), successMsg},
+    };
 }
 
 bool CaptureController::open(const QString &path)
@@ -288,8 +488,49 @@ bool CaptureController::open(const QString &path)
     telemetry_.setLoadMs(elapsed);
     telemetry_.updateFromDistribution();
     selectRow(packets_.rowCount() ? 0 : -1);
+    settings_.recordRecentFile(path);
+    emit unsavedStateChanged();
     report(QStringLiteral("%1 packets | loaded in %2 ms").arg(capture_.count).arg(elapsed));
     return true;
+}
+
+void CaptureController::updateDataSourcesFromEdt(const frame_data *frame)
+{
+    QVector<DataSourceBuffer> sources;
+    if (capture_.edt && capture_.edt->pi.data_src) {
+        for (GSList *cur = capture_.edt->pi.data_src; cur != nullptr; cur = cur->next) {
+            auto *src = static_cast<struct data_source *>(cur->data);
+            if (!src) {
+                continue;
+            }
+            tvbuff_t *tvb = get_data_source_tvb(src);
+            if (!tvb) {
+                continue;
+            }
+            const unsigned len = tvb_captured_length(tvb);
+            QByteArray bytes;
+            if (len > 0) {
+                const uint8_t *ptr = tvb_get_ptr(tvb, 0, static_cast<int>(len));
+                if (ptr) {
+                    bytes = QByteArray(reinterpret_cast<const char *>(ptr), static_cast<qsizetype>(len));
+                }
+            }
+            const char *rawName = get_data_source_name(src);
+            const QString name = (rawName && rawName[0] != '\0') ? QString::fromUtf8(rawName) : QStringLiteral("Frame");
+            sources.push_back(DataSourceBuffer{name, std::move(bytes), tvb});
+        }
+    }
+
+    if (sources.isEmpty() && frame) {
+        sources.push_back(DataSourceBuffer{
+            QStringLiteral("Frame"),
+            QByteArray(reinterpret_cast<const char *>(ws_buffer_start_ptr(&capture_.rec.data)),
+                       static_cast<qsizetype>(frame->cap_len)),
+            capture_.edt ? capture_.edt->tvb : nullptr,
+        });
+    }
+
+    packetBytes_.setDataSources(std::move(sources));
 }
 
 void CaptureController::selectRow(int row)
@@ -308,9 +549,8 @@ void CaptureController::selectRow(int row)
         cf_select_packet(&capture_, frame);
         if (capture_.current_frame == frame && capture_.edt) {
             selectedRow_ = row;
-            protocol_.setRootNode(capture_.edt->tree, capture_.edt->tvb);
-            packetBytes_.setBytes(QByteArray(reinterpret_cast<const char *>(ws_buffer_start_ptr(&capture_.rec.data)),
-                                             static_cast<qsizetype>(frame->cap_len)));
+            protocol_.setRootNode(capture_.edt->tree, capture_.edt);
+            updateDataSourcesFromEdt(frame);
             followStream_.invalidateStreamInfoCache();
             emit selectedPacketChanged();
             emit streamInfoChanged();
@@ -353,6 +593,9 @@ bool CaptureController::applyFilter(const QString &filter)
         return false;
     }
     filter_ = filter;
+    if (!filter.trimmed().isEmpty()) {
+        settings_.recordFilterHistory(filter);
+    }
     const qint64 elapsed = timer.elapsed();
     telemetry_.setFilterMs(elapsed);
     emit filterChanged();
@@ -469,11 +712,18 @@ QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDi
 
 QModelIndex CaptureController::findFieldAtOffset(int offset) const
 {
-    if (offset < 0 || !capture_.edt || !capture_.edt->tree || !capture_.edt->tvb) {
+    if (offset < 0 || !capture_.edt || !capture_.edt->tree) {
+        return QModelIndex();
+    }
+    tvbuff_t *targetTvb = packetBytes_.activeTvb();
+    if (!targetTvb) {
+        targetTvb = capture_.edt->tvb;
+    }
+    if (!targetTvb) {
         return QModelIndex();
     }
 
-    field_info *fi = proto_find_field_from_offset(capture_.edt->tree, static_cast<unsigned>(offset), capture_.edt->tvb);
+    field_info *fi = proto_find_field_from_offset(capture_.edt->tree, static_cast<unsigned>(offset), targetTvb);
     if (!fi) {
         return QModelIndex();
     }
@@ -492,14 +742,18 @@ QModelIndex CaptureController::selectByteAt(int offset)
     int fLen = 0;
     QModelIndex matchedIndex;
 
-    if (capture_.edt && capture_.edt->tree && capture_.edt->tvb) {
-        field_info *fi =
-            proto_find_field_from_offset(capture_.edt->tree, static_cast<unsigned>(offset), capture_.edt->tvb);
+    tvbuff_t *targetTvb = packetBytes_.activeTvb();
+    if (!targetTvb && capture_.edt) {
+        targetTvb = capture_.edt->tvb;
+    }
+
+    if (capture_.edt && capture_.edt->tree && targetTvb) {
+        field_info *fi = proto_find_field_from_offset(capture_.edt->tree, static_cast<unsigned>(offset), targetTvb);
         if (fi) {
             FieldInformation finfo(fi);
             matchedIndex = protocol_.findFieldInformation(&finfo);
-            tvbuff_t *primaryDs = protocol_.primaryDataSource();
-            if (fi->ds_tvb && (!primaryDs || fi->ds_tvb == primaryDs)) {
+            tvbuff_t *targetDs = tvb_get_ds_tvb(targetTvb);
+            if (fi->ds_tvb && (!targetDs || tvb_get_ds_tvb(fi->ds_tvb) == targetDs)) {
                 const unsigned tvbLen = tvb_captured_length(fi->ds_tvb);
                 int start = fi->start;
                 int length = fi->length;

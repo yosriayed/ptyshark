@@ -83,10 +83,10 @@ function main(app) {
     app.expectText("2 / 10 packets");
     app.sleep(900);
 
-    // 5. Follow TCP Stream modal (ASCII -> Hex Dump -> multi-line select & CopyToast)
-    app.marker("Follow TCP Stream");
+    // 5. Follow Stream modal (auto-selects HTTP -> ASCII -> Hex Dump -> multi-line select & CopyToast)
+    app.marker("Follow HTTP Stream");
     app.press("Right", ["Shift"]);
-    app.waitForText("Follow TCP Stream");
+    app.waitForText("Follow HTTP Stream");
     app.waitForCondition(text => !text.includes("Loading stream"));
     app.sleep(1100);
     app.press("H");
@@ -104,7 +104,7 @@ function main(app) {
     app.press("Escape"); // Clear selection
     app.sleep(250);
     app.press("Escape"); // Close Follow Stream
-    app.expectNoText("Follow TCP Stream");
+    app.expectNoText("Follow HTTP Stream");
     app.sleep(350);
 
     // Clear filter back to all packets

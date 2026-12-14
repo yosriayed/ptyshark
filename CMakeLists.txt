@@ -194,8 +194,10 @@ set(WIRESHARK_TUI_CORE_SRC
     src/services/filter_suggestion_service.cpp
     src/services/follow_stream_service.cpp
     src/services/live_capture_controller.cpp
+    src/services/packet_search_controller.cpp
     src/services/settings_store.cpp
     src/services/traffic_telemetry.cpp
+    src/models/file_browser_model.cpp
     src/models/filter_suggestion_model.cpp
     src/models/follow_stream_model.cpp
     src/models/interface_list_model.cpp
@@ -214,8 +216,10 @@ set(WIRESHARK_TUI_CORE_HEADERS
     src/services/filter_suggestion_service.h
     src/services/follow_stream_service.h
     src/services/live_capture_controller.h
+    src/services/packet_search_controller.h
     src/services/settings_store.h
     src/services/traffic_telemetry.h
+    src/models/file_browser_model.h
     src/models/filter_suggestion_model.h
     src/models/follow_stream_model.h
     src/models/interface_list_model.h
@@ -324,11 +328,13 @@ qt_add_qml_module(wstui_core
         src/core/capture_controller.h
         src/views/activity_sparkline.cpp src/views/activity_sparkline.h
         src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
+        src/models/file_browser_model.h
         src/models/filter_suggestion_model.h
         src/models/follow_stream_model.h
         src/models/interface_list_model.h
         src/models/packet_bytes_controller.h
         src/services/live_capture_controller.h
+        src/services/packet_search_controller.h
         src/services/settings_store.h
         src/services/traffic_telemetry.h
     QML_FILES
@@ -339,14 +345,20 @@ qt_add_qml_module(wstui_core
         src/qml/components/BottomBar.qml
         src/qml/components/CopyToast.qml
         src/qml/components/FilterBar.qml
+        src/qml/components/FindBar.qml
+        src/qml/components/GoToBar.qml
         src/qml/components/HeaderBar.qml
         src/qml/components/InterfacePicker.qml
         src/qml/panes/PacketListPane.qml
         src/qml/panes/PacketDetailsPane.qml
         src/qml/panes/PacketBytesPane.qml
+        src/qml/popups/FieldActionPopup.qml
+        src/qml/popups/FileDialogPopup.qml
         src/qml/popups/FilterSuggestionsPopup.qml
         src/qml/popups/FollowStreamPopup.qml
+        src/qml/popups/HelpPopup.qml
         src/qml/popups/SettingsPopup.qml
+        src/qml/popups/UnsavedCapturePopup.qml
         src/qml/themes/Base.qml
         src/qml/themes/WiresharkDark.qml
         src/qml/themes/WiresharkLight.qml
@@ -556,6 +568,7 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             follow_stream
             filter_autocomplete
             settings_and_dock
+            find_goto_and_actions
         )
             qmltui_add_scenario(
                 NAME "wireshark_tui_${_scenario}" TARGET wstui_harness
@@ -565,6 +578,14 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
                 ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/${_scenario}"
             )
         endforeach()
+
+        qmltui_add_scenario(
+            NAME "wireshark_tui_multibuffer_and_follow_proto" TARGET wstui_harness
+            SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/multibuffer_and_follow_proto.js"
+            ARGUMENTS -r "${WSTUI_WIRESHARK_SOURCE_DIR}/test/captures/http-brotli.pcapng"
+            COLUMNS 120 ROWS 32 LABELS WiresharkTUI
+            ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/multibuffer_and_follow_proto"
+        )
 
         # Deterministic README demo recording (run via: ctest --test-dir build -L Demo)
         # Writes to the build directory by default so ctest never mutates git-tracked doc/assets/.

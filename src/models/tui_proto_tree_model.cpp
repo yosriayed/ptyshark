@@ -13,15 +13,20 @@
 
 #include "models/tui_proto_tree_model.h"
 
+#include <epan/ftypes/ftypes.h>
+#include <epan/packet.h>
+#include <epan/proto.h>
 #include <ui/qt/utils/proto_node.h>
+#include <wsutil/wmem/wmem.h>
 
 TuiProtoTreeModel::TuiProtoTreeModel(QObject *parent) : ProtoTreeModel(parent)
 {
     connect(this, &QAbstractItemModel::modelReset, this, [this]() {
-        primary_tvb_ = has_pending_primary_tvb_ ? pending_primary_tvb_ : nullptr;
+        edt_ = has_pending_edt_ ? pending_edt_ : nullptr;
+        primary_tvb_ = edt_ ? edt_->tvb : nullptr;
         primary_ds_ = primary_tvb_ ? tvb_get_ds_tvb(primary_tvb_) : nullptr;
-        pending_primary_tvb_ = nullptr;
-        has_pending_primary_tvb_ = false;
+        pending_edt_ = nullptr;
+        has_pending_edt_ = false;
     });
 }
 
@@ -31,6 +36,11 @@ QHash<int, QByteArray> TuiProtoTreeModel::roleNames() const
         QHash<int, QByteArray> r = ProtoTreeModel::roleNames();
         r[static_cast<int>(ProtoTreeRole::FieldStart)] = "fieldStart";
         r[static_cast<int>(ProtoTreeRole::FieldLength)] = "fieldLength";
+        r[static_cast<int>(ProtoTreeRole::DataSourceIndex)] = "dataSourceIndex";
+        r[static_cast<int>(ProtoTreeRole::FieldAbbrev)] = "fieldAbbrev";
+        r[static_cast<int>(ProtoTreeRole::FieldFilterExpr)] = "fieldFilterExpr";
+        r[static_cast<int>(ProtoTreeRole::FieldValue)] = "fieldValue";
+        r[static_cast<int>(ProtoTreeRole::HasChildren)] = "hasChildren";
         return r;
     }();
     return roles;
@@ -42,25 +52,95 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
         return QVariant();
     }
 
+    if (role == static_cast<int>(ProtoTreeRole::HasChildren)) {
+        return rowCount(index) > 0;
+    }
+
     const int fieldStartRole = static_cast<int>(ProtoTreeRole::FieldStart);
     const int fieldLengthRole = static_cast<int>(ProtoTreeRole::FieldLength);
-    if (role == fieldStartRole || role == fieldLengthRole) {
+    const int dataSourceIndexRole = static_cast<int>(ProtoTreeRole::DataSourceIndex);
+    const int fieldAbbrevRole = static_cast<int>(ProtoTreeRole::FieldAbbrev);
+    const int fieldFilterExprRole = static_cast<int>(ProtoTreeRole::FieldFilterExpr);
+    const int fieldValueRole = static_cast<int>(ProtoTreeRole::FieldValue);
+
+    if (role == fieldStartRole || role == fieldLengthRole || role == dataSourceIndexRole || role == fieldAbbrevRole ||
+        role == fieldFilterExprRole || role == fieldValueRole) {
         ProtoNode *index_node = protoNodeFromIndex(index);
         if (!index_node || !index_node->isValid()) {
-            return role == fieldStartRole ? -1 : 0;
+            if (role == fieldStartRole || role == dataSourceIndexRole) {
+                return -1;
+            }
+            if (role == fieldLengthRole) {
+                return 0;
+            }
+            return QString();
         }
         proto_node *pnode = index_node->protoNode();
         field_info *fi = pnode ? pnode->finfo : nullptr;
-        if (!fi || !fi->hfinfo || !fi->ds_tvb) {
-            return role == fieldStartRole ? -1 : 0;
+        if (!fi || !fi->hfinfo) {
+            if (role == fieldStartRole || role == dataSourceIndexRole) {
+                return -1;
+            }
+            if (role == fieldLengthRole) {
+                return 0;
+            }
+            return QString();
         }
+
+        if (role == fieldAbbrevRole) {
+            return fi->hfinfo->abbrev ? QString::fromUtf8(fi->hfinfo->abbrev) : QString();
+        }
+
+        if (role == fieldFilterExprRole) {
+            if (!edt_) {
+                return QString();
+            }
+            char *expr = proto_construct_match_selected_string(fi, edt_);
+            if (!expr) {
+                return QString();
+            }
+            QString result = QString::fromUtf8(expr);
+            wmem_free(nullptr, expr);
+            return result;
+        }
+
+        if (role == fieldValueRole) {
+            if (fi->value) {
+                char *repr = fvalue_to_string_repr(nullptr, fi->value, FTREPR_DISPLAY, fi->hfinfo->display);
+                if (repr) {
+                    QString result = QString::fromUtf8(repr);
+                    wmem_free(nullptr, repr);
+                    if (!result.isEmpty()) {
+                        return result;
+                    }
+                }
+            }
+            return ProtoTreeModel::data(index, Qt::DisplayRole).toString();
+        }
+
+        if (!fi->ds_tvb) {
+            if (role == fieldStartRole || role == dataSourceIndexRole) {
+                return -1;
+            }
+            return 0;
+        }
+
         const bool hasLabel = (fi->hfinfo->blurb != nullptr && fi->hfinfo->blurb[0] != '\0') ||
                               (fi->hfinfo->name != nullptr && fi->hfinfo->name[0] != '\0');
         if (!hasLabel) {
-            return role == fieldStartRole ? -1 : 0;
+            if (role == fieldStartRole || role == dataSourceIndexRole) {
+                return -1;
+            }
+            return 0;
         }
-        if (primary_ds_ && fi->ds_tvb != primary_ds_) {
-            return role == fieldStartRole ? -1 : 0;
+
+        if (role == dataSourceIndexRole) {
+            if (!edt_) {
+                return 0;
+            }
+            tvbuff_t *dsTvb = tvb_get_ds_tvb(fi->ds_tvb);
+            const int32_t dsIdx = get_data_source_index_by_tvb(&edt_->pi, dsTvb ? dsTvb : fi->ds_tvb);
+            return dsIdx >= 0 ? static_cast<int>(dsIdx) : 0;
         }
 
         const unsigned tvbLen = tvb_captured_length(fi->ds_tvb);
@@ -78,9 +158,9 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
     return ProtoTreeModel::data(index, role);
 }
 
-void TuiProtoTreeModel::setRootNode(proto_node *root_node, tvbuff_t *primary_tvb)
+void TuiProtoTreeModel::setRootNode(proto_node *root_node, epan_dissect_t *edt)
 {
-    pending_primary_tvb_ = primary_tvb;
-    has_pending_primary_tvb_ = true;
+    pending_edt_ = root_node ? edt : nullptr;
+    has_pending_edt_ = true;
     ProtoTreeModel::setRootNode(root_node);
 }
