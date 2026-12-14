@@ -458,6 +458,11 @@ endif()
 # a manifest, and Qt 6.12's qt_add_executable finalizer injects a conflicting manifest
 # (causing CVTRES CVT1100 on MSVC).
 add_executable(wstui ${wstui_FILES})
+if(MSVC AND WSTUI_WS_WIN32_RC_FILE)
+    # Wireshark's generated wstui.rc embeds RT_MANIFEST (resource 1); disable CMake/MSVC's
+    # automatic manifest generation to avoid CVTRES CVT1100 duplicate manifest errors.
+    target_link_options(wstui PRIVATE /MANIFEST:NO)
+endif()
 _wstui_apply_warnings(wstui)
 add_dependencies(wstui wstui_wireshark_deps)
 target_link_libraries(wstui PRIVATE wstui_core wstui_coreplugin)
