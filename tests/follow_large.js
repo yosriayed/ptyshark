@@ -27,8 +27,12 @@ function main(app) {
     app.press("End");
     app.expectText("Stream truncated");
     app.expectText("Line 5001/5001");
+    // Load +5,000 more lines via [L] More
+    app.expectText("[L] More");
+    app.press("L");
+    app.waitForText("Line 5001/10001", 10000);
     app.press("Home");
-    app.expectText("Line 1/5001");
+    app.expectText("Line 1/10001");
     app.expectNoText("Stream truncated");
     app.press("H");
     app.waitForText("Line 1/5001", 10000);

@@ -212,10 +212,11 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
         self.assertEqual(scenario_result["status"], "passed", scenario_result)
 
         session_log = follow_log.read_text(encoding="utf-8")
+        self.assertEqual(session_log.count("=== wstui session started at "), 1, session_log)
         self.assertNotIn("Destroyed while process", session_log)
         for message in ("Wireshark Terminal UI started", "Wireshark Terminal UI stopped"):
-            self.assertEqual(session_log.count(message), 1, session_log)
-            self.assertEqual(scenario.stderr.count(message), 1, scenario.stderr)
+            self.assertNotIn(message, session_log)
+            self.assertNotIn(message, scenario.stderr)
 
     def test_persistent_and_incremental_worker_ipc(self) -> None:
         large = self._make_large_capture()
@@ -285,6 +286,48 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
         self.assertEqual(multi_replies[0]["data"], http_reference["follow"])
         self.assertTrue(multi_replies[1]["data"]["valid"])
         self.assertEqual(multi_replies[1]["data"]["proto"], "TCP")
+
+        # Worker paging (maxLines) and full-stream export (zero truncation)
+        exported_stream = self.tmpdir / "large-udp-stream.txt"
+        paged_and_export_cmds = [
+            {"request": 1, "proto": "UDP", "stream": 0, "direction": 0, "format": 0, "maxLines": 10000},
+            {
+                "request": 2,
+                "action": "export",
+                "proto": "UDP",
+                "stream": 0,
+                "direction": 0,
+                "format": 0,
+                "savePath": str(exported_stream),
+                "allowOverwrite": False,
+            },
+            {
+                "request": 3,
+                "action": "export",
+                "proto": "UDP",
+                "stream": 0,
+                "direction": 0,
+                "format": 0,
+                "savePath": str(exported_stream),
+                "allowOverwrite": False,
+            },
+        ]
+        pe_worker = self.run_frontend(
+            "--follow-worker", json.dumps({"path": str(large), "frames": 100000}),
+            input_text="".join(json.dumps(c) + "\n" for c in paged_and_export_cmds),
+            timeout=60,
+        )
+        self.assertEqual(pe_worker.returncode, 0, pe_worker.stderr)
+        pe_replies = [json.loads(line) for line in pe_worker.stdout.splitlines()]
+        self.assertTrue(pe_replies[0]["data"]["truncated"])
+        self.assertEqual(pe_replies[0]["data"]["maxLines"], 10000)
+        self.assertEqual(len(pe_replies[0]["data"]["lines"]), 10001)
+        self.assertEqual(pe_replies[1]["action"], "export")
+        self.assertTrue(pe_replies[1]["data"]["ok"])
+        self.assertEqual(pe_replies[1]["data"]["bytes"], 800000)
+        self.assertEqual(exported_stream.stat().st_size, 800000)
+        self.assertFalse(pe_replies[2]["data"]["ok"])
+        self.assertTrue(pe_replies[2]["data"]["exists"])
 
         # CLI validation: -w/--write requires -i/--interface
         bad_write = self.run_frontend("-w", str(self.tmpdir / "out.pcapng"), timeout=30)

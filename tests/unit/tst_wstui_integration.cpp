@@ -4,6 +4,7 @@
 #include <QAbstractItemModelTester>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QModelIndex>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -11,6 +12,7 @@
 #include <memory>
 
 #include "core/capture_controller.h"
+#include <ui/progress_dlg.h>
 
 #ifndef WSTUI_TEST_CAPTURES_DIR
 #error "WSTUI_TEST_CAPTURES_DIR must be defined for tst_wstui_integration"
@@ -408,6 +410,163 @@ private slots:
                                                                   Wstui::FollowFormat::Ascii, QStringLiteral("TCP"));
         QVERIFY(tcpData.value(QStringLiteral("valid")).toBool());
         QCOMPARE(tcpData.value(QStringLiteral("proto")).toString(), QStringLiteral("TCP"));
+
+        // Paging with tight maxLines reports truncated=true and exact sentinel line
+        const QVariantMap paged = controller_->followStreamData(0, Wstui::FollowDirection::Both,
+                                                                Wstui::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
+        QVERIFY(paged.value(QStringLiteral("valid")).toBool());
+        QVERIFY(paged.value(QStringLiteral("truncated")).toBool());
+        QCOMPARE(paged.value(QStringLiteral("maxLines")).toInt(), 2);
+        const QVariantList pagedLines = paged.value(QStringLiteral("lines")).toList();
+        QCOMPARE(pagedLines.size(), 3);
+        QVERIFY(pagedLines.last()
+                    .toMap()
+                    .value(QStringLiteral("text"))
+                    .toString()
+                    .contains(QStringLiteral("Stream truncated at 2 lines")));
+
+        // Full export (ASCII & HexDump) + overwrite protection
+        QTemporaryDir outDir;
+        QVERIFY(outDir.isValid());
+        const QString asciiOut = outDir.filePath(QStringLiteral("stream.txt"));
+        const QVariantMap expRes = controller_->exportFollowStream(asciiOut, false, 0, Wstui::FollowDirection::Both,
+                                                                   Wstui::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        QVERIFY2(expRes.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(expRes.value(QStringLiteral("error")).toString()));
+        QVERIFY(expRes.value(QStringLiteral("bytes")).toLongLong() > 0);
+        QFile f(asciiOut);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("HTTP"));
+        f.close();
+
+        // Overwrite rejected unless allowOverwrite is true
+        const QVariantMap dupRes = controller_->exportFollowStream(
+            asciiOut, false, 0, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump, QStringLiteral("HTTP"));
+        QVERIFY(!dupRes.value(QStringLiteral("ok")).toBool());
+        QVERIFY(dupRes.value(QStringLiteral("exists")).toBool());
+
+        const QVariantMap hexRes = controller_->exportFollowStream(
+            asciiOut, true, 0, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump, QStringLiteral("HTTP"));
+        QVERIFY2(hexRes.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(hexRes.value(QStringLiteral("error")).toString()));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().startsWith("00000000  "));
+        f.close();
+
+        controller_->close();
+    }
+
+    void testProgressAndCancellationCallbacks()
+    {
+        QSignalSpy progressSpy(controller_.get(), &CaptureController::progressChanged);
+        bool stopFlag = false;
+        progdlg_t *dlg = create_progress_dlg(nullptr, "Filtering", "packets", true, &stopFlag);
+        QVERIFY(dlg != nullptr);
+        QVERIFY(controller_->progressActive());
+        QVERIFY(controller_->progressCancellable());
+        QCOMPARE(controller_->progressTask(), QStringLiteral("Filtering packets"));
+        QCOMPARE(controller_->progressPercent(), 0);
+        QVERIFY(!stopFlag);
+
+        update_progress_dlg(dlg, 0.42f, "42 of 100");
+        QCOMPARE(controller_->progressPercent(), 42);
+        QCOMPARE(controller_->progressStatus(), QStringLiteral("42 of 100"));
+
+        QVERIFY(controller_->cancelOperation());
+        QVERIFY(stopFlag);
+        QCOMPARE(controller_->progressStatus(), QStringLiteral("Cancelling..."));
+
+        destroy_progress_dlg(dlg);
+        QVERIFY(!controller_->progressActive());
+        QVERIFY(!controller_->cancelOperation());
+        QVERIFY(progressSpy.size() >= 3);
+    }
+
+    void testColumnSortingAndSelectionPreservation()
+    {
+        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(controller_->sortColumn(), -1);
+        controller_->selectRow(1);
+        QCOMPARE(controller_->selectedFrame(), 2);
+
+        // Sort col 0 ascending then descending
+        controller_->sortByColumn(0);
+        QCOMPARE(controller_->sortColumn(), 0);
+        QCOMPARE(controller_->sortOrder(), static_cast<int>(Qt::AscendingOrder));
+        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(controller_->selectedRow(), 1);
+        QVERIFY(controller_->columns(120)
+                    .first()
+                    .toMap()
+                    .value(QStringLiteral("title"))
+                    .toString()
+                    .contains(QStringLiteral("▲")));
+
+        controller_->sortByColumn(0);
+        QCOMPARE(controller_->sortColumn(), 0);
+        QCOMPARE(controller_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
+        // Frame #4 is now at row 0, and selected Frame #2 moved to row 2
+        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::DisplayRole).toString(),
+                 QStringLiteral("4"));
+        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(controller_->selectedRow(), 2);
+        QVERIFY(controller_->columns(120)
+                    .first()
+                    .toMap()
+                    .value(QStringLiteral("title"))
+                    .toString()
+                    .contains(QStringLiteral("▼")));
+
+        // Reset restores frame order and Frame #2 back to row 1
+        controller_->resetSort();
+        QCOMPARE(controller_->sortColumn(), -1);
+        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::DisplayRole).toString(),
+                 QStringLiteral("1"));
+        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(controller_->selectedRow(), 1);
+
+        // Cycle sort column advances through columns
+        controller_->cycleSortColumn();
+        QCOMPARE(controller_->sortColumn(), 0);
+        controller_->cycleSortColumn();
+        QCOMPARE(controller_->sortColumn(), 1);
+
+        controller_->close();
+        QCOMPARE(controller_->sortColumn(), -1);
+    }
+
+    void testMarkAndIgnorePackets()
+    {
+        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        controller_->settings()->setTheme(Wstui::ThemeId::WiresharkDark);
+        controller_->selectRow(0);
+        QCOMPARE(controller_->markedCount(), 0);
+        QCOMPARE(controller_->ignoredCount(), 0);
+        QVERIFY(!controller_->selectedMarked());
+        QVERIFY(!controller_->selectedIgnored());
+
+        QVERIFY(controller_->toggleMarkSelected());
+        QCOMPARE(controller_->markedCount(), 1);
+        QVERIFY(controller_->selectedMarked());
+        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+                 QStringLiteral("#404040"));
+
+        QVERIFY(controller_->toggleIgnoreSelected());
+        QCOMPARE(controller_->ignoredCount(), 1);
+        QVERIFY(controller_->selectedIgnored());
+        // Ignored styling takes precedence over marked styling
+        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+                 QStringLiteral("#202020"));
+
+        controller_->clearAllIgnores();
+        QCOMPARE(controller_->ignoredCount(), 0);
+        QVERIFY(!controller_->selectedIgnored());
+        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+                 QStringLiteral("#404040"));
+
+        controller_->clearAllMarks();
+        QCOMPARE(controller_->markedCount(), 0);
+        QVERIFY(!controller_->selectedMarked());
 
         controller_->close();
     }

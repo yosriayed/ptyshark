@@ -578,6 +578,7 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             filter_autocomplete
             settings_and_dock
             find_goto_and_actions
+            sort_mark_and_stream_export
         )
             qmltui_add_scenario(
                 NAME "wireshark_tui_${_scenario}" TARGET wstui_harness

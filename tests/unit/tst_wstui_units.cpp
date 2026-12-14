@@ -221,6 +221,10 @@ private slots:
 
     void testTrafficTelemetryFormatting()
     {
+        QCOMPARE(Wstui::formatByteSize(-1), QString());
+        QCOMPARE(Wstui::formatByteSize(0), QStringLiteral("0 B"));
+        QCOMPARE(FileBrowserModel::formatFileSize(1536), QStringLiteral("1.5 KiB"));
+        QCOMPARE(TrafficTelemetry::formatBytes(-5), QStringLiteral("0 B"));
         QCOMPARE(TrafficTelemetry::formatBytes(0), QStringLiteral("0 B"));
         QCOMPARE(TrafficTelemetry::formatBytes(512), QStringLiteral("512 B"));
         QCOMPARE(TrafficTelemetry::formatBytes(1536), QStringLiteral("1.5 KiB"));
@@ -297,9 +301,21 @@ private slots:
 
         // Col 1 is value 0 -> space; col 5 is max (2500) -> full block U+2588.
         QCOMPARE(buf.cellAt(1, 0).character(), QByteArrayView(" "));
+        QCOMPARE(buf.cellAt(1, 0).bgColor, qmltui::Color::DefaultTag);
         QCOMPARE(buf.cellAt(5, 0).character(), QByteArrayView("\xE2\x96\x88"));
         // Outside clipRect remains untouched.
         QCOMPARE(buf.cellAt(0, 0).character(), QByteArrayView(" "));
+
+        // Custom theme colors override ANSI fallbacks (e.g. for WiresharkLight contrast).
+        const auto lowCol = qmltui::Color::fromString(QStringLiteral("#1a7f37"));
+        const auto critCol = qmltui::Color::fromString(QStringLiteral("#cf222e"));
+        spark.setLowColor(lowCol);
+        spark.setCriticalColor(critCol);
+        buf.clear();
+        spark.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 5, 1});
+        QCOMPARE(buf.cellAt(2, 0).fgColor, lowCol.paintedArgb32());
+        QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
+        QCOMPARE(buf.cellAt(5, 0).bgColor, qmltui::Color::DefaultTag);
     }
 
     void testFollowStreamModelIncrementalAppend()
@@ -544,6 +560,26 @@ private slots:
         model.clearSearch();
         QCOMPARE(model.searchMatchCount(), 0);
         QCOMPARE(model.currentSearchMatch(), 0);
+
+        // Truncated flag, canLoadMore, and defaultExportFilename
+        QVERIFY(!model.truncated());
+        QVERIFY(!model.canLoadMore());
+        QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-stream-0.txt"));
+
+        model.applyPayload(QVariantMap{
+            {QStringLiteral("valid"), true},
+            {QStringLiteral("proto"), QStringLiteral("HTTP/2")},
+            {QStringLiteral("streamId"), 3},
+            {QStringLiteral("streamCount"), 5},
+            {QStringLiteral("filter"), QStringLiteral("http2.streamid eq 3")},
+            {QStringLiteral("truncated"), true},
+            {QStringLiteral("maxLines"), 5000},
+            {QStringLiteral("lines"), lines},
+        });
+        QVERIFY(model.truncated());
+        QVERIFY(model.canLoadMore());
+        QCOMPARE(model.maxLines(), 5000);
+        QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-2-stream-3.txt"));
     }
 };
 
