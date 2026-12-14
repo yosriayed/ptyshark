@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Load pinned dependency versions
+description: Load upstream Wireshark, QmlTui, QmlTui.Dock, and Qt versions from versions.env
+
+inputs:
+  use-drift-branches:
+    description: Override pinned SHAs with floating drift branches (used for scheduled drift checks)
+    required: false
+    default: 'false'
+
+outputs:
+  wireshark_url:
+    description: Wireshark git URL
+    value: ${{ steps.load.outputs.wireshark_url }}
+  wireshark_ref:
+    description: Wireshark git ref (SHA or branch)
+    value: ${{ steps.load.outputs.wireshark_ref }}
+  qmltui_url:
+    description: QmlTui git URL
+    value: ${{ steps.load.outputs.qmltui_url }}
+  qmltui_ref:
+    description: QmlTui git ref (SHA or branch)
+    value: ${{ steps.load.outputs.qmltui_ref }}
+  qmltui_dock_url:
+    description: QmlTui.Dock git URL
+    value: ${{ steps.load.outputs.qmltui_dock_url }}
+  qmltui_dock_ref:
+    description: QmlTui.Dock git ref (SHA or branch)
+    value: ${{ steps.load.outputs.qmltui_dock_ref }}
+  qt_version:
+    description: Qt 6 CI version
+    value: ${{ steps.load.outputs.qt_version }}
+
+runs:
+  using: composite
+  steps:
+    - id: load
+      shell: bash
+      run: |
+        set -euo pipefail
+        . ./versions.env
+        ws_ref="${WIRESHARK_GIT_REF}"
+        qt_ref="${QMLTUI_GIT_REF}"
+        dock_ref="${QMLTUI_DOCK_GIT_REF}"
+        if [[ "${{ inputs.use-drift-branches }}" == "true" ]]; then
+          ws_ref="${WIRESHARK_DRIFT_BRANCH:-${ws_ref}}"
+          qt_ref="${QMLTUI_DRIFT_BRANCH:-${qt_ref}}"
+          dock_ref="${QMLTUI_DOCK_DRIFT_BRANCH:-${dock_ref}}"
+        fi
+        {
+          echo "wireshark_url=${WIRESHARK_GIT_URL}"
+          echo "wireshark_ref=${ws_ref}"
+          echo "qmltui_url=${QMLTUI_GIT_URL}"
+          echo "qmltui_ref=${qt_ref}"
+          echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}"
+          echo "qmltui_dock_ref=${dock_ref}"
+          echo "qt_version=${QT_CI_VERSION}"
+        } >> "$GITHUB_OUTPUT"

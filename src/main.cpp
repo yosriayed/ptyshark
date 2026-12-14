@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "config.h"
+
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QScopeGuard>
+#include <QStringList>
+#include <cstdio>
+
+#include "app/app_bootstrap.h"
+#include "app/follow_worker.h"
+#include "app/log_redirection.h"
+#include "core/capture_controller.h"
+
+#include <wsutil/socket.h>
+#include <wsutil/version_info.h>
+
+int main(int argc, char **argv)
+{
+    WstuiApp::PlatformGuard platformGuard;
+
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("wstui"));
+
+    const WstuiApp::AppPaths paths = WstuiApp::resolveAppPaths(argv[0]);
+    WstuiApp::configureBundledDataDir(paths.appDir);
+
+    QCommandLineParser parser;
+    WstuiApp::addCommonCliOptions(parser);
+    QCommandLineOption followWorkerOption(QStringLiteral("follow-worker"), QStringLiteral("Internal stream loader"),
+                                          QStringLiteral("source"));
+    followWorkerOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(followWorkerOption);
+    parser.process(app);
+
+    WstuiApp::initVersionInfo();
+    if (parser.isSet(QStringLiteral("version"))) {
+        show_version();
+        return 0;
+    }
+
+    const bool isListInterfaces = parser.isSet(QStringLiteral("list-interfaces"));
+    const bool isFollowWorker = parser.isSet(followWorkerOption);
+    const bool isInteractive = !isListInterfaces && !isFollowWorker;
+
+    LogRedirection log;
+    QString resolvedLogPath;
+    QString logError;
+    const auto logMode = isInteractive ? LogRedirection::Mode::Interactive : LogRedirection::Mode::NonInteractive;
+    if (!log.setup(WstuiApp::requestedLogPath(parser), logMode, resolvedLogPath, logError)) {
+        std::fprintf(stderr, "%s\n", qPrintable(logError));
+        return 2;
+    }
+
+    if (char *sockErr = ws_init_sockets()) {
+        const QString errMsg = QString::fromUtf8(sockErr);
+        g_free(sockErr);
+        return log.reportStartupError(1, errMsg);
+    }
+    const auto socketCleanup = qScopeGuard([] { ws_cleanup_sockets(); });
+
+    const QStringList positionalArgs = parser.positionalArguments();
+    if (positionalArgs.size() > 1) {
+        return log.reportStartupError(2, QStringLiteral("Only one capture file may be specified"));
+    }
+    if (parser.isSet(QStringLiteral("read")) && !positionalArgs.isEmpty()) {
+        return log.reportStartupError(2, QStringLiteral("Cannot specify both -r and a positional capture file"));
+    }
+    const QString inputFile = parser.isSet(QStringLiteral("read"))
+                                  ? parser.value(QStringLiteral("read"))
+                                  : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
+
+    CaptureController controller;
+    controller.setLogPath(resolvedLogPath);
+    const auto discovery = isFollowWorker ? Wstui::InterfaceDiscovery::Disabled : Wstui::InterfaceDiscovery::Enabled;
+    if (!controller.initialize(paths.executableUtf8.constData(), discovery)) {
+        return log.reportStartupError(1, controller.status());
+    }
+
+    if (isFollowWorker) {
+        const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
+        if (!doc.isObject()) {
+            return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
+        }
+        return WstuiApp::runFollowWorker(controller, doc.object());
+    }
+
+    QString colorError;
+    if (!WstuiApp::validateAndApplyColorMode(parser, controller, colorError)) {
+        return log.reportStartupError(2, colorError);
+    }
+
+    if (isListInterfaces) {
+        return WstuiApp::printInterfaceList(controller, log);
+    }
+
+    if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter"))) &&
+        !parser.isSet(QStringLiteral("interface"))) {
+        return log.reportStartupError(2, QStringLiteral("-c/--count and -f/--capture-filter require -i/--interface"));
+    }
+
+    int captureCount = 0;
+    if (parser.isSet(QStringLiteral("count"))) {
+        bool validCount = false;
+        captureCount = parser.value(QStringLiteral("count")).toInt(&validCount);
+        if (!validCount || captureCount <= 0) {
+            return log.reportStartupError(2, QStringLiteral("Invalid --count '%1' (must be a positive integer)")
+                                                 .arg(parser.value(QStringLiteral("count"))));
+        }
+    }
+
+    if (parser.isSet(QStringLiteral("no-mouse"))) {
+        controller.setNoMouse(true);
+    }
+
+    if (!inputFile.isEmpty()) {
+        if (!controller.open(inputFile)) {
+            return log.reportStartupError(2, controller.status());
+        }
+    } else if (parser.isSet(QStringLiteral("interface"))) {
+        const QString iface = parser.value(QStringLiteral("interface"));
+        const QString cfilter = parser.value(QStringLiteral("capture-filter"));
+        if (!controller.liveCapture()->startCapture(iface, cfilter, captureCount)) {
+            return log.reportStartupError(2, controller.status());
+        }
+    } else {
+        controller.interfaces()->setPickerOpen(true);
+    }
+
+    if (parser.isSet(QStringLiteral("filter")) && !controller.applyFilter(parser.value(QStringLiteral("filter")))) {
+        return log.reportStartupError(2, controller.status());
+    }
+
+    if (controller.packets()->rowCount() > 0) {
+        controller.selectRow(0);
+    }
+
+    return WstuiApp::runInteractiveUi(app, controller, paths.appDir, log);
+}

@@ -17,6 +17,18 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Qml)
 qt_standard_project_setup(REQUIRES 6.8)
 
 option(ENABLE_WIRESHARK_TUI_TESTS "Enable wireshark-tui automated tests" ON)
+option(WSTUI_DEMO_UPDATE_DOCS "Write wstui_demo recordings directly into git-tracked doc/assets/" OFF)
+
+function(_wstui_git_shallow_for_ref ref out_var)
+    # CMake regex does not support {m,n} quantifiers; check length + hex charset explicitly.
+    string(LENGTH "${ref}" _ref_len)
+    if(_ref_len GREATER_EQUAL 7 AND _ref_len LESS_EQUAL 40 AND "${ref}" MATCHES "^[0-9a-fA-F]+$")
+        set(${out_var} FALSE PARENT_SCOPE)
+    else()
+        set(${out_var} TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
 set(QMLTUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(QMLTUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(QMLTUI_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
@@ -39,11 +51,12 @@ else()
         "QmlTui >= 0.6 was not found (set QmlTui_DIR or CMAKE_PREFIX_PATH to use a system install); "
         "using FetchContent (${QMLTUI_GIT_REPOSITORY} @ ${QMLTUI_GIT_TAG})")
     include(FetchContent)
+    _wstui_git_shallow_for_ref("${QMLTUI_GIT_TAG}" _qmltui_git_shallow)
     FetchContent_Declare(
         qmltui
         GIT_REPOSITORY ${QMLTUI_GIT_REPOSITORY}
         GIT_TAG        ${QMLTUI_GIT_TAG}
-        GIT_SHALLOW    TRUE
+        GIT_SHALLOW    ${_qmltui_git_shallow}
     )
     FetchContent_MakeAvailable(qmltui)
 endif()
@@ -67,44 +80,69 @@ else()
         "QmlTuiDock >= 0.6 was not found (set QmlTuiDock_DIR or CMAKE_PREFIX_PATH to use a system install); "
         "using FetchContent (${QMLTUI_DOCK_GIT_REPOSITORY} @ ${QMLTUI_DOCK_GIT_TAG})")
     include(FetchContent)
+    _wstui_git_shallow_for_ref("${QMLTUI_DOCK_GIT_TAG}" _qmltui_dock_git_shallow)
     FetchContent_Declare(
         qmltui_dock
         GIT_REPOSITORY ${QMLTUI_DOCK_GIT_REPOSITORY}
         GIT_TAG        ${QMLTUI_DOCK_GIT_TAG}
-        GIT_SHALLOW    TRUE
+        GIT_SHALLOW    ${_qmltui_dock_git_shallow}
     )
     FetchContent_MakeAvailable(qmltui_dock)
 endif()
 
-set(WIRESHARK_TUI_NONGENERATED_SRC
-    main.cpp
-    capture_controller.cpp
-    services/filter_suggestion_service.cpp
-    services/follow_stream_service.cpp
-    terminal_callbacks.cpp
-    models/tui_packet_colorizer.cpp
-    models/tui_proto_tree_model.cpp
+set(WIRESHARK_TUI_CORE_SRC
+    src/core/wstui_types.cpp
+    src/core/capture_controller.cpp
+    src/app/app_bootstrap.cpp
+    src/app/follow_worker.cpp
+    src/app/log_redirection.cpp
+    src/runtime/terminal_callbacks.cpp
+    src/runtime/wireshark_runtime.cpp
+    src/services/filter_suggestion_service.cpp
+    src/services/follow_stream_service.cpp
+    src/services/live_capture_controller.cpp
+    src/services/settings_store.cpp
+    src/services/traffic_telemetry.cpp
+    src/models/filter_suggestion_model.cpp
+    src/models/follow_stream_model.cpp
+    src/models/interface_list_model.cpp
+    src/models/packet_bytes_controller.cpp
+    src/models/tui_packet_colorizer.cpp
+    src/models/tui_proto_tree_model.cpp
     "${CMAKE_SOURCE_DIR}/file.c"
     "${CMAKE_SOURCE_DIR}/fileset.c"
     "${CMAKE_SOURCE_DIR}/app/wireshark_flavor.c"
 )
-set(WIRESHARK_TUI_HEADERS
-    capture_controller.h
-    services/filter_suggestion_service.h
-    services/follow_stream_service.h
-    models/tui_packet_colorizer.h
-    models/tui_proto_tree_model.h
+set(WIRESHARK_TUI_CORE_HEADERS
+    src/core/wstui_types.h
+    src/core/capture_controller.h
+    src/app/app_bootstrap.h
+    src/app/follow_worker.h
+    src/app/log_redirection.h
+    src/runtime/terminal_callbacks.h
+    src/runtime/wireshark_runtime.h
+    src/services/filter_suggestion_service.h
+    src/services/follow_stream_service.h
+    src/services/live_capture_controller.h
+    src/services/settings_store.h
+    src/services/traffic_telemetry.h
+    src/models/filter_suggestion_model.h
+    src/models/follow_stream_model.h
+    src/models/interface_list_model.h
+    src/models/packet_bytes_controller.h
+    src/models/tui_packet_colorizer.h
+    src/models/tui_proto_tree_model.h
 )
 
 # Attach pure-QtCore helpers from Wireshark's ui/qt/ if qtcore_models does not
 # already compile them (zero patches required to upstream Wireshark).
 get_target_property(_qtcore_models_srcs qtcore_models SOURCES)
 if(NOT _qtcore_models_srcs MATCHES "interface_statistics\\.cpp")
-    list(APPEND WIRESHARK_TUI_NONGENERATED_SRC
+    list(APPEND WIRESHARK_TUI_CORE_SRC
         "${CMAKE_SOURCE_DIR}/ui/qt/manager/interface_statistics.cpp"
         "${CMAKE_SOURCE_DIR}/ui/qt/manager/interface_stats_worker.cpp"
     )
-    list(APPEND WIRESHARK_TUI_HEADERS
+    list(APPEND WIRESHARK_TUI_CORE_HEADERS
         "${CMAKE_SOURCE_DIR}/ui/qt/manager/interface_statistics.h"
         "${CMAKE_SOURCE_DIR}/ui/qt/manager/interface_stats_worker.h"
     )
@@ -113,7 +151,7 @@ endif()
 set(_wireshark_tui_extra_moc)
 set(_wireshark_tui_needs_glib_moc FALSE)
 if(NOT _qtcore_models_srcs MATCHES "glib_mainloop_on_qeventloop\\.cpp")
-    list(APPEND WIRESHARK_TUI_NONGENERATED_SRC
+    list(APPEND WIRESHARK_TUI_CORE_SRC
         "${CMAKE_SOURCE_DIR}/ui/qt/glib_mainloop_on_qeventloop.cpp"
     )
     # Upstream ui/qt/glib_mainloop_on_qeventloop.h uses GMainContext/GPollFD
@@ -127,33 +165,33 @@ if(NOT _qtcore_models_srcs MATCHES "glib_mainloop_on_qeventloop\\.cpp")
 endif()
 
 set_source_files_properties(
-    ${WIRESHARK_TUI_NONGENERATED_SRC}
-    qml/activity_sparkline.cpp
+    ${WIRESHARK_TUI_CORE_SRC}
+    src/main.cpp
+    src/views/activity_sparkline.cpp
+    src/views/packet_bytes_view.cpp
     PROPERTIES
     COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
 )
 
-set(wstui_FILES
+add_library(wstui_core STATIC
     $<TARGET_OBJECTS:extcap_support>
-    ${WIRESHARK_TUI_NONGENERATED_SRC}
-    ${WIRESHARK_TUI_HEADERS}
+    ${WIRESHARK_TUI_CORE_SRC}
+    ${WIRESHARK_TUI_CORE_HEADERS}
 )
-set_executable_resources(wstui "Wireshark TUI")
-# Use add_executable rather than qt_add_executable: set_executable_resources already embeds
-# Wireshark's Win32 manifest via .rc, and Qt 6.12's qt_add_executable finalizer injects a
-# conflicting manifest (causing CVTRES CVT1100 on MSVC).
-add_executable(wstui
-    ${wstui_FILES}
+target_include_directories(wstui_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}"
+        "${CMAKE_BINARY_DIR}"
+        "${CMAKE_SOURCE_DIR}/ui/qt"
+    PRIVATE
+        # qmltyperegistrar emits #if __has_include(<basename.h>) for QML-registered headers.
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/models"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/services"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/views"
 )
-set_extra_executable_properties(wstui "Executables")
-target_include_directories(wstui PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/qml"
-    "${CMAKE_SOURCE_DIR}"
-    "${CMAKE_BINARY_DIR}"
-    "${CMAKE_SOURCE_DIR}/ui/qt"
-)
-target_link_libraries(wstui PRIVATE
+target_link_libraries(wstui_core PUBLIC
     Qt6::Core Qt6::Qml QmlTui::Core QmlTui::Controls QmlTui::Dock qtcore_models
     ui capchild caputils iface_monitor wiretap epan wsutil
     ${APPLE_CORE_FOUNDATION_LIBRARY}
@@ -163,24 +201,30 @@ target_link_libraries(wstui PRIVATE
 if(_wireshark_tui_needs_glib_moc)
     qt_wrap_cpp(_wireshark_tui_extra_moc
         "${CMAKE_SOURCE_DIR}/ui/qt/glib_mainloop_on_qeventloop.h"
-        TARGET wstui
+        TARGET wstui_core
         OPTIONS -b glib.h
     )
-    target_sources(wstui PRIVATE ${_wireshark_tui_extra_moc})
+    target_sources(wstui_core PRIVATE ${_wireshark_tui_extra_moc})
 endif()
+
 set(wireshark_tui_qml_args)
 set(_wireshark_tui_qml_deps)
 set(_wireshark_tui_qml_import_paths)
+set(_wstui_export_qml_dirs)
 get_target_property(qmltui_is_imported QmlTui::Core IMPORTED)
 if(qmltui_is_imported)
     if(QmlTui_QML_IMPORT_PATH)
         list(APPEND _wireshark_tui_qml_import_paths "${QmlTui_QML_IMPORT_PATH}")
+        list(APPEND _wstui_export_qml_dirs "${QmlTui_QML_IMPORT_PATH}")
     endif()
     list(APPEND _wireshark_tui_qml_deps
         QmlTui
         QmlTui.Controls
     )
 else()
+    if(QT_QML_OUTPUT_DIRECTORY)
+        list(APPEND _wstui_export_qml_dirs "${QT_QML_OUTPUT_DIRECTORY}")
+    endif()
     list(APPEND _wireshark_tui_qml_deps
         TARGET QmlTui::Core
         TARGET QmlTui::Controls
@@ -190,11 +234,15 @@ get_target_property(qmltui_dock_is_imported QmlTui::Dock IMPORTED)
 if(qmltui_dock_is_imported)
     if(QmlTuiDock_QML_IMPORT_PATH)
         list(APPEND _wireshark_tui_qml_import_paths "${QmlTuiDock_QML_IMPORT_PATH}")
+        list(APPEND _wstui_export_qml_dirs "${QmlTuiDock_QML_IMPORT_PATH}")
     endif()
     list(APPEND _wireshark_tui_qml_deps
         QmlTui.Dock
     )
 else()
+    if(QT_QML_OUTPUT_DIRECTORY)
+        list(APPEND _wstui_export_qml_dirs "${QT_QML_OUTPUT_DIRECTORY}")
+    endif()
     list(APPEND _wireshark_tui_qml_deps
         TARGET QmlTuiDock
     )
@@ -203,40 +251,65 @@ if(_wireshark_tui_qml_import_paths)
     list(REMOVE_DUPLICATES _wireshark_tui_qml_import_paths)
     list(APPEND wireshark_tui_qml_args IMPORT_PATH ${_wireshark_tui_qml_import_paths})
 endif()
+if(_wstui_export_qml_dirs)
+    list(REMOVE_DUPLICATES _wstui_export_qml_dirs)
+endif()
+string(JOIN "\n" _wstui_export_qml_dirs_text ${_wstui_export_qml_dirs})
+file(WRITE "${CMAKE_BINARY_DIR}/wstui_qml_import_paths.txt" "${_wstui_export_qml_dirs_text}\n")
+
 list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-qt_add_qml_module(wstui
+set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(wstui_core
     URI WiresharkTerminal
     SOURCES
-        qml/activity_sparkline.cpp qml/activity_sparkline.h
-        capture_controller.h
+        src/core/wstui_types.h
+        src/core/capture_controller.h
+        src/views/activity_sparkline.cpp src/views/activity_sparkline.h
+        src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
+        src/models/filter_suggestion_model.h
+        src/models/follow_stream_model.h
+        src/models/interface_list_model.h
+        src/models/packet_bytes_controller.h
+        src/services/live_capture_controller.h
+        src/services/settings_store.h
+        src/services/traffic_telemetry.h
     QML_FILES
-        qml/Main.qml
-        qml/Box.qml
-        qml/HeaderBar.qml
-        qml/FilterBar.qml
-        qml/BottomBar.qml
-        qml/InterfacePicker.qml
-        qml/SettingsPopup.qml
-        qml/FilterSuggestionsPopup.qml
-        qml/FollowStreamPopup.qml
-        qml/Theme.qml
-        qml/themes/Base.qml
-        qml/themes/WiresharkDark.qml
-        qml/themes/WiresharkLight.qml
-        qml/themes/TerminalDefault.qml
+        src/qml/Main.qml
+        src/qml/LayoutMetrics.qml
+        src/qml/Theme.qml
+        src/qml/components/Box.qml
+        src/qml/components/BottomBar.qml
+        src/qml/components/CopyToast.qml
+        src/qml/components/FilterBar.qml
+        src/qml/components/HeaderBar.qml
+        src/qml/components/InterfacePicker.qml
+        src/qml/panes/PacketListPane.qml
+        src/qml/panes/PacketDetailsPane.qml
+        src/qml/panes/PacketBytesPane.qml
+        src/qml/popups/FilterSuggestionsPopup.qml
+        src/qml/popups/FollowStreamPopup.qml
+        src/qml/popups/SettingsPopup.qml
+        src/qml/themes/Base.qml
+        src/qml/themes/WiresharkDark.qml
+        src/qml/themes/WiresharkLight.qml
+        src/qml/themes/TerminalDefault.qml
     ${wireshark_tui_qml_args}
 )
+
+if(TARGET wstui_core_qmllint AND NOT TARGET wstui_qmllint)
+    add_custom_target(wstui_qmllint DEPENDS wstui_core_qmllint)
+endif()
+
 if(qmltui_is_imported)
     if(QmlTui_QML_IMPORT_PATH)
-        target_compile_definitions(wstui PRIVATE
+        target_compile_definitions(wstui_core PUBLIC
             WIRESHARK_TUI_QML_IMPORT_PATH="${QmlTui_QML_IMPORT_PATH}"
         )
     endif()
 else()
     if(QT_QML_OUTPUT_DIRECTORY)
-        target_compile_definitions(wstui PRIVATE
+        target_compile_definitions(wstui_core PUBLIC
             WIRESHARK_TUI_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
         )
     endif()
@@ -244,22 +317,34 @@ endif()
 if(qmltui_dock_is_imported)
     if(QmlTuiDock_QML_IMPORT_PATH
        AND NOT QmlTuiDock_QML_IMPORT_PATH STREQUAL QmlTui_QML_IMPORT_PATH)
-        target_compile_definitions(wstui PRIVATE
+        target_compile_definitions(wstui_core PUBLIC
             WIRESHARK_TUI_DOCK_QML_IMPORT_PATH="${QmlTuiDock_QML_IMPORT_PATH}"
         )
     endif()
 elseif(qmltui_is_imported AND QT_QML_OUTPUT_DIRECTORY)
-    target_compile_definitions(wstui PRIVATE
+    target_compile_definitions(wstui_core PUBLIC
         WIRESHARK_TUI_DOCK_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
     )
 endif()
+if(DEFINED QMLTUI_INSTALL_QMLDIR AND QMLTUI_INSTALL_QMLDIR)
+    file(RELATIVE_PATH _tui_installed_qml_rel
+        "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+        "${CMAKE_INSTALL_PREFIX}/${QMLTUI_INSTALL_QMLDIR}")
+    target_compile_definitions(wstui_core PUBLIC
+        WIRESHARK_TUI_INSTALLED_QML_REL_PATH="${_tui_installed_qml_rel}"
+    )
+endif()
+if(WIN32)
+    target_compile_definitions(wstui_core PUBLIC NOMINMAX)
+endif()
+
 # When QmlTui modules are built in-tree with BUILD_SHARED_LIBS=ON, QML module
 # plugins are loaded dynamically at runtime rather than linked by wstui.
 # Add build-order dependencies so targeted builds (`ninja wstui`)
 # also build the runtime plugins into ${QT_QML_OUTPUT_DIRECTORY}.
 foreach(_qmltui_plugin IN ITEMS QmlTuiCoreplugin QmlTuiControlsplugin QmlTuiDockplugin)
     if(TARGET ${_qmltui_plugin})
-        add_dependencies(wstui ${_qmltui_plugin})
+        add_dependencies(wstui_core ${_qmltui_plugin})
     endif()
 endforeach()
 if(UNIX AND NOT APPLE)
@@ -284,39 +369,41 @@ if(UNIX AND NOT APPLE)
         )
     endif()
 endif()
-if(DEFINED QMLTUI_INSTALL_QMLDIR AND QMLTUI_INSTALL_QMLDIR)
-    file(RELATIVE_PATH _tui_installed_qml_rel
-        "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-        "${CMAKE_INSTALL_PREFIX}/${QMLTUI_INSTALL_QMLDIR}")
-    target_compile_definitions(wstui PRIVATE
-        WIRESHARK_TUI_INSTALLED_QML_REL_PATH="${_tui_installed_qml_rel}"
-    )
-endif()
-if(TARGET QmlTui::Runner)
-    target_link_libraries(wstui PRIVATE QmlTui::Runner)
-endif()
 if(TARGET copy_data_files)
-    add_dependencies(wstui copy_data_files)
+    add_dependencies(wstui_core copy_data_files)
 endif()
 
-# Allow wstui to run cleanly both from build/run/ and from relocatable
-# <prefix>/bin/ + <prefix>/lib/ bundles. On Linux, --disable-new-dtags emits
-# transitive DT_RPATH so dlopen()'d QML plugins and bundled libs resolve via
-# $ORIGIN/../lib even on systems without patchelf.
-if(UNIX AND NOT APPLE)
-    target_link_options(wstui PRIVATE
-        "-Wl,--disable-new-dtags"
-        "-Wl,-rpath,$ORIGIN:$ORIGIN/../lib"
-    )
-    if(TARGET dumpcap)
-        target_link_options(dumpcap PRIVATE
+function(_wstui_configure_rpath target_name)
+    if(UNIX AND NOT APPLE)
+        target_link_options(${target_name} PRIVATE
             "-Wl,--disable-new-dtags"
             "-Wl,-rpath,$ORIGIN:$ORIGIN/../lib"
         )
+    elseif(APPLE)
+        set_target_properties(${target_name} PROPERTIES
+            INSTALL_RPATH "@executable_path;@executable_path/../lib;@executable_path/../Frameworks"
+        )
     endif()
-elseif(APPLE)
-    set_target_properties(wstui PROPERTIES
-        INSTALL_RPATH "@executable_path;@executable_path/../lib;@executable_path/../Frameworks"
+endfunction()
+
+# Production executable: runtime CLI + interactive QML + --follow-worker only
+# (zero Qt6::Test and zero QmlTui::Runner linkage).
+set(wstui_FILES src/main.cpp)
+set_executable_resources(wstui "Wireshark TUI")
+# Use add_executable rather than qt_add_executable: set_executable_resources already embeds
+# Wireshark's Win32 manifest via .rc, and Qt 6.12's qt_add_executable finalizer injects a
+# conflicting manifest (causing CVTRES CVT1100 on MSVC).
+add_executable(wstui
+    ${wstui_FILES}
+)
+set_extra_executable_properties(wstui "Executables")
+target_link_libraries(wstui PRIVATE wstui_core wstui_coreplugin)
+_wstui_configure_rpath(wstui)
+
+if(UNIX AND NOT APPLE AND TARGET dumpcap)
+    target_link_options(dumpcap PRIVATE
+        "-Wl,--disable-new-dtags"
+        "-Wl,-rpath,$ORIGIN:$ORIGIN/../lib"
     )
 endif()
 
@@ -347,7 +434,7 @@ if(WIN32)
                 --no-opengl-sw
                 --verbose 0
                 $<$<BOOL:${MSVC}>:--pdb>
-                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/src/qml"
                 "$<TARGET_FILE:wstui>"
             COMMENT "Deploying Qt QML runtime for wstui"
         )
@@ -362,7 +449,7 @@ if(WIN32)
             --no-compiler-runtime
             --no-translations
             --no-opengl-sw
-            --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/qml\"
+            --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/src/qml\"
             \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/wstui.exe\")"
         )
     endif()
@@ -371,28 +458,92 @@ endif()
 if(ENABLE_WIRESHARK_TUI_TESTS)
     enable_testing()
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
-    target_link_libraries(wstui PRIVATE Qt6::Test)
-    target_compile_definitions(wstui PRIVATE QMLTUI_MODEL_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+    # C++ QTest unit suites (Unit label)
+    set_source_files_properties(
+        tests/unit/tst_wstui_units.cpp
+        tests/unit/tst_wstui_integration.cpp
+        PROPERTIES
+        COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
+    )
+
+    add_executable(tst_wstui_units tests/unit/tst_wstui_units.cpp)
+    target_link_libraries(tst_wstui_units PRIVATE wstui_core Qt6::Test)
+    _wstui_configure_rpath(tst_wstui_units)
+    add_test(NAME tst_wstui_units COMMAND tst_wstui_units)
+    set_tests_properties(tst_wstui_units PROPERTIES TIMEOUT 30 LABELS Unit)
+
+    add_executable(tst_wstui_integration tests/unit/tst_wstui_integration.cpp)
+    target_link_libraries(tst_wstui_integration PRIVATE wstui_core Qt6::Test)
+    target_compile_definitions(tst_wstui_integration PRIVATE
+        WSTUI_TEST_CAPTURES_DIR="${CMAKE_SOURCE_DIR}/test/captures"
+    )
+    _wstui_configure_rpath(tst_wstui_integration)
+    add_test(NAME tst_wstui_integration COMMAND tst_wstui_integration)
+    set_tests_properties(tst_wstui_integration PROPERTIES TIMEOUT 60 LABELS Unit)
+
+    # Test-only harness executable (--inspect/--exercise/--benchmark + QmlTui::Runner)
+    set(WIRESHARK_TUI_HARNESS_SRC
+        tests/harness_main.cpp
+        tests/inspect_harness.cpp
+        tests/inspect_harness.h
+    )
+    set_source_files_properties(
+        tests/harness_main.cpp
+        tests/inspect_harness.cpp
+        PROPERTIES
+        COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
+    )
+    add_executable(wstui_harness
+        ${WIRESHARK_TUI_HARNESS_SRC}
+    )
+    target_link_libraries(wstui_harness PRIVATE wstui_core wstui_coreplugin Qt6::Test)
+    if(TARGET QmlTui::Runner)
+        target_link_libraries(wstui_harness PRIVATE QmlTui::Runner)
+    endif()
+    _wstui_configure_rpath(wstui_harness)
+
     if(TARGET tshark)
         add_test(NAME wireshark_tui_models
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_models.py"
-                $<TARGET_FILE:wstui> $<TARGET_FILE:tshark> "${CMAKE_SOURCE_DIR}/test/captures")
+                $<TARGET_FILE:wstui_harness> $<TARGET_FILE:tshark> "${CMAKE_SOURCE_DIR}/test/captures")
         set_tests_properties(wireshark_tui_models PROPERTIES TIMEOUT 180 LABELS WiresharkTUI)
     endif()
+
     if(COMMAND qmltui_add_scenario)
-        qmltui_add_scenario(
-            NAME wireshark_tui_workflow TARGET wstui
-            SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/workflow.js"
-            ARGUMENTS -r "${CMAKE_SOURCE_DIR}/test/captures/dhcp.pcap"
-            COLUMNS 120 ROWS 32 LABELS WiresharkTUI
-            ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/workflow"
+        # Wrap QmlTui's scenario driver so every run starts with a clean, isolated WIRESHARK_CONFIG_DIR.
+        set(_wstui_upstream_scenario_driver "${QMLTUI_RUNNER_SCENARIO_DRIVER}")
+        set(_wstui_isolated_driver "${CMAKE_CURRENT_BINARY_DIR}/run_isolated_scenario.cmake")
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_isolated_scenario.cmake.in"
+            "${_wstui_isolated_driver}"
+            @ONLY
         )
-        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-profile")
-        set_tests_properties(wireshark_tui_workflow PROPERTIES
-            ENVIRONMENT "WIRESHARK_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-profile")
+        set(QMLTUI_RUNNER_SCENARIO_DRIVER "${_wstui_isolated_driver}")
+
+        foreach(_scenario IN ITEMS
+            navigation_and_bytes
+            follow_stream
+            filter_autocomplete
+            settings_and_dock
+        )
+            qmltui_add_scenario(
+                NAME "wireshark_tui_${_scenario}" TARGET wstui_harness
+                SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/${_scenario}.js"
+                ARGUMENTS -r "${CMAKE_SOURCE_DIR}/test/captures/dhcp.pcap"
+                COLUMNS 120 ROWS 32 LABELS WiresharkTUI
+                ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/${_scenario}"
+            )
+        endforeach()
 
         # Deterministic README demo recording (run via: ctest --test-dir build/wireshark-tui -L Demo)
-        set(QMLTUI_RECORD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/doc/assets")
+        # Writes to the build directory by default so ctest never mutates git-tracked doc/assets/.
+        if(WSTUI_DEMO_UPDATE_DOCS)
+            set(QMLTUI_RECORD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/doc/assets")
+        else()
+            set(QMLTUI_RECORD_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/demo")
+        endif()
         file(MAKE_DIRECTORY "${QMLTUI_RECORD_DIR}")
         find_program(QMLTUI_AGG_EXECUTABLE NAMES agg HINTS "$ENV{HOME}/.cargo/bin")
         if(QMLTUI_AGG_EXECUTABLE)
@@ -409,7 +560,7 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             )
         endif()
         qmltui_add_scenario(
-            NAME wstui_demo TARGET wstui
+            NAME wstui_demo TARGET wstui_harness
             SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/demo.js"
             ARGUMENTS -r "${CMAKE_SOURCE_DIR}/test/captures/http-brotli.pcapng"
             COLUMNS 148 ROWS 46
@@ -418,8 +569,5 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             LABELS Demo
             ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/demo"
         )
-        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/demo-profile")
-        set_tests_properties(wstui_demo PROPERTIES
-            ENVIRONMENT "WIRESHARK_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/demo-profile")
     endif()
 endif()

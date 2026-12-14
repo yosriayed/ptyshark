@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+pragma ComponentBehavior: Bound
+pragma Singleton
+
+import QtQml
+import QmlTui
+import WiresharkTerminal
+
+QtObject {
+    id: root
+
+    readonly property list<Base> themes: [
+        WiresharkDark {},
+        WiresharkLight {},
+        TerminalDefault {}
+    ]
+
+    property int currentTheme: Wstui.ThemeId.WiresharkDark
+
+    readonly property Base activePalette: {
+        for (let i = 0; i < root.themes.length; ++i) {
+            if (root.themes[i].themeId === root.currentTheme) {
+                return root.themes[i];
+            }
+        }
+        return root.themes[0];
+    }
+
+    readonly property int activeThemeId: root.activePalette ? root.activePalette.themeId : Wstui.ThemeId.WiresharkDark
+    readonly property string currentThemeName: root.activePalette ? root.activePalette.name : ""
+    readonly property string currentThemeDescription: root.activePalette ? root.activePalette.description : ""
+
+    // Color properties proxying the active theme palette
+    readonly property color bg: root.activePalette.bg
+    readonly property color divLine: root.activePalette.divLine
+    readonly property color border: root.activePalette.border
+    readonly property color borderFocus: root.activePalette.borderFocus
+    readonly property color boxHeader: root.activePalette.boxHeader
+    readonly property color title: root.activePalette.title
+    readonly property color hiFg: root.activePalette.hiFg
+    readonly property color selectedBg: root.activePalette.selectedBg
+    readonly property color selectedFg: root.activePalette.selectedFg
+    readonly property color accentAmber: root.activePalette.accentAmber
+    readonly property color accentGreen: root.activePalette.accentGreen
+    readonly property color accentRed: root.activePalette.accentRed
+    readonly property color accentCyan: root.activePalette.accentCyan
+    readonly property color accentPurple: root.activePalette.accentPurple
+    readonly property color textPrimary: root.activePalette.textPrimary
+    readonly property color textSecondary: root.activePalette.textSecondary
+    readonly property color textDim: root.activePalette.textDim
+    readonly property color bytesFieldFg: root.activePalette.bytesFieldFg
+    readonly property color bytesFieldBg: root.activePalette.bytesFieldBg
+    readonly property color bytesSelectedFg: root.activePalette.bytesSelectedFg
+    readonly property color bytesSelectedBg: root.activePalette.bytesSelectedBg
+
+    function nextThemeId(): int {
+        let idx = 0;
+        for (let i = 0; i < root.themes.length; ++i) {
+            if (root.themes[i].themeId === root.activeThemeId) {
+                idx = i;
+                break;
+            }
+        }
+        const nextIdx = (idx + 1) % root.themes.length;
+        return root.themes[nextIdx].themeId;
+    }
+
+    function prevThemeId(): int {
+        let idx = 0;
+        for (let i = 0; i < root.themes.length; ++i) {
+            if (root.themes[i].themeId === root.activeThemeId) {
+                idx = i;
+                break;
+            }
+        }
+        const prevIdx = (idx + root.themes.length - 1) % root.themes.length;
+        return root.themes[prevIdx].themeId;
+    }
+}

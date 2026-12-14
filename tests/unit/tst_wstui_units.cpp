@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <config.h>
+
+#include <QAbstractItemModelTester>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <QmlTui/Core/Primitives/Color.h>
+#include <QmlTui/Core/Primitives/TextGridBuffer.h>
+
+#include "models/follow_stream_model.h"
+#include "models/packet_bytes_controller.h"
+#include "models/tui_packet_colorizer.h"
+#include "views/activity_sparkline.h"
+#include "views/packet_bytes_view.h"
+#include "services/settings_store.h"
+#include "services/traffic_telemetry.h"
+#include "core/wstui_types.h"
+
+namespace
+{
+
+// Expose protected Item::paint() for direct unit testing of cell output.
+class TestablePacketBytesView : public PacketBytesView
+{
+public:
+    using PacketBytesView::PacketBytesView;
+    void renderInto(qmltui::TextGridBuffer &buf, int x, int y, const qmltui::ClipRect &clip) const
+    {
+        paint(buf, x, y, clip);
+    }
+};
+
+class TestableActivitySparkline : public ActivitySparkline
+{
+public:
+    using ActivitySparkline::ActivitySparkline;
+    void renderInto(qmltui::TextGridBuffer &buf, int x, int y, const qmltui::ClipRect &clip) const
+    {
+        paint(buf, x, y, clip);
+    }
+};
+
+QString rowText(const qmltui::TextGridBuffer &buf, int y)
+{
+    QString out;
+    out.reserve(buf.width());
+    for (int x = 0; x < buf.width(); ++x) {
+        const auto ch = buf.cellAt(x, y).character();
+        out.append(ch.isEmpty() ? QStringLiteral(" ")
+                                : QString::fromUtf8(ch.data(), static_cast<qsizetype>(ch.size())));
+    }
+    return out;
+}
+
+} // namespace
+
+class TstWstuiUnits : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void testEnumRoundTrips()
+    {
+        QCOMPARE(Wstui::themeFromKey(QStringLiteral("ws-dark")), Wstui::ThemeId::WiresharkDark);
+        QCOMPARE(Wstui::themeFromKey(QStringLiteral("ws-light")), Wstui::ThemeId::WiresharkLight);
+        QCOMPARE(Wstui::themeFromKey(QStringLiteral("terminal")), Wstui::ThemeId::Terminal);
+        QVERIFY(!Wstui::themeFromKey(QStringLiteral("dracula")).has_value());
+
+        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("dark")), Wstui::ColorMode::Dark);
+        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("TEXT")), Wstui::ColorMode::Text);
+        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("classic")), Wstui::ColorMode::Classic);
+        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("off")), Wstui::ColorMode::Off);
+        QVERIFY(!Wstui::colorModeFromKey(QStringLiteral("neon")).has_value());
+        QVERIFY(!Wstui::colorModeFromInt(-1).has_value());
+        QVERIFY(!Wstui::colorModeFromInt(99).has_value());
+
+        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("auto")), Wstui::LayoutPreset::Auto);
+        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("stacked")), Wstui::LayoutPreset::Stacked);
+        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("columns")), Wstui::LayoutPreset::Columns);
+        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("tabbed")), Wstui::LayoutPreset::Tabbed);
+        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("custom")), Wstui::LayoutPreset::Custom);
+        QVERIFY(!Wstui::layoutPresetFromKey(QStringLiteral("unknown")).has_value());
+
+        QVERIFY(Wstui::followDirectionFromInt(0).has_value());
+        QVERIFY(Wstui::followDirectionFromInt(2).has_value());
+        QVERIFY(!Wstui::followDirectionFromInt(3).has_value());
+        QVERIFY(Wstui::followFormatFromInt(0).has_value());
+        QVERIFY(Wstui::followFormatFromInt(1).has_value());
+        QVERIFY(!Wstui::followFormatFromInt(2).has_value());
+    }
+
+    void testPacketBytesLayout()
+    {
+        QCOMPARE(PacketBytesLayout::rowCountForBytes(0), 0);
+        QCOMPARE(PacketBytesLayout::rowCountForBytes(1), 1);
+        QCOMPARE(PacketBytesLayout::rowCountForBytes(16), 1);
+        QCOMPARE(PacketBytesLayout::rowCountForBytes(17), 2);
+        QCOMPARE(PacketBytesLayout::headerText(69), QStringLiteral("Hex / ASCII"));
+        QVERIFY(PacketBytesLayout::headerText(70).startsWith(QStringLiteral("Offset  00 01")));
+
+        // Hex columns: 8..55 (3 cols per byte)
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(7, 0, 32), -1);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(8, 0, 32), 0);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(10, 0, 32), 0);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(11, 0, 32), 1);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(55, 0, 32), 15);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(56, 0, 32), -1); // separator column
+        // ASCII columns: 57..72
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(57, 0, 32), 0);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(72, 0, 32), 15);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(73, 0, 32), -1);
+        // Second row and out-of-range
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(8, 1, 32), 16);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(8, 2, 32), -1);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(8, -1, 32), -1);
+    }
+
+    void testPacketBytesControllerCoalescing()
+    {
+        PacketBytesController ctrl;
+        QSignalSpy displaySpy(&ctrl, &PacketBytesController::displayChanged);
+        QSignalSpy highlightSpy(&ctrl, &PacketBytesController::highlightChanged);
+        QSignalSpy byteSpy(&ctrl, &PacketBytesController::selectedByteChanged);
+
+        ctrl.setBytes(QByteArray::fromHex("deadbeef01020304"));
+        QCOMPARE(ctrl.byteCount(), 8);
+        QCOMPARE(ctrl.rowCount(), 1);
+        QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("de ad be ef 01 02 03 04"));
+
+        displaySpy.clear();
+        highlightSpy.clear();
+        byteSpy.clear();
+
+        // Atomic selectByteAndField must emit displayChanged exactly ONCE.
+        ctrl.selectByteAndField(2, 1, 3);
+        QCOMPARE(ctrl.selectedByte(), 2);
+        QCOMPARE(ctrl.fieldStart(), 1);
+        QCOMPARE(ctrl.fieldLength(), 3);
+        QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("ad be ef"));
+        QCOMPARE(displaySpy.size(), 1);
+        QCOMPARE(highlightSpy.size(), 1);
+        QCOMPARE(byteSpy.size(), 1);
+
+        // Selecting a disjoint field clears selectedByte cleanly.
+        ctrl.selectField(4, 2);
+        QCOMPARE(ctrl.selectedByte(), -1);
+        QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("01 02"));
+
+        ctrl.clear();
+        QCOMPARE(ctrl.byteCount(), 0);
+        QCOMPARE(ctrl.fieldStart(), -1);
+        QCOMPARE(ctrl.fieldLength(), 0);
+    }
+
+    void testSettingsStoreSchemaV1()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString iniPath = dir.filePath(QStringLiteral("tui_settings.ini"));
+
+        TuiPacketColorizer colorizer;
+        SettingsStore store(&colorizer);
+        store.setSettingsPathOverride(iniPath);
+        store.setTheme(Wstui::ThemeId::WiresharkLight);
+        store.setColorMode(Wstui::ColorMode::Text);
+        store.setLayoutPreset(Wstui::LayoutPreset::Tabbed);
+        store.setLayout(QStringLiteral("{\"version\":1}"));
+        store.flush();
+
+        // Reload into a fresh store
+        TuiPacketColorizer colorizer2;
+        SettingsStore store2(&colorizer2);
+        store2.setSettingsPathOverride(iniPath);
+        store2.load();
+        QCOMPARE(store2.theme(), Wstui::ThemeId::WiresharkLight);
+        QCOMPARE(store2.colorMode(), Wstui::ColorMode::Text);
+        QCOMPARE(store2.layoutPreset(), Wstui::LayoutPreset::Tabbed);
+        QCOMPARE(store2.layout(), QStringLiteral("{\"version\":1}"));
+
+        // Reset layout clears layout and persists Auto
+        store2.resetLayout();
+        QCOMPARE(store2.layoutPreset(), Wstui::LayoutPreset::Auto);
+        QVERIFY(store2.layout().isEmpty());
+
+        // Malformed Base64 layout is ignored safely
+        QFile badFile(iniPath);
+        if (!badFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QFAIL("Failed to open temporary settings file for malformed Base64 test");
+        }
+        badFile.write("[General]\nschema_version=1\ntheme=terminal\ncolor_mode=classic\nlayout_b64=***not-b64***\n");
+        badFile.close();
+
+        TuiPacketColorizer colorizer3;
+        SettingsStore store3(&colorizer3);
+        store3.setSettingsPathOverride(iniPath);
+        store3.load();
+        QCOMPARE(store3.theme(), Wstui::ThemeId::Terminal);
+        QCOMPARE(store3.colorMode(), Wstui::ColorMode::Classic);
+        QVERIFY(store3.layout().isEmpty());
+
+        // Unsupported schema_version is ignored completely
+        if (!badFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QFAIL("Failed to open temporary settings file for schema version test");
+        }
+        badFile.write("[General]\nschema_version=42\ntheme=terminal\ncolor_mode=off\n");
+        badFile.close();
+
+        TuiPacketColorizer colorizer4;
+        SettingsStore store4(&colorizer4);
+        store4.setSettingsPathOverride(iniPath);
+        store4.load();
+        QCOMPARE(store4.theme(), Wstui::ThemeId::WiresharkDark);
+        QCOMPARE(store4.colorMode(), Wstui::ColorMode::Dark);
+    }
+
+    void testTrafficTelemetryFormatting()
+    {
+        QCOMPARE(TrafficTelemetry::formatBytes(0), QStringLiteral("0 B"));
+        QCOMPARE(TrafficTelemetry::formatBytes(512), QStringLiteral("512 B"));
+        QCOMPARE(TrafficTelemetry::formatBytes(1536), QStringLiteral("1.5 KiB"));
+        QCOMPARE(TrafficTelemetry::formatBytes(2LL * 1024 * 1024), QStringLiteral("2.0 MiB"));
+        QCOMPARE(TrafficTelemetry::formatBytes(3LL * 1024 * 1024 * 1024), QStringLiteral("3.00 GiB"));
+
+        TrafficTelemetry telemetry;
+        telemetry.setLoadMs(12);
+        telemetry.setFilterMs(4);
+        QCOMPARE(telemetry.loadMs(), 12);
+        QCOMPARE(telemetry.filterMs(), 4);
+        telemetry.clearTimings();
+        QCOMPARE(telemetry.loadMs(), 0);
+        QCOMPARE(telemetry.filterMs(), 0);
+    }
+
+    void testPacketBytesViewVirtualizedPaint()
+    {
+        PacketBytesController ctrl;
+        QByteArray data(256, '\0');
+        for (int i = 0; i < data.size(); ++i) {
+            data[i] = static_cast<char>(i);
+        }
+        ctrl.setBytes(data);
+        ctrl.selectByteAndField(0x41, 0x40, 4);
+
+        TestablePacketBytesView view;
+        view.setSource(&ctrl);
+        view.setWidth(PacketBytesLayout::kRowWidth);
+        view.setHeight(16);
+        view.setOffsetColor(qmltui::Color::fromString(QStringLiteral("#8b949e")));
+        view.setTextColor(qmltui::Color::fromString(QStringLiteral("#e6edf3")));
+        view.setFieldFg(qmltui::Color::fromString(QStringLiteral("#e6edf5")));
+        view.setFieldBg(qmltui::Color::fromString(QStringLiteral("#2a4068")));
+        view.setByteFg(qmltui::Color::fromString(QStringLiteral("#0a1828")));
+        view.setByteBg(qmltui::Color::fromString(QStringLiteral("#5b9ee6")));
+
+        QCOMPARE(view.implicitHeight(), 16);
+        QCOMPARE(view.byteOffsetAt(8, 4), 0x40);
+
+        // Simulate ScrollView scrolled down 4 rows with a 4-row viewport (absY = -4).
+        qmltui::TextGridBuffer buf;
+        QVERIFY(buf.resize(PacketBytesLayout::kRowWidth, 4));
+        view.renderInto(buf, 0, -4, qmltui::ClipRect{0, 0, PacketBytesLayout::kRowWidth, 4});
+
+        const QString line0 = rowText(buf, 0);
+        QVERIFY2(line0.startsWith(QStringLiteral("000040  40 41 42 43")), qPrintable(line0));
+        QVERIFY2(line0.contains(QStringLiteral("@ABC")), qPrintable(line0));
+
+        // Byte 0x40 (col 8) gets fieldBg; Byte 0x41 (col 11) gets byteBg; Byte 0x44 (col 20) is plain.
+        QCOMPARE(buf.cellAt(8, 0).bgColor, qmltui::Color::fromString(QStringLiteral("#2a4068")).paintedArgb32());
+        QCOMPARE(buf.cellAt(11, 0).bgColor, qmltui::Color::fromString(QStringLiteral("#5b9ee6")).paintedArgb32());
+        QCOMPARE(buf.cellAt(20, 0).bgColor, qmltui::Color::DefaultTag);
+
+        // Transparent highlight backgrounds fall back to Underline (field) and Reversed (selected byte).
+        view.setFieldBg(qmltui::Color::transparent());
+        view.setByteBg(qmltui::Color::transparent());
+        buf.clear();
+        view.renderInto(buf, 0, -4, qmltui::ClipRect{0, 0, PacketBytesLayout::kRowWidth, 4});
+        QVERIFY((buf.cellAt(8, 0).attributes & qmltui::TextAttribute::Underline) != qmltui::TextAttribute::None);
+        QVERIFY((buf.cellAt(11, 0).attributes & qmltui::TextAttribute::Reversed) != qmltui::TextAttribute::None);
+    }
+
+    void testActivitySparklinePaint()
+    {
+        TestableActivitySparkline spark;
+        spark.setWidth(5);
+        spark.setHeight(1);
+        spark.setPoints({0, 10, 100, 600, 2500});
+
+        qmltui::TextGridBuffer buf;
+        QVERIFY(buf.resize(8, 1));
+        spark.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 5, 1});
+
+        // Col 1 is value 0 -> space; col 5 is max (2500) -> full block U+2588.
+        QCOMPARE(buf.cellAt(1, 0).character(), QByteArrayView(" "));
+        QCOMPARE(buf.cellAt(5, 0).character(), QByteArrayView("\xE2\x96\x88"));
+        // Outside clipRect remains untouched.
+        QCOMPARE(buf.cellAt(0, 0).character(), QByteArrayView(" "));
+    }
+
+    void testFollowStreamModelIncrementalAppend()
+    {
+        FollowStreamModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
+
+        QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+
+        auto makePayload = [](const QStringList &texts, qint64 totalBytes) {
+            QVariantList lines;
+            for (int i = 0; i < texts.size(); ++i) {
+                lines.append(QVariantMap{
+                    {QStringLiteral("text"), texts.at(i)},
+                    {QStringLiteral("isServer"), (i % 2) == 1},
+                    {QStringLiteral("packet"), i + 1},
+                });
+            }
+            return QVariantMap{
+                {QStringLiteral("valid"), true},
+                {QStringLiteral("proto"), QStringLiteral("TCP")},
+                {QStringLiteral("streamId"), 0},
+                {QStringLiteral("streamCount"), 1},
+                {QStringLiteral("filter"), QStringLiteral("tcp.stream eq 0")},
+                {QStringLiteral("clientEndpoint"), QStringLiteral("10.0.0.1:1234")},
+                {QStringLiteral("serverEndpoint"), QStringLiteral("10.0.0.2:80")},
+                {QStringLiteral("clientBytes"), totalBytes / 2},
+                {QStringLiteral("serverBytes"), totalBytes / 2},
+                {QStringLiteral("totalBytes"), totalBytes},
+                {QStringLiteral("lines"), lines},
+            };
+        };
+
+        // Initial load triggers a model reset.
+        model.applyPayload(makePayload({QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK")}, 100));
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(resetSpy.size(), 1);
+        QCOMPARE(insertSpy.size(), 0);
+
+        // Identical live refresh triggers neither reset nor insert.
+        model.applyPayload(makePayload({QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK")}, 100));
+        QCOMPARE(resetSpy.size(), 1);
+        QCOMPARE(insertSpy.size(), 0);
+
+        // Tail growth on the same stream triggers incremental rowsInserted (NOT modelReset!).
+        model.applyPayload(makePayload(
+            {QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK"), QStringLiteral("body line")}, 150));
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(resetSpy.size(), 1);
+        QCOMPARE(insertSpy.size(), 1);
+        QCOMPARE(insertSpy.first().at(1).toInt(), 2);
+        QCOMPARE(insertSpy.first().at(2).toInt(), 2);
+
+        // Clipboard helpers
+        QCOMPARE(model.textForRow(1), QStringLiteral("HTTP/1.1 200 OK"));
+        QCOMPARE(model.textForRange(1, 2), QStringLiteral("HTTP/1.1 200 OK\nbody line"));
+        QCOMPARE(model.textForAll(), QStringLiteral("GET / HTTP/1.1\nHTTP/1.1 200 OK\nbody line"));
+        QVERIFY(model.textForRow(99).isEmpty());
+
+        // Live-update error preserves existing valid stream lines and sets statusMessage.
+        model.applyPayload(QVariantMap{
+            {QStringLiteral("valid"), false},
+            {QStringLiteral("isLiveUpdate"), true},
+            {QStringLiteral("streamId"), 0},
+            {QStringLiteral("error"), QStringLiteral("Temporary read error")},
+        });
+        QVERIFY(model.valid());
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.statusMessage(), QStringLiteral("Temporary read error"));
+    }
+};
+
+QTEST_MAIN(TstWstuiUnits)
+#include "tst_wstui_units.moc"

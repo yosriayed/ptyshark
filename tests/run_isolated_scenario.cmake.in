@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Per-run isolated WIRESHARK_CONFIG_DIR wrapper around QmlTui's scenario driver.
+file(REMOVE_RECURSE "${ARTIFACT_DIR}/profile")
+file(MAKE_DIRECTORY "${ARTIFACT_DIR}/profile")
+set(ENV{WIRESHARK_CONFIG_DIR} "${ARTIFACT_DIR}/profile")
+
+include("@_wstui_upstream_scenario_driver@")

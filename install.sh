@@ -10,6 +10,7 @@
 #   WIRESHARK_TUI_INSTALL_DIR / --dir <path>    Bundle directory (default: ~/.local/share/wireshark-tui)
 #   WIRESHARK_TUI_BIN_DIR / --bin-dir <path>    Symlink directory (default: ~/.local/bin)
 #   --from-file <tar.gz>                        Install from a local release tarball
+#   --insecure-skip-verify                      Skip SHA-256 checksum verification (not recommended)
 #   --uninstall                                 Remove installed wstui bundle and symlink
 
 set -eu
@@ -18,6 +19,7 @@ REPO="${WIRESHARK_TUI_REPO:-yosriayed/wireshark-tui}"
 VERSION="${WIRESHARK_TUI_VERSION:-latest}"
 FROM_FILE=""
 UNINSTALL=0
+SKIP_VERIFY=0
 
 if [ "$(id -u)" -eq 0 ]; then
     DEFAULT_INSTALL_DIR="/usr/local/lib/wireshark-tui"
@@ -51,12 +53,13 @@ Usage:
   install.sh [options]
 
 Options:
-  --version <tag>       Release tag to install (e.g. v0.1.0; default: latest)
-  --dir <path>          Install bundle directory (default: ${DEFAULT_INSTALL_DIR})
-  --bin-dir <path>      Symlink directory for wstui (default: ${DEFAULT_BIN_DIR})
-  --from-file <path>    Install from a local .tar.gz bundle instead of downloading
-  --uninstall           Remove wstui bundle and symlink
-  -h, --help            Show this help
+  --version <tag>          Release tag to install (e.g. v0.1.0; default: latest)
+  --dir <path>             Install bundle directory (default: ${DEFAULT_INSTALL_DIR})
+  --bin-dir <path>         Symlink directory for wstui (default: ${DEFAULT_BIN_DIR})
+  --from-file <path>       Install from a local .tar.gz bundle instead of downloading
+  --insecure-skip-verify   Skip SHA-256 verification (not recommended)
+  --uninstall              Remove wstui bundle and symlink
+  -h, --help               Show this help
 EOF
 }
 
@@ -81,6 +84,10 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || err "--from-file requires an argument"
             FROM_FILE="$2"
             shift 2
+            ;;
+        --insecure-skip-verify)
+            SKIP_VERIFY=1
+            shift
             ;;
         --uninstall)
             UNINSTALL=1
@@ -113,7 +120,7 @@ ARCH_RAW="$(uname -m)"
 case "${OS_RAW}" in
     Linux)  OS="linux" ;;
     Darwin) OS="darwin" ;;
-    *)      err "unsupported OS: ${OS_RAW} (for Windows, use install.ps1)" ;;
+    *)      err "unsupported OS: ${OS_RAW} (Windows currently requires building from source: https://github.com/${REPO}#building-from-source-out-of-tree)" ;;
 esac
 
 case "${ARCH_RAW}" in
@@ -159,21 +166,24 @@ else
     say "Downloading ${ARCHIVE_NAME} (${VERSION})..."
     curl -fsSL --retry 3 -o "${TARBALL_PATH}" "${BASE_URL}/${ARCHIVE_NAME}"
 
-    if curl -fsSL -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt" 2>/dev/null; then
-        EXPECTED="$(grep "  ${ARCHIVE_NAME}\$" "${SUMS_PATH}" | awk '{print $1}' | head -n 1 || true)"
-        if [ -n "${EXPECTED}" ]; then
-            if command -v sha256sum >/dev/null 2>&1; then
-                ACTUAL="$(sha256sum "${TARBALL_PATH}" | awk '{print $1}')"
-            elif command -v shasum >/dev/null 2>&1; then
-                ACTUAL="$(shasum -a 256 "${TARBALL_PATH}" | awk '{print $1}')"
-            else
-                ACTUAL=""
-            fi
-            if [ -n "${ACTUAL}" ]; then
-                [ "${ACTUAL}" = "${EXPECTED}" ] || err "SHA-256 checksum mismatch for ${ARCHIVE_NAME} (expected ${EXPECTED}, got ${ACTUAL})"
-                say "Verified SHA-256 checksum."
-            fi
+    if [ "${SKIP_VERIFY}" -eq 0 ]; then
+        say "Verifying SHA-256 checksum..."
+        if ! curl -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
+            err "could not download SHA256SUMS.txt for ${VERSION}; aborting (pass --insecure-skip-verify to bypass)"
         fi
+        EXPECTED="$(awk -v name="${ARCHIVE_NAME}" '$2 == name { print $1; exit }' "${SUMS_PATH}")"
+        [ -n "${EXPECTED}" ] || err "no SHA-256 entry found for ${ARCHIVE_NAME} in SHA256SUMS.txt"
+        if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL="$(sha256sum "${TARBALL_PATH}" | awk '{print $1}')"
+        elif command -v shasum >/dev/null 2>&1; then
+            ACTUAL="$(shasum -a 256 "${TARBALL_PATH}" | awk '{print $1}')"
+        else
+            err "neither sha256sum nor shasum found; cannot verify download integrity (pass --insecure-skip-verify to bypass)"
+        fi
+        [ "${ACTUAL}" = "${EXPECTED}" ] || err "SHA-256 checksum mismatch for ${ARCHIVE_NAME} (expected ${EXPECTED}, got ${ACTUAL})"
+        say "Verified SHA-256 checksum."
+    else
+        say "WARNING: Skipping SHA-256 checksum verification (--insecure-skip-verify)."
     fi
 fi
 
