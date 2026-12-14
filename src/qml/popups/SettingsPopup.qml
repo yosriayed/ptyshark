@@ -166,136 +166,6 @@ Popup {
         }
     }
 
-    component CategoryItem: Item {
-        id: catItem
-        property string title: ""
-        property string valueText: ""
-        property bool selected: false
-        property bool focused: false
-
-        signal activated
-
-        implicitWidth: 19
-        implicitHeight: 2
-        width: parent ? parent.width : 19
-        height: 2
-
-        Rectangle {
-            anchors.fill: parent
-            color: (catItem.selected && catItem.focused) ? Theme.selectedBg : "transparent"
-        }
-
-        Column {
-            anchors.fill: parent
-            spacing: 0
-
-            Row {
-                width: parent.width
-                height: 1
-                spacing: 0
-
-                Text {
-                    text: catItem.selected ? "▌" : " "
-                    textFormat: Text.PlainText
-                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.accentCyan : Theme.divLine)
-                }
-                Text {
-                    text: (catItem.selected && catItem.focused) ? "▸ " : "  "
-                    textFormat: Text.PlainText
-                    color: Theme.selectedFg
-                    bold: true
-                }
-                Text {
-                    text: catItem.title
-                    textFormat: Text.PlainText
-                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.title : Theme.textSecondary)
-                    bold: catItem.selected
-                }
-            }
-
-            Row {
-                width: parent.width
-                height: 1
-                spacing: 0
-
-                Text {
-                    text: catItem.selected ? "▌" : " "
-                    textFormat: Text.PlainText
-                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.accentCyan : Theme.divLine)
-                }
-                Text {
-                    text: "  " + catItem.valueText
-                    textFormat: Text.PlainText
-                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : Theme.textDim
-                    clip: true
-                }
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: catItem.activated()
-        }
-    }
-
-    component OptionRow: Item {
-        id: optRow
-        property string label: ""
-        property string detail: ""
-        property bool selected: false
-        property bool paneFocused: false
-
-        readonly property bool isHighlighted: optRow.selected && optRow.paneFocused
-
-        signal chosen
-
-        width: parent ? parent.width : 46
-        height: 1
-
-        Rectangle {
-            anchors.fill: parent
-            color: optRow.isHighlighted ? Theme.selectedBg : "transparent"
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            spacing: 1
-
-            Text {
-                text: optRow.isHighlighted ? "▸ ●" : (optRow.selected ? "  ●" : "  ○")
-                textFormat: Text.PlainText
-                color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.accentCyan : Theme.textDim)
-                bold: optRow.selected
-                Layout.preferredWidth: 3
-                Layout.minimumWidth: 3
-            }
-
-            Text {
-                text: optRow.label
-                textFormat: Text.PlainText
-                color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.title : Theme.textPrimary)
-                bold: optRow.selected
-                Layout.preferredWidth: 18
-                Layout.minimumWidth: 18
-                clip: true
-            }
-
-            Text {
-                visible: optRow.detail.length > 0
-                text: optRow.detail
-                textFormat: Text.PlainText
-                color: optRow.isHighlighted ? Theme.selectedFg : Theme.textDim
-                Layout.fillWidth: true
-                clip: true
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: optRow.chosen()
-        }
-    }
-
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 4 : 74, 74)
     height: Math.min(parent ? parent.height - 4 : 16, 16)
@@ -311,46 +181,37 @@ Popup {
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_O || event.key === Qt.Key_F2) {
             root.close();
-            event.accepted = true;
         } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
             root.focusPane = root.focusPane === 0 ? 1 : 0;
-            event.accepted = true;
         } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
             if (root.focusPane === 0) {
                 root.focusPane = 1;
             } else {
                 root.nextOption();
             }
-            event.accepted = true;
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_H) {
             if (root.focusPane === 1) {
                 root.focusPane = 0;
             }
-            event.accepted = true;
         } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
             if (root.focusPane === 0) {
                 root.activeSection = (root.activeSection + 2) % 3;
             } else {
                 root.prevOption();
             }
-            event.accepted = true;
         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
             if (root.focusPane === 0) {
                 root.activeSection = (root.activeSection + 1) % 3;
             } else {
                 root.nextOption();
             }
-            event.accepted = true;
         } else if (event.key === Qt.Key_Space) {
             root.nextOption();
-            event.accepted = true;
         } else if (event.key === Qt.Key_R) {
             root.resetDefaults();
-            event.accepted = true;
-        } else {
-            // Modal key trap: consume all unhandled keys so nothing leaks to background panes
-            event.accepted = true;
         }
+        // Modal key trap: consume all unhandled keys so nothing leaks to background panes
+        event.accepted = true;
     }
 
     Rectangle {
@@ -364,7 +225,6 @@ Popup {
             id: innerArea
             anchors.fill: parent
 
-            // Interior title bar
             Item {
                 id: titleBar
                 anchors {
@@ -386,41 +246,18 @@ Popup {
                     bold: true
                 }
 
-                Item {
-                    id: closeButton
+                ActionPill {
                     anchors {
                         right: parent.right
                         rightMargin: 2
                         top: parent.top
-                        bottom: parent.bottom
                     }
-                    width: closeRow.implicitWidth
-
-                    Row {
-                        id: closeRow
-                        spacing: 1
-
-                        Text {
-                            text: qsTr("[Esc]")
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                            bold: true
-                        }
-                        Text {
-                            text: qsTr("Close")
-                            textFormat: Text.PlainText
-                            color: Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.close()
-                    }
+                    keyText: qsTr("[Esc]")
+                    labelText: qsTr("Close")
+                    onActivated: root.close()
                 }
             }
 
-            // Header hairline divider with T-junction into vertical rail seam
             Text {
                 id: topDivider
                 anchors {
@@ -435,7 +272,6 @@ Popup {
                 clip: true
             }
 
-            // Interior footer bar
             Item {
                 id: footerBar
                 anchors {
@@ -445,37 +281,15 @@ Popup {
                 }
                 height: 1
 
-                Item {
-                    id: resetButton
+                ActionPill {
                     anchors {
                         left: parent.left
                         leftMargin: 2
                         top: parent.top
-                        bottom: parent.bottom
                     }
-                    width: resetRow.implicitWidth
-
-                    Row {
-                        id: resetRow
-                        spacing: 1
-
-                        Text {
-                            text: "[R]"
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                            bold: true
-                        }
-                        Text {
-                            text: qsTr("Reset All")
-                            textFormat: Text.PlainText
-                            color: Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.resetDefaults()
-                    }
+                    keyText: "[R]"
+                    labelText: qsTr("Reset All")
+                    onActivated: root.resetDefaults()
                 }
 
                 Text {
@@ -491,7 +305,6 @@ Popup {
                 }
             }
 
-            // Footer hairline divider with inverted T-junction
             Text {
                 id: bottomDivider
                 anchors {
@@ -506,7 +319,6 @@ Popup {
                 clip: true
             }
 
-            // Two-column split body (9 rows tall)
             Item {
                 id: bodyArea
                 anchors {
@@ -516,70 +328,24 @@ Popup {
                     bottom: bottomDivider.top
                 }
 
-                // Left rail: fixed 19-column Categories list
-                Item {
+                SettingsCategoryRail {
                     id: leftRail
                     anchors {
                         left: parent.left
                         top: parent.top
                         bottom: parent.bottom
                     }
-                    width: 19
-
-                    Column {
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                            top: parent.top
-                        }
-                        spacing: 0
-
-                        CategoryItem {
-                            title: qsTr("Theme")
-                            valueText: root.activeThemeShortName
-                            selected: root.activeSection === 0
-                            focused: root.focusPane === 0
-                            onActivated: {
-                                root.activeSection = 0;
-                                root.focusPane = 1;
-                            }
-                        }
-
-                        Item {
-                            width: parent.width
-                            height: 1
-                        }
-
-                        CategoryItem {
-                            title: qsTr("Coloring")
-                            valueText: root.settings.colorModeName
-                            selected: root.activeSection === 1
-                            focused: root.focusPane === 0
-                            onActivated: {
-                                root.activeSection = 1;
-                                root.focusPane = 1;
-                            }
-                        }
-
-                        Item {
-                            width: parent.width
-                            height: 1
-                        }
-
-                        CategoryItem {
-                            title: qsTr("Layout")
-                            valueText: root.layoutPresetName
-                            selected: root.activeSection === 2
-                            focused: root.focusPane === 0
-                            onActivated: {
-                                root.activeSection = 2;
-                                root.focusPane = 1;
-                            }
-                        }
+                    themeValue: root.activeThemeShortName
+                    coloringValue: root.settings.colorModeName
+                    layoutValue: root.layoutPresetName
+                    activeSection: root.activeSection
+                    focusPane: root.focusPane
+                    onCategoryActivated: section => {
+                        root.activeSection = section;
+                        root.focusPane = 1;
                     }
                 }
 
-                // Vertical 1-cell divider connecting topDivider (┬) to bottomDivider (┴)
                 Item {
                     id: railDivider
                     anchors {
@@ -605,196 +371,33 @@ Popup {
                     }
                 }
 
-                // Right content pane: Heading + Subtitle + Options + Description
-                ColumnLayout {
+                SettingsOptionsPane {
                     anchors {
                         left: railDivider.right
                         right: parent.right
                         top: parent.top
                         bottom: parent.bottom
                     }
-                    leftPadding: 2
-                    rightPadding: 2
-                    spacing: 0
-
-                    // Section heading
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        text: root.activeSection === 0 ? qsTr("UI Theme") : (root.activeSection === 1 ? qsTr("Packet Coloring") : qsTr("Pane Layout"))
-                        textFormat: Text.PlainText
-                        color: Theme.title
-                        bold: true
+                    settings: root.settings
+                    activeSection: root.activeSection
+                    focusPane: root.focusPane
+                    colorModes: root.colorModes
+                    layoutPresets: root.layoutPresets
+                    activeDescription: root.activeDescription
+                    onThemeSelected: themeId => {
+                        root.activeSection = 0;
+                        root.focusPane = 1;
+                        root.settings.theme = themeId;
                     }
-
-                    // Category subtitle
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        text: root.activeSection === 0 ? qsTr("Controls surfaces, borders, and accents.") : (root.activeSection === 1 ? qsTr("How dissector rules color packet list rows.") : qsTr("Arrange Packet List, Details, and Bytes panes."))
-                        textFormat: Text.PlainText
-                        color: Theme.textDim
-                        clip: true
+                    onColorModeSelected: colorModeId => {
+                        root.activeSection = 1;
+                        root.focusPane = 1;
+                        root.settings.colorMode = colorModeId;
                     }
-
-                    Item {
-                        Layout.preferredHeight: 1
-                        Layout.fillWidth: true
-                    }
-
-                    // Options list (5-row slot)
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 5
-                        clip: true
-
-                        // Category 0: UI Themes with inline palette swatches
-                        Column {
-                            visible: root.activeSection === 0
-                            anchors.fill: parent
-                            spacing: 0
-
-                            Repeater {
-                                model: Theme.themes.length
-                                delegate: Item {
-                                    id: themeRow
-                                    required property int index
-                                    readonly property Base themeItem: Theme.themes[themeRow.index]
-                                    readonly property bool selected: Theme.activeThemeId === themeRow.themeItem.themeId
-                                    readonly property bool highlighted: themeRow.selected && root.focusPane === 1
-
-                                    width: parent ? parent.width : 46
-                                    height: 1
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        color: themeRow.highlighted ? Theme.selectedBg : "transparent"
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        spacing: 1
-
-                                        Text {
-                                            text: themeRow.highlighted ? "▸ ●" : (themeRow.selected ? "  ●" : "  ○")
-                                            textFormat: Text.PlainText
-                                            color: themeRow.highlighted ? Theme.selectedFg : (themeRow.selected ? Theme.accentCyan : Theme.textDim)
-                                            bold: themeRow.selected
-                                            Layout.preferredWidth: 3
-                                            Layout.minimumWidth: 3
-                                        }
-
-                                        Text {
-                                            text: themeRow.themeItem.name
-                                            textFormat: Text.PlainText
-                                            color: themeRow.highlighted ? Theme.selectedFg : (themeRow.selected ? Theme.title : Theme.textPrimary)
-                                            bold: themeRow.selected
-                                            Layout.fillWidth: true
-                                            clip: true
-                                        }
-
-                                        Row {
-                                            spacing: 1
-
-                                            Text {
-                                                text: "██"
-                                                textFormat: Text.PlainText
-                                                color: themeRow.themeItem.selectedBg
-                                            }
-                                            Text {
-                                                text: "██"
-                                                textFormat: Text.PlainText
-                                                color: themeRow.themeItem.accentCyan
-                                            }
-                                            Text {
-                                                text: "██"
-                                                textFormat: Text.PlainText
-                                                color: themeRow.themeItem.accentGreen
-                                            }
-                                            Text {
-                                                text: "██"
-                                                textFormat: Text.PlainText
-                                                color: themeRow.themeItem.accentAmber
-                                            }
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            root.activeSection = 0;
-                                            root.focusPane = 1;
-                                            root.settings.theme = themeRow.themeItem.themeId;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Category 1: Packet Coloring modes
-                        Column {
-                            visible: root.activeSection === 1
-                            anchors.fill: parent
-                            spacing: 0
-
-                            Repeater {
-                                model: root.colorModes
-                                delegate: OptionRow {
-                                    id: colorRow
-                                    required property var modelData
-
-                                    label: colorRow.modelData.name
-                                    detail: colorRow.modelData.tagline
-                                    selected: root.settings.colorMode === colorRow.modelData.id
-                                    paneFocused: root.focusPane === 1
-                                    onChosen: {
-                                        root.activeSection = 1;
-                                        root.focusPane = 1;
-                                        root.settings.colorMode = colorRow.modelData.id;
-                                    }
-                                }
-                            }
-                        }
-
-                        // Category 2: Pane Layout presets
-                        Column {
-                            visible: root.activeSection === 2
-                            anchors.fill: parent
-                            spacing: 0
-
-                            Repeater {
-                                model: root.layoutPresets
-                                delegate: OptionRow {
-                                    id: layoutRow
-                                    required property var modelData
-
-                                    label: layoutRow.modelData.name
-                                    detail: layoutRow.modelData.tagline
-                                    selected: root.settings.layoutPreset === layoutRow.modelData.id
-                                    paneFocused: root.focusPane === 1
-                                    onChosen: {
-                                        root.activeSection = 2;
-                                        root.focusPane = 1;
-                                        root.layoutPresetSelected(layoutRow.modelData.id);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Item {
-                        Layout.fillHeight: true
-                        Layout.fillWidth: true
-                    }
-
-                    // Active option description
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        text: root.activeDescription
-                        textFormat: Text.PlainText
-                        color: Theme.textSecondary
-                        clip: true
+                    onLayoutPresetChosen: presetId => {
+                        root.activeSection = 2;
+                        root.focusPane = 1;
+                        root.layoutPresetSelected(presetId);
                     }
                 }
             }

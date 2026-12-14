@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import QmlTui.Dock
 import WiresharkTerminal
 
 Terminal {
@@ -22,36 +21,8 @@ Terminal {
 
     readonly property bool fits: width >= LayoutMetrics.minTerminalWidth && height >= LayoutMetrics.minTerminalHeight
 
-    property bool workspaceReady: false
-    property bool applyingLayout: false
     property string pendingGuardedAction: ""
     property string pendingGuardedLabel: ""
-
-    function activePaneItem(): Item {
-        if (packetsPaneContent.activeFocus) {
-            return packetsPaneContent;
-        }
-        if (detailsPaneContent.treeItem.activeFocus) {
-            return detailsPaneContent.treeItem;
-        }
-        if (bytesPaneContent.scrollItem.activeFocus) {
-            return bytesPaneContent.scrollItem;
-        }
-        return null;
-    }
-
-    function activePaneId(): string {
-        if (packetsPaneContent.activeFocus) {
-            return "packets";
-        }
-        if (detailsPaneContent.treeItem.activeFocus) {
-            return "details";
-        }
-        if (bytesPaneContent.scrollItem.activeFocus) {
-            return "bytes";
-        }
-        return workspace.activePane ? workspace.activePane.paneId : "";
-    }
 
     function anyModalOpen(): bool {
         return root.interfaces.pickerOpen || settingsPopup.visible || followStreamPopup.visible || fileDialogPopup.visible || unsavedCapturePopup.visible || fieldActionPopup.visible || helpPopup.visible;
@@ -109,17 +80,7 @@ Terminal {
     }
 
     function copyContextual(): void {
-        let text = "";
-        if (packetsPaneContent.activeFocus) {
-            text = root.controller.selectedPacketSummary();
-        } else if (detailsPaneContent.treeItem.activeFocus) {
-            text = detailsPaneContent.currentItemText();
-        } else if (bytesPaneContent.scrollItem.activeFocus) {
-            text = root.packetBytes.selectedBytesHex();
-        } else {
-            text = root.controller.selectedPacketSummary();
-        }
-
+        const text = workspaceDock.copyContextualText();
         if (text && text.length > 0) {
             Clipboard.copy(text);
         } else {
@@ -132,96 +93,14 @@ Terminal {
             return;
         }
         filterBar.isFilterActive = false;
-        const ids = workspace.visiblePaneIds();
-        if (ids.length > 0) {
-            workspace.focusPane(ids[0]);
-        } else {
-            workspace.focusPane("packets");
-        }
+        workspaceDock.focusFirstVisiblePane();
     }
 
     function ensurePaneFocus(): void {
-        if (anyModalOpen()) {
+        if (anyModalOpen() || anyTextBarActive()) {
             return;
         }
-        if (workspace.resizeMode || anyTextBarActive()) {
-            return;
-        }
-        if (!activePaneItem()) {
-            if (workspace.activePane && workspace.activePane.docked && workspace.activePane.visible) {
-                workspace.focusPane(workspace.activePane);
-            } else {
-                focusFirstVisiblePane();
-            }
-        }
-    }
-
-    function cycleFocus(backwards: bool): void {
-        if (anyModalOpen()) {
-            return;
-        }
-        if (!activePaneItem()) {
-            focusFirstVisiblePane();
-            return;
-        }
-        if (backwards) {
-            workspace.focusPreviousPane();
-        } else {
-            workspace.focusNextPane();
-        }
-    }
-
-    function togglePane(paneNumber: int): void {
-        const paneId = paneNumber === 1 ? "packets" : (paneNumber === 2 ? "details" : "bytes");
-        const pane = workspace.findPane(paneId);
-        if (!pane) {
-            return;
-        }
-        if (!pane.docked) {
-            workspace.reopenPane(paneId, workspace.activePane, Dock.Bottom);
-            return;
-        }
-        if (workspace.compactStacked) {
-            workspace.focusPane(paneId);
-            return;
-        }
-        const collapsed = workspace.collapsedPaneIds().indexOf(paneId) !== -1;
-        root.applyingLayout = true;
-        if (collapsed) {
-            workspace.setPaneCollapsed(paneId, false);
-            workspace.focusPane(paneId);
-        } else if (workspace.visiblePaneIds().indexOf(paneId) === -1) {
-            workspace.focusPane(paneId);
-        } else {
-            workspace.setPaneCollapsed(paneId, true);
-        }
-        root.applyingLayout = false;
-    }
-
-    function applyLayoutPreset(preset: int): void {
-        const curActive = activePaneId();
-        const hadFocus = activePaneItem() !== null;
-        root.applyingLayout = true;
-        const json = LayoutMetrics.buildPresetLayoutJson(preset, cockpit.wideLayout, [], curActive);
-        workspace.restoreLayout(json);
-        root.applyingLayout = false;
-        if (preset === Wstui.LayoutPreset.Auto) {
-            root.settings.resetLayout();
-        } else {
-            root.settings.layoutPreset = preset;
-            root.settings.layout = workspace.saveLayout();
-        }
-        if (hadFocus) {
-            workspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");
-        }
-    }
-
-    function persistCustomLayout(): void {
-        if (!root.workspaceReady || root.applyingLayout) {
-            return;
-        }
-        root.settings.layoutPreset = Wstui.LayoutPreset.Custom;
-        root.settings.layout = workspace.saveLayout();
+        workspaceDock.ensurePaneFocus();
     }
 
     function openFollowStream(): void {
@@ -232,6 +111,9 @@ Terminal {
 
     function dispatchBottomBarAction(actionId: string): void {
         switch (actionId) {
+        case "cancelOperation":
+            root.controller.cancelOperation();
+            break;
         case "filterApply":
             filterBar.applyCurrentFilter();
             break;
@@ -261,11 +143,11 @@ Terminal {
             gotoBar.closeGoTo();
             break;
         case "balance":
-            workspace.balanceSplits();
-            root.persistCustomLayout();
+            workspaceDock.workspace.balanceSplits();
+            workspaceDock.persistCustomLayout();
             break;
         case "resizeDone":
-            workspace.resizeMode = false;
+            workspaceDock.workspace.resizeMode = false;
             break;
         case "copy":
             root.copyContextual();
@@ -281,7 +163,7 @@ Terminal {
             root.openFollowStream();
             break;
         case "followToggle":
-            packetsPaneContent.toggleFollowing();
+            workspaceDock.packetsPaneContent.toggleFollowing();
             break;
         case "captureToggle":
             if (root.liveCapture.capturing) {
@@ -299,7 +181,7 @@ Terminal {
             root.controller.clearFilter();
             break;
         case "zoom":
-            workspace.toggleZoom();
+            workspaceDock.workspace.toggleZoom();
             break;
         case "settings":
             settingsPopup.openPopup();
@@ -319,15 +201,9 @@ Terminal {
     mouseReporting: !root.controller.noMouse && (!followStreamPopup.visible || !followStreamPopup.nativeMouseMode)
 
     Component.onCompleted: {
-        if (root.settings.layout.length > 0) {
-            root.applyingLayout = true;
-            if (!workspace.restoreLayout(root.settings.layout)) {
-                root.settings.resetLayout();
-            }
-            root.applyingLayout = false;
-        }
+        workspaceDock.restoreSavedLayout();
         Qt.callLater(() => {
-            root.workspaceReady = true;
+            workspaceDock.workspaceReady = true;
             if (root.interfaces.pickerOpen) {
                 interfacePicker.openPicker();
             } else {
@@ -337,20 +213,25 @@ Terminal {
     }
 
     Component.onDestruction: {
-        if (root.workspaceReady && root.settings.layoutPreset === Wstui.LayoutPreset.Custom) {
-            root.settings.layout = workspace.saveLayout();
-        }
+        workspaceDock.saveCustomLayoutOnExit();
         root.settings.flush();
     }
 
     Keys.priority: Keys.BeforeItem
     Keys.onPressed: event => {
+        if (root.controller.progressActive) {
+            if (event.key === Qt.Key_Escape && root.controller.progressCancellable) {
+                root.controller.cancelOperation();
+            }
+            event.accepted = true;
+            return;
+        }
         if (!root.fits && event.key === Qt.Key_Q) {
             Qt.quit();
             event.accepted = true;
             return;
         }
-        if (workspace.resizeMode) {
+        if (workspaceDock.resizeMode) {
             event.accepted = true;
             return;
         }
@@ -360,7 +241,7 @@ Terminal {
         const textActive = root.anyTextBarActive();
 
         if (event.key === Qt.Key_0 && alt && !ctrl && !textActive) {
-            root.applyLayoutPreset(Wstui.LayoutPreset.Auto);
+            workspaceDock.applyLayoutPreset(Wstui.LayoutPreset.Auto);
             root.controller.report(qsTr("Layout reset to Auto (default)"));
         } else if (alt) {
             return;
@@ -386,6 +267,16 @@ Terminal {
             gotoBar.openGoTo();
         } else if (event.key === Qt.Key_Question && !ctrl && !textActive) {
             helpPopup.openHelp();
+        } else if (event.key === Qt.Key_M && !textActive) {
+            root.controller.toggleMarkSelected();
+        } else if (((event.key === Qt.Key_D && ctrl) || (event.key === Qt.Key_X && !ctrl)) && !textActive) {
+            root.controller.toggleIgnoreSelected();
+        } else if (event.key === Qt.Key_Greater && !ctrl && !textActive) {
+            root.controller.cycleSortColumn();
+        } else if (event.key === Qt.Key_Less && !ctrl && !textActive) {
+            root.controller.toggleSortOrder();
+        } else if (event.key === Qt.Key_Equal && !ctrl && !textActive) {
+            root.controller.resetSort();
         } else if (event.key === Qt.Key_N && !ctrl && !textActive && root.search.hasLastSearch) {
             if (shift || event.text === "N") {
                 root.search.findPrevious();
@@ -393,15 +284,17 @@ Terminal {
                 root.search.findNext();
             }
         } else if (event.key === Qt.Key_1 && !ctrl && !textActive) {
-            root.togglePane(1);
+            workspaceDock.togglePane(1);
         } else if (event.key === Qt.Key_2 && !ctrl && !textActive) {
-            root.togglePane(2);
+            workspaceDock.togglePane(2);
         } else if (event.key === Qt.Key_3 && !ctrl && !textActive) {
-            root.togglePane(3);
+            workspaceDock.togglePane(3);
         } else if (event.key === Qt.Key_Z && !ctrl && !textActive) {
-            workspace.toggleZoom();
+            workspaceDock.workspace.toggleZoom();
         } else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) && !textActive) {
-            cycleFocus(event.key === Qt.Key_Backtab || shift);
+            if (!root.anyModalOpen()) {
+                workspaceDock.cycleFocus(event.key === Qt.Key_Backtab || shift);
+            }
         } else if (event.key === Qt.Key_Slash && !ctrl && !textActive) {
             root.closeInlineBars();
             filterBar.openFilter();
@@ -418,9 +311,9 @@ Terminal {
         } else if (event.key === Qt.Key_I && !ctrl && !textActive) {
             root.requestGuardedAction("picker", qsTr("switching capture interface"));
         } else if (event.key === Qt.Key_F && !ctrl && !textActive) {
-            packetsPaneContent.toggleFollowing();
+            workspaceDock.packetsPaneContent.toggleFollowing();
         } else if (event.key === Qt.Key_G && !ctrl && !textActive) {
-            packetsPaneContent.jumpToNewest();
+            workspaceDock.packetsPaneContent.jumpToNewest();
         } else if (event.key === Qt.Key_Right && shift && !textActive) {
             root.openFollowStream();
         } else if (event.key === Qt.Key_Right && !textActive) {
@@ -439,8 +332,8 @@ Terminal {
                 gotoBar.closeGoTo();
             } else if (findBar.isOpen) {
                 findBar.closeFind();
-            } else if (workspace.zoomedPane !== null) {
-                workspace.toggleZoom();
+            } else if (workspaceDock.isZoomed) {
+                workspaceDock.workspace.toggleZoom();
             } else if (root.controller.filter.length > 0) {
                 root.controller.clearFilter();
             } else {
@@ -458,28 +351,6 @@ Terminal {
         value: root.settings.theme
     }
 
-    DockPalette {
-        id: dockPalette
-        borderColor: Theme.border
-        activeBorderColor: Theme.borderFocus
-        hoverBorderColor: Theme.hiFg
-        resizeBorderColor: Theme.accentAmber
-        titleColor: Theme.title
-        activeTitleColor: Theme.accentCyan
-        tabActiveFg: Theme.selectedFg
-        tabActiveBg: Theme.selectedBg
-        tabInactiveFg: Theme.textDim
-        tabInactiveBg: "transparent"
-        badgeFg: Theme.accentAmber
-        badgeBg: "transparent"
-        surfaceBg: "transparent"
-        headerBg: "transparent"
-        activeHeaderBg: "transparent"
-        handleColor: Theme.border
-        activeHandleColor: Theme.accentAmber
-    }
-
-    // Small terminal fallback
     Text {
         visible: !root.fits
         width: root.width
@@ -488,7 +359,6 @@ Terminal {
         color: Theme.accentAmber
     }
 
-    // Cockpit UI
     Item {
         id: cockpit
 
@@ -501,19 +371,6 @@ Terminal {
         onVisibleChanged: {
             if (visible) {
                 root.ensurePaneFocus();
-            }
-        }
-
-        onWideLayoutChanged: {
-            if (root.workspaceReady && root.settings.layoutPreset === Wstui.LayoutPreset.Auto) {
-                const curActive = root.activePaneId();
-                const hadFocus = root.activePaneItem() !== null;
-                root.applyingLayout = true;
-                workspace.restoreLayout(LayoutMetrics.buildPresetLayoutJson(Wstui.LayoutPreset.Auto, cockpit.wideLayout, workspace.collapsedPaneIds(), curActive));
-                root.applyingLayout = false;
-                if (hadFocus) {
-                    workspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");
-                }
             }
         }
 
@@ -530,7 +387,7 @@ Terminal {
                 liveCapture: root.liveCapture
                 telemetry: root.telemetry
                 packetBytes: root.packetBytes
-                following: packetsPaneContent.following
+                following: workspaceDock.following
             }
 
             FilterBar {
@@ -557,20 +414,23 @@ Terminal {
                     }
                     return text;
                 }
-                footerLeftColor: Theme.textDim
+                footerLeftColor: root.controller.progressActive ? Theme.accentAmber : Theme.textDim
                 footerRight: {
-                    if (workspace.resizeMode) {
+                    if (root.controller.progressActive) {
+                        return root.controller.progressCancellable ? qsTr("[%1: %2% · Esc Cancel]").arg(root.controller.progressTask).arg(root.controller.progressPercent) : qsTr("[%1: %2%]").arg(root.controller.progressTask).arg(root.controller.progressPercent);
+                    }
+                    if (workspaceDock.resizeMode) {
                         return qsTr("[RESIZE: Arrows/HJKL · Enter/Esc Done]");
                     }
-                    if (workspace.zoomedPane !== null) {
-                        return qsTr("[ZOOM: %1 · Z/Esc]").arg(workspace.zoomedPane.title);
+                    if (workspaceDock.isZoomed) {
+                        return qsTr("[ZOOM: %1 · Z/Esc]").arg(workspaceDock.zoomedTitle);
                     }
                     if (root.controller.visibleCount > 0) {
                         return qsTr("%1/%2 pkts").arg(root.controller.selectedRow >= 0 ? (root.controller.selectedRow + 1) : 0).arg(root.controller.visibleCount);
                     }
                     return "";
                 }
-                footerRightColor: workspace.resizeMode ? Theme.accentAmber : (workspace.zoomedPane !== null ? Theme.accentCyan : Theme.hiFg)
+                footerRightColor: (root.controller.progressActive || workspaceDock.resizeMode) ? Theme.accentAmber : (workspaceDock.isZoomed ? Theme.accentCyan : Theme.hiFg)
 
                 onFilterAccepted: filterText => {
                     root.controller.applyFilter(filterText);
@@ -600,191 +460,19 @@ Terminal {
                 onClosed: Qt.callLater(root.ensurePaneFocus)
             }
 
-            DockWorkspace {
-                id: workspace
-                objectName: "workspace"
+            WorkspaceDock {
+                id: workspaceDock
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                palette: dockPalette
-                borderStyle: Dock.Rounded
-                outerBorder: true
-                headerMode: Dock.InlineBorder
-                narrowPolicy: Dock.AutoCollapse
-                collapsedIndicator: Dock.BottomBar
-                interactive: !root.controller.noMouse
-                hoverEnabled: false
-                dragDockingEnabled: !root.controller.noMouse
-                liveResize: true
-                resizeStep: 2
-                animationDuration: 0
-
-                onLayoutChanged: {
-                    if (root.workspaceReady && !root.applyingLayout) {
-                        root.persistCustomLayout();
-                    }
-                }
-
-                onResizeModeChanged: {
-                    if (!workspace.resizeMode && root.workspaceReady && !root.applyingLayout) {
-                        root.persistCustomLayout();
-                    }
-                }
-
-                DockKeymap {
-                    id: dockKeymap
-                    target: workspace
-                    preset: DockKeymap.AltArrows
-                    enabled: root.fits && !root.anyTextBarActive() && !root.anyModalOpen()
-                }
-
-                DockSplit {
-                    id: rootSplit
-                    orientation: Qt.Vertical
-                    ratio: 0.48
-
-                    DockPane {
-                        id: packetsPane
-                        objectName: "packetsPane"
-                        paneId: "packets"
-                        title: qsTr("1 Packet List")
-                        closable: false
-                        preferredFocusItem: packetsPaneContent
-                        Split.minimumHeight: 4
-                        Split.minimumWidth: 24
-                        Split.collapsible: true
-                        Split.collapsePriority: 0
-
-                        headerTrailing: Row {
-                            spacing: 0
-
-                            Text {
-                                text: root.liveCapture.capturing ? (packetsPaneContent.following ? qsTr(" [Following] ") : qsTr(" [Scrolled] ")) : qsTr(" [Table] ")
-                                textFormat: Text.PlainText
-                                color: root.liveCapture.capturing ? (packetsPaneContent.following ? Theme.accentGreen : Theme.accentAmber) : Theme.accentCyan
-                            }
-
-                            Text {
-                                visible: root.controller.selectedFrame > 0
-                                text: qsTr("Frame #%1 ").arg(root.controller.selectedFrame)
-                                textFormat: Text.PlainText
-                                color: Theme.accentCyan
-                            }
-                        }
-
-                        PacketListPane {
-                            id: packetsPaneContent
-                            anchors.fill: parent
-                            controller: root.controller
-                            liveCapture: root.liveCapture
-                            onPacketSelectionChanged: bytesPaneContent.resetScroll()
-                            onFollowStreamRequested: root.controller.followCurrentStream()
-                            onFollowStreamDialogRequested: root.openFollowStream()
-                        }
-                    }
-
-                    DockSplit {
-                        id: bottomSplit
-                        orientation: cockpit.wideLayout ? Qt.Horizontal : Qt.Vertical
-                        Split.fillHeight: true
-                        Split.minimumHeight: 4
-
-                        DockPane {
-                            id: detailsPane
-                            objectName: "detailsPane"
-                            paneId: "details"
-                            title: qsTr("2 Packet Details")
-                            closable: false
-                            preferredFocusItem: detailsPaneContent.treeItem
-                            Split.fillWidth: true
-                            Split.minimumWidth: 36
-                            Split.minimumHeight: 3
-                            Split.collapsible: true
-                            Split.collapsePriority: 1
-
-                            headerTrailing: Row {
-                                spacing: 0
-
-                                Text {
-                                    text: qsTr(" [Tree] ")
-                                    textFormat: Text.PlainText
-                                    color: Theme.accentAmber
-                                }
-
-                                Text {
-                                    visible: root.controller.selectedFrame > 0
-                                    text: qsTr("Frame #%1 ").arg(root.controller.selectedFrame)
-                                    textFormat: Text.PlainText
-                                    color: Theme.accentCyan
-                                }
-                            }
-
-                            PacketDetailsPane {
-                                id: detailsPaneContent
-                                anchors.fill: parent
-                                controller: root.controller
-                                packetBytes: root.packetBytes
-                                syncingByte: bytesPaneContent.syncingByte
-                                onFieldScrollRequested: line => bytesPaneContent.scrollToLine(line)
-                                onFollowStreamDialogRequested: root.openFollowStream()
-                                onFieldActionRequested: (label, abbrev, filterExpr, value) => {
-                                    fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.controller.filter.length > 0);
-                                }
-                            }
-                        }
-
-                        DockPane {
-                            id: bytesPane
-                            objectName: "bytesPane"
-                            paneId: "bytes"
-                            title: qsTr("3 Packet Bytes")
-                            closable: false
-                            preferredFocusItem: bytesPaneContent.scrollItem
-                            Split.preferredWidth: 76
-                            Split.minimumWidth: 30
-                            Split.minimumHeight: 3
-                            Split.collapsible: true
-                            Split.collapsePriority: 2
-
-                            headerTrailing: Row {
-                                spacing: 0
-
-                                Text {
-                                    visible: bytesPane.width >= LayoutMetrics.bytesBadgeWidth
-                                    text: qsTr(" [Hex / ASCII] ")
-                                    textFormat: Text.PlainText
-                                    color: Theme.accentAmber
-                                }
-
-                                Text {
-                                    readonly property string summary: {
-                                        if (root.packetBytes.byteCount <= 0) {
-                                            return "";
-                                        }
-                                        let str = "";
-                                        if (root.packetBytes.selectedByte >= 0) {
-                                            str += qsTr("Byte #%1").arg(root.packetBytes.selectedByte);
-                                        }
-                                        if (root.packetBytes.fieldLength > 0 && root.packetBytes.fieldStart >= 0) {
-                                            str += (str ? " -> [" : "[") + root.packetBytes.fieldStart + ".." + (root.packetBytes.fieldStart + root.packetBytes.fieldLength - 1) + " (" + root.packetBytes.fieldLength + " B)]";
-                                        }
-                                        return str ? str : qsTr("%1 B").arg(root.packetBytes.byteCount);
-                                    }
-                                    visible: summary.length > 0
-                                    text: (bytesPane.width >= LayoutMetrics.bytesBadgeWidth ? "" : " ") + summary + " "
-                                    textFormat: Text.PlainText
-                                    color: root.packetBytes.fieldLength > 0 ? Theme.accentCyan : Theme.accentAmber
-                                }
-                            }
-
-                            PacketBytesPane {
-                                id: bytesPaneContent
-                                anchors.fill: parent
-                                controller: root.controller
-                                packetBytes: root.packetBytes
-                                onByteFieldMatched: idx => detailsPaneContent.expandToIndex(idx)
-                            }
-                        }
-                    }
+                controller: root.controller
+                settings: root.settings
+                liveCapture: root.liveCapture
+                packetBytes: root.packetBytes
+                wideLayout: cockpit.wideLayout
+                shortcutsEnabled: root.fits && !root.anyTextBarActive() && !root.anyModalOpen() && !root.controller.progressActive
+                onFollowStreamDialogRequested: root.openFollowStream()
+                onFieldActionRequested: (label, abbrev, filterExpr, value) => {
+                    fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.controller.filter.length > 0);
                 }
             }
         }
@@ -818,12 +506,14 @@ Terminal {
         liveCapture: root.liveCapture
         selectedStream: root.controller.selectedStream
         hasFilter: root.controller.filter.length > 0
+        isProgressActive: root.controller.progressActive
+        isProgressCancellable: root.controller.progressCancellable
         isFilterActive: filterBar.isFilterActive
         isFindActive: findBar.isInputActive
         isGoToActive: gotoBar.isInputActive
-        isResizeModeActive: workspace.resizeMode
-        isZoomed: workspace.zoomedPane !== null
-        following: packetsPaneContent.following
+        isResizeModeActive: workspaceDock.resizeMode
+        isZoomed: workspaceDock.isZoomed
+        following: workspaceDock.following
         modalActive: root.anyModalOpen()
 
         onActionTriggered: actionId => root.dispatchBottomBarAction(actionId)
@@ -843,7 +533,7 @@ Terminal {
         id: settingsPopup
         settings: root.settings
         onLayoutPresetSelected: preset => {
-            root.applyLayoutPreset(preset);
+            workspaceDock.applyLayoutPreset(preset);
         }
         onClosed: {
             Qt.callLater(root.ensurePaneFocus);
@@ -955,10 +645,7 @@ Terminal {
     Connections {
         target: root.controller
         function onMatchedFieldRequested(idx: var): void {
-            detailsPaneContent.expandToIndex(idx);
-            if (root.packetBytes.fieldStart >= 0 && root.packetBytes.fieldLength > 0) {
-                bytesPaneContent.scrollToLine(Math.floor(root.packetBytes.fieldStart / 16));
-            }
+            workspaceDock.revealMatchedField(idx);
         }
     }
 

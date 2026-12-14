@@ -321,7 +321,7 @@ file(WRITE "${CMAKE_BINARY_DIR}/wstui_qml_import_paths.txt" "${_wstui_export_qml
 
 list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
-set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml src/qml/ShortcutRegistry.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(wstui_core
     URI WiresharkTerminal
     SOURCES
@@ -341,7 +341,9 @@ qt_add_qml_module(wstui_core
     QML_FILES
         src/qml/Main.qml
         src/qml/LayoutMetrics.qml
+        src/qml/ShortcutRegistry.qml
         src/qml/Theme.qml
+        src/qml/components/ActionPill.qml
         src/qml/components/Box.qml
         src/qml/components/BottomBar.qml
         src/qml/components/CopyToast.qml
@@ -353,11 +355,17 @@ qt_add_qml_module(wstui_core
         src/qml/panes/PacketListPane.qml
         src/qml/panes/PacketDetailsPane.qml
         src/qml/panes/PacketBytesPane.qml
+        src/qml/panes/WorkspaceDock.qml
         src/qml/popups/FieldActionPopup.qml
+        src/qml/popups/FileDialogLists.qml
         src/qml/popups/FileDialogPopup.qml
         src/qml/popups/FilterSuggestionsPopup.qml
+        src/qml/popups/FollowStreamFooter.qml
+        src/qml/popups/FollowStreamHeader.qml
         src/qml/popups/FollowStreamPopup.qml
         src/qml/popups/HelpPopup.qml
+        src/qml/popups/SettingsCategoryRail.qml
+        src/qml/popups/SettingsOptionsPane.qml
         src/qml/popups/SettingsPopup.qml
         src/qml/popups/UnsavedCapturePopup.qml
         src/qml/themes/Base.qml

@@ -125,33 +125,14 @@ Popup {
                     clip: true
                 }
 
-                Item {
+                ActionPill {
                     id: closeButton
-                    Layout.preferredWidth: closeRow.implicitWidth
-                    Layout.minimumWidth: closeRow.implicitWidth
+                    Layout.preferredWidth: implicitWidth
+                    Layout.minimumWidth: implicitWidth
                     Layout.preferredHeight: 1
-
-                    Row {
-                        id: closeRow
-                        spacing: 1
-
-                        Text {
-                            text: qsTr("[Esc]")
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                            bold: true
-                        }
-                        Text {
-                            text: qsTr("Close")
-                            textFormat: Text.PlainText
-                            color: Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.close()
-                    }
+                    keyText: qsTr("[Esc]")
+                    labelText: qsTr("Close")
+                    onActivated: root.close()
                 }
             }
 
@@ -245,33 +226,15 @@ Popup {
                 height: 1
                 spacing: 2
 
-                Item {
+                ActionPill {
                     id: startButton
-                    Layout.preferredWidth: startRow.implicitWidth
-                    Layout.minimumWidth: startRow.implicitWidth
+                    Layout.preferredWidth: implicitWidth
+                    Layout.minimumWidth: implicitWidth
                     Layout.preferredHeight: 1
-
-                    Row {
-                        id: startRow
-                        spacing: 1
-
-                        Text {
-                            text: qsTr("[Enter]")
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                            bold: true
-                        }
-                        Text {
-                            text: qsTr("Start Capture")
-                            textFormat: Text.PlainText
-                            color: Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Qt.callLater(root.selectCurrent)
-                    }
+                    keyText: qsTr("[Enter]")
+                    labelText: qsTr("Start Capture")
+                    deferActivation: true
+                    onActivated: root.selectCurrent()
                 }
 
                 Text {
@@ -443,6 +406,11 @@ Popup {
                             points: itemDelegate.points
                             selected: itemDelegate.isSelected
                             selectedColor: Theme.selectedFg
+                            lowColor: Theme.sparkLow
+                            mediumColor: Theme.sparkMedium
+                            elevatedColor: Theme.sparkElevated
+                            highColor: Theme.sparkHigh
+                            criticalColor: Theme.sparkCritical
                         }
 
                         Text {

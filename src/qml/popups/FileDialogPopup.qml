@@ -235,44 +235,6 @@ Popup {
         }
     }
 
-    component ActionPill: Item {
-        id: pill
-        property string keyText: ""
-        property string labelText: ""
-        property color labelColor: Theme.textDim
-        property bool labelBold: false
-
-        signal activated
-
-        implicitWidth: pillRow.implicitWidth
-        implicitHeight: 1
-        width: pillRow.implicitWidth
-        height: 1
-
-        Row {
-            id: pillRow
-            spacing: 1
-
-            Text {
-                text: pill.keyText
-                textFormat: Text.PlainText
-                color: Theme.accentAmber
-                bold: true
-            }
-            Text {
-                text: pill.labelText
-                textFormat: Text.PlainText
-                color: pill.labelColor
-                bold: pill.labelBold
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: pill.activated()
-        }
-    }
-
     anchors.centerIn: parent
     width: Math.min(parent ? Math.max(40, parent.width - 4) : 84, 96)
     height: Math.min(parent ? Math.max(14, parent.height - 4) : 22, 26)
@@ -311,9 +273,9 @@ Popup {
         } else if (event.key === Qt.Key_Down) {
             root.selectNext();
         } else if (event.key === Qt.Key_PageUp) {
-            root.pageMove(-Math.max(1, fileListView.height - 1));
+            root.pageMove(-fileLists.pageStep);
         } else if (event.key === Qt.Key_PageDown) {
-            root.pageMove(Math.max(1, fileListView.height - 1));
+            root.pageMove(fileLists.pageStep);
         } else if (event.key === Qt.Key_Backspace && !pathInput.activeFocus && !root.showingRecent) {
             if (root.fileBrowser.goUp()) {
                 root.selectedIndex = 0;
@@ -737,10 +699,10 @@ Popup {
                             root.selectNext();
                             event.accepted = true;
                         } else if (event.key === Qt.Key_PageUp) {
-                            root.pageMove(-Math.max(1, fileListView.height - 1));
+                            root.pageMove(-fileLists.pageStep);
                             event.accepted = true;
                         } else if (event.key === Qt.Key_PageDown) {
-                            root.pageMove(Math.max(1, fileListView.height - 1));
+                            root.pageMove(fileLists.pageStep);
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                             if (!root.isSaveMode) {
@@ -782,177 +744,27 @@ Popup {
                 clip: true
             }
 
-            // Directory browser list
-            ListView {
-                id: fileListView
-                objectName: "fileListView"
-                visible: !root.showingRecent
+            FileDialogLists {
+                id: fileLists
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: listTopDivider.bottom
-                    bottom: inputDivider.top
+                    bottom: root.showingRecent ? bottomDivider.top : inputDivider.top
                 }
-                rightPadding: 1
-                clip: true
-                reuseItems: true
-                focusPolicy: Qt.NoFocus
-                model: root.fileBrowser
-                currentIndex: root.selectedIndex
-
-                delegate: Item {
-                    id: fileDelegate
-                    required property int index
-                    required property string name
-                    required property bool isDir
-                    required property bool isCapture
-                    required property string sizeFormatted
-
-                    readonly property bool isCurrent: fileDelegate.index === root.selectedIndex
-
-                    width: Math.max(1, fileListView.width - fileListView.rightPadding)
-                    height: 1
-
-                    Rectangle {
-                        anchors.fill: parent
-                        color: fileDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                    }
-
-                    RowLayout {
-                        anchors {
-                            fill: parent
-                            leftMargin: 2
-                            rightMargin: 2
-                        }
-                        spacing: 1
-
-                        Text {
-                            Layout.preferredWidth: 2
-                            Layout.minimumWidth: 2
-                            text: fileDelegate.isCurrent ? "▸ " : "  "
-                            textFormat: Text.PlainText
-                            color: Theme.selectedFg
-                            bold: true
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 0
-                            clip: true
-                            text: fileDelegate.name
-                            textFormat: Text.PlainText
-                            color: fileDelegate.isCurrent ? Theme.selectedFg : (fileDelegate.isDir ? Theme.accentCyan : (fileDelegate.isCapture ? Theme.accentGreen : Theme.textPrimary))
-                            bold: fileDelegate.isCurrent || fileDelegate.isDir || fileDelegate.isCapture
-                        }
-
-                        Text {
-                            Layout.minimumWidth: 10
-                            horizontalAlignment: Qt.AlignRight
-                            text: fileDelegate.sizeFormatted
-                            textFormat: Text.PlainText
-                            color: fileDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            root.selectedIndex = fileDelegate.index;
-                            root.activateBrowseRow(fileDelegate.index);
-                        }
-                    }
+                fileBrowser: root.fileBrowser
+                settings: root.settings
+                showingRecent: root.showingRecent
+                selectedIndex: root.selectedIndex
+                recentSelectedIndex: root.recentSelectedIndex
+                onBrowseRowActivated: row => {
+                    root.selectedIndex = row;
+                    root.activateBrowseRow(row);
                 }
-            }
-
-            // Recent files list (Open mode, Recent tab)
-            ListView {
-                id: recentListView
-                objectName: "recentListView"
-                visible: root.showingRecent
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: listTopDivider.bottom
-                    bottom: bottomDivider.top
+                onRecentRowActivated: row => {
+                    root.recentSelectedIndex = row;
+                    root.openSelectedRecent();
                 }
-                rightPadding: 1
-                clip: true
-                focusPolicy: Qt.NoFocus
-                model: root.settings.recentFiles
-                currentIndex: root.recentSelectedIndex
-
-                delegate: Item {
-                    id: recentDelegate
-                    required property int index
-                    required property string modelData
-
-                    readonly property bool isCurrent: recentDelegate.index === root.recentSelectedIndex
-                    readonly property bool existsOnDisk: root.fileBrowser.fileExists(recentDelegate.modelData)
-
-                    width: Math.max(1, recentListView.width - recentListView.rightPadding)
-                    height: 1
-
-                    Rectangle {
-                        anchors.fill: parent
-                        color: recentDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                    }
-
-                    RowLayout {
-                        anchors {
-                            fill: parent
-                            leftMargin: 2
-                            rightMargin: 2
-                        }
-                        spacing: 1
-
-                        Text {
-                            Layout.preferredWidth: 2
-                            Layout.minimumWidth: 2
-                            text: recentDelegate.isCurrent ? "▸ " : "  "
-                            textFormat: Text.PlainText
-                            color: Theme.selectedFg
-                            bold: true
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 0
-                            clip: true
-                            text: recentDelegate.modelData
-                            textFormat: Text.PlainText
-                            color: recentDelegate.isCurrent ? Theme.selectedFg : (recentDelegate.existsOnDisk ? Theme.accentGreen : Theme.textDim)
-                            bold: recentDelegate.isCurrent
-                        }
-
-                        Text {
-                            visible: !recentDelegate.existsOnDisk
-                            text: qsTr("[missing]")
-                            textFormat: Text.PlainText
-                            color: recentDelegate.isCurrent ? Theme.selectedFg : Theme.accentRed
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            root.recentSelectedIndex = recentDelegate.index;
-                            root.openSelectedRecent();
-                        }
-                    }
-                }
-            }
-
-            Text {
-                visible: root.showingRecent && root.settings.recentFiles.length === 0
-                anchors {
-                    left: parent.left
-                    top: listTopDivider.bottom
-                    leftMargin: 3
-                    topMargin: 1
-                }
-                text: qsTr("No recent capture files yet.")
-                textFormat: Text.PlainText
-                color: Theme.textDim
             }
         }
     }

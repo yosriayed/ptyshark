@@ -22,6 +22,10 @@ Popup {
     property bool isSelecting: false
     property bool nativeMouseMode: false
     property bool searchBarOpen: false
+    property bool exportBarOpen: false
+    property bool exportOverwritePending: false
+    property string exportPendingPath: ""
+    property bool pagingLoadPending: false
     property int lastClickRow: -1
     property double lastClickMs: 0
 
@@ -37,8 +41,13 @@ Popup {
         root.selectionLead = 0;
         root.isSelecting = false;
         root.searchBarOpen = false;
+        root.exportBarOpen = false;
+        root.exportOverwritePending = false;
+        root.exportPendingPath = "";
+        root.pagingLoadPending = false;
         root.lastClickRow = -1;
-        searchInput.text = "";
+        headerArea.searchInputItem.text = "";
+        headerArea.exportInputItem.text = "";
         streamListView.currentIndex = 0;
         streamListView.contentY = 0;
         root.open();
@@ -49,20 +58,59 @@ Popup {
         if (root.followModel.loading) {
             return;
         }
+        root.closeExport();
         root.searchBarOpen = true;
-        searchInput.text = root.followModel.searchQuery;
-        searchInput.focus = true;
-        searchInput.selectAll();
+        headerArea.searchInputItem.text = root.followModel.searchQuery;
+        headerArea.searchInputItem.focus = true;
+        headerArea.searchInputItem.selectAll();
     }
 
     function closeSearch(clearHighlight: bool): void {
         root.searchBarOpen = false;
-        searchInput.focus = false;
+        headerArea.searchInputItem.focus = false;
         if (clearHighlight) {
             root.followModel.clearSearch();
-            searchInput.text = "";
+            headerArea.searchInputItem.text = "";
         }
         root.forceActiveFocus();
+    }
+
+    function openExport(): void {
+        if (root.followModel.loading || root.followModel.exporting || !root.followModel.valid) {
+            return;
+        }
+        root.closeSearch(false);
+        root.exportOverwritePending = false;
+        root.exportPendingPath = "";
+        root.exportBarOpen = true;
+        headerArea.exportInputItem.text = root.followModel.defaultExportFilename();
+        headerArea.exportInputItem.focus = true;
+        headerArea.exportInputItem.selectAll();
+    }
+
+    function closeExport(): void {
+        root.exportBarOpen = false;
+        root.exportOverwritePending = false;
+        root.exportPendingPath = "";
+        headerArea.exportInputItem.focus = false;
+        root.forceActiveFocus();
+    }
+
+    function submitExport(path: string, allowOverwrite: bool): void {
+        const trimmed = (path || "").trim();
+        if (trimmed.length === 0) {
+            root.followModel.statusMessage = qsTr("Enter a destination file path");
+            return;
+        }
+        root.exportPendingPath = trimmed;
+        root.followModel.exportStream(trimmed, allowOverwrite);
+    }
+
+    function loadMoreLines(): void {
+        if (root.followModel.canLoadMore) {
+            root.pagingLoadPending = true;
+            root.followModel.loadMoreLines();
+        }
     }
 
     function jumpToLine(row: int): void {
@@ -231,44 +279,6 @@ Popup {
         copyTextOrReport(root.followModel.textForRow(idx), qsTr("Selected line is empty"));
     }
 
-    component ActionPill: Item {
-        id: pill
-        property string keyText: ""
-        property string labelText: ""
-        property color labelColor: Theme.textDim
-        property bool labelBold: false
-
-        signal activated
-
-        implicitWidth: pillRow.implicitWidth
-        implicitHeight: 1
-        width: pillRow.implicitWidth
-        height: 1
-
-        Row {
-            id: pillRow
-            spacing: 1
-
-            Text {
-                text: pill.keyText
-                textFormat: Text.PlainText
-                color: Theme.accentAmber
-                bold: true
-            }
-            Text {
-                text: pill.labelText
-                textFormat: Text.PlainText
-                color: pill.labelColor
-                bold: pill.labelBold
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: pill.activated()
-        }
-    }
-
     anchors.centerIn: parent
     width: parent ? Math.max(20, parent.width - 4) : 76
     height: parent ? Math.max(10, parent.height - 4) : 20
@@ -291,12 +301,29 @@ Popup {
         root.selectionLead = 0;
         root.isSelecting = false;
         root.searchBarOpen = false;
-        searchInput.text = "";
+        root.exportBarOpen = false;
+        root.exportOverwritePending = false;
+        root.exportPendingPath = "";
+        root.pagingLoadPending = false;
+        headerArea.searchInputItem.text = "";
+        headerArea.exportInputItem.text = "";
         root.followModel.close();
     }
 
     Keys.onPressed: event => {
-        if (root.searchBarOpen && searchInput.activeFocus) {
+        if (root.searchBarOpen && headerArea.searchInputItem.activeFocus) {
+            return;
+        }
+        if (root.exportBarOpen && headerArea.exportInputItem.activeFocus && !root.exportOverwritePending) {
+            return;
+        }
+        if (root.exportOverwritePending) {
+            if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                root.submitExport(root.exportPendingPath, true);
+            } else if (event.key === Qt.Key_N || event.key === Qt.Key_Escape) {
+                root.closeExport();
+            }
+            event.accepted = true;
             return;
         }
         if (root.followModel.loading && event.key !== Qt.Key_Escape && event.key !== Qt.Key_M) {
@@ -309,7 +336,9 @@ Popup {
         const cur = shift ? root.selectionLead : streamListView.currentIndex;
 
         if (event.key === Qt.Key_Escape) {
-            if (root.searchBarOpen) {
+            if (root.exportBarOpen) {
+                root.closeExport();
+            } else if (root.searchBarOpen) {
                 root.closeSearch(false);
             } else if (root.followModel.searchQuery.length > 0) {
                 root.followModel.clearSearch();
@@ -321,6 +350,10 @@ Popup {
             }
         } else if (event.key === Qt.Key_Slash) {
             root.openSearch();
+        } else if (event.key === Qt.Key_E && !ctrl) {
+            root.openExport();
+        } else if (event.key === Qt.Key_L && !ctrl && root.followModel.canLoadMore) {
+            root.loadMoreLines();
         } else if (event.key === Qt.Key_N && !ctrl && root.followModel.searchQuery.length > 0) {
             root.stepSearch(!(shift || event.text === "N"));
         } else if (event.key === Qt.Key_P && !ctrl && root.hasMultipleProtocols) {
@@ -391,7 +424,14 @@ Popup {
             if (!root.visible) {
                 return;
             }
+            const wasPaging = root.pagingLoadPending;
+            root.pagingLoadPending = false;
             if (isSameStream) {
+                if (wasPaging && previousCount > 0 && newCount > previousCount) {
+                    const targetRow = Math.min(newCount - 1, Math.max(0, previousCount - 1));
+                    root.jumpToLine(targetRow);
+                    return;
+                }
                 const prevBottom = Math.max(0, previousCount - streamListView.height);
                 const wasAtBottom = (streamListView.currentIndex >= previousCount - 2) || (streamListView.contentY >= prevBottom);
                 if (wasAtBottom && newCount > previousCount) {
@@ -406,6 +446,21 @@ Popup {
                 root.selectionLead = 0;
                 root.isSelecting = false;
                 streamListView.contentY = 0;
+            }
+        }
+        function onExportFinished(ok: bool, exists: bool, path: string, message: string): void {
+            if (!root.visible) {
+                return;
+            }
+            if (ok) {
+                root.closeExport();
+            } else if (exists) {
+                root.exportOverwritePending = true;
+                root.exportPendingPath = path.length > 0 ? path : headerArea.exportInputItem.text.trim();
+                root.forceActiveFocus();
+            } else {
+                root.exportOverwritePending = false;
+                root.followModel.statusMessage = message;
             }
         }
     }
@@ -431,7 +486,6 @@ Popup {
             id: innerArea
             anchors.fill: parent
 
-            // Interior title bar
             RowLayout {
                 id: titleBar
                 anchors {
@@ -493,7 +547,6 @@ Popup {
                 }
             }
 
-            // Header hairline divider
             Text {
                 id: topDivider
                 anchors {
@@ -508,8 +561,7 @@ Popup {
                 clip: true
             }
 
-            // Stream metadata & interactive controls strip
-            Column {
+            FollowStreamHeader {
                 id: headerArea
                 anchors {
                     left: parent.left
@@ -518,180 +570,38 @@ Popup {
                     leftMargin: 2
                     rightMargin: 2
                 }
-                spacing: 0
-
-                RowLayout {
-                    width: parent.width
-                    height: 1
-                    spacing: 2
-
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 0
-                        text: (root.followModel.clientEndpoint.length > 0 ? root.followModel.clientEndpoint : qsTr("Client")) + " ⇄ " + (root.followModel.serverEndpoint.length > 0 ? root.followModel.serverEndpoint : qsTr("Server"))
-                        textFormat: Text.PlainText
-                        color: Theme.textPrimary
-                        bold: true
-                        clip: true
+                followModel: root.followModel
+                hasMultipleProtocols: root.hasMultipleProtocols
+                nativeMouseMode: root.nativeMouseMode
+                searchBarOpen: root.searchBarOpen
+                exportBarOpen: root.exportBarOpen
+                exportOverwritePending: root.exportOverwritePending
+                exportPendingPath: root.exportPendingPath
+                onCycleProtocolRequested: root.cycleProtocol()
+                onToggleDirectionRequested: root.toggleDirection()
+                onToggleFormatRequested: root.toggleFormat()
+                onNextStreamRequested: root.nextStream()
+                onToggleMouseModeRequested: root.toggleMouseMode()
+                onSearchTextEdited: text => root.followModel.setSearchQuery(text)
+                onSearchSubmitted: (text, backwards) => {
+                    const first = root.followModel.setSearchQuery(text);
+                    if (first >= 0) {
+                        if (backwards) {
+                            root.stepSearch(false);
+                        } else {
+                            root.jumpToLine(first);
+                            root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
+                        }
+                    } else if (text.length > 0) {
+                        root.followModel.statusMessage = qsTr("No matches");
                     }
-
-                    Row {
-                        spacing: 1
-
-                        Text {
-                            visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
-                            text: qsTr("Client: %1 B").arg(root.followModel.clientBytes)
-                            textFormat: Text.PlainText
-                            color: Theme.accentCyan
-                        }
-
-                        Text {
-                            visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
-                            text: "·"
-                            textFormat: Text.PlainText
-                            color: Theme.divLine
-                        }
-
-                        Text {
-                            visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
-                            text: qsTr("Server: %1 B").arg(root.followModel.serverBytes)
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                        }
-
-                        Text {
-                            visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
-                            text: "·"
-                            textFormat: Text.PlainText
-                            color: Theme.divLine
-                        }
-
-                        Text {
-                            visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
-                            text: qsTr("Total: %1 B").arg(root.followModel.totalBytes)
-                            textFormat: Text.PlainText
-                            color: Theme.textDim
-                        }
-                    }
+                    root.closeSearch(false);
                 }
-
-                Row {
-                    width: parent.width
-                    height: 1
-                    clip: true
-                    spacing: headerArea.width >= 82 ? 2 : 1
-
-                    ActionPill {
-                        visible: root.hasMultipleProtocols
-                        keyText: "[P]"
-                        labelText: {
-                            const idx = root.followModel.availableProtocols.indexOf(root.followModel.proto);
-                            const pos = (idx >= 0 ? idx + 1 : 1) + "/" + root.followModel.availableProtocols.length;
-                            return root.followModel.proto + " (" + pos + ")";
-                        }
-                        labelColor: Theme.accentGreen
-                        labelBold: true
-                        onActivated: root.cycleProtocol()
-                    }
-
-                    ActionPill {
-                        keyText: "[D]"
-                        labelText: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
-                        labelColor: Theme.hiFg
-                        labelBold: true
-                        onActivated: root.toggleDirection()
-                    }
-
-                    ActionPill {
-                        keyText: "[H]"
-                        labelText: root.followModel.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
-                        labelColor: Theme.hiFg
-                        labelBold: true
-                        onActivated: root.toggleFormat()
-                    }
-
-                    ActionPill {
-                        keyText: "[←→]"
-                        labelText: root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId)
-                        labelColor: Theme.accentCyan
-                        onActivated: root.nextStream()
-                    }
-
-                    ActionPill {
-                        keyText: "[M]"
-                        labelText: qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
-                        labelColor: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
-                        labelBold: true
-                        onActivated: root.toggleMouseMode()
-                    }
-                }
-
-                // Inline in-stream search row (toggled with '/')
-                RowLayout {
-                    id: streamSearchRow
-                    width: parent.width
-                    height: visible ? 1 : 0
-                    visible: root.searchBarOpen
-                    spacing: 1
-
-                    Text {
-                        Layout.minimumWidth: implicitWidth
-                        text: qsTr("Search:")
-                        textFormat: Text.PlainText
-                        color: Theme.accentCyan
-                        bold: true
-                    }
-
-                    TextInput {
-                        id: searchInput
-                        objectName: "followSearchInput"
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 0
-                        Layout.minimumWidth: 10
-                        Layout.preferredHeight: 1
-                        color: Theme.title
-                        cursorVisible: true
-                        placeholderText: qsTr("Find text in stream… (Enter to jump, Esc to close)")
-
-                        onTextChanged: {
-                            if (root.searchBarOpen) {
-                                root.followModel.setSearchQuery(text);
-                            }
-                        }
-
-                        Keys.onPressed: event => {
-                            const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
-                            if (event.key === Qt.Key_Escape) {
-                                root.closeSearch(false);
-                                event.accepted = true;
-                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                const first = root.followModel.setSearchQuery(searchInput.text);
-                                if (first >= 0) {
-                                    if (shift) {
-                                        root.stepSearch(false);
-                                    } else {
-                                        root.jumpToLine(first);
-                                        root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
-                                    }
-                                } else if (searchInput.text.length > 0) {
-                                    root.followModel.statusMessage = qsTr("No matches");
-                                }
-                                root.closeSearch(false);
-                                event.accepted = true;
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: root.followModel.searchQuery.length === 0 ? "" : (root.followModel.searchMatchCount > 0 ? qsTr("%1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount) : qsTr("0 matches"))
-                        textFormat: Text.PlainText
-                        color: root.followModel.searchMatchCount > 0 ? Theme.accentGreen : Theme.accentRed
-                        bold: true
-                    }
-                }
+                onSearchClosed: root.closeSearch(false)
+                onExportSubmitted: (path, allowOverwrite) => root.submitExport(path, allowOverwrite)
+                onExportClosed: root.closeExport()
             }
 
-            // Hairline divider separating controls from stream body
             Text {
                 id: bodyDivider
                 anchors {
@@ -706,8 +616,7 @@ Popup {
                 clip: true
             }
 
-            // Interior footer bar
-            RowLayout {
+            FollowStreamFooter {
                 id: footerBar
                 anchors {
                     left: parent.left
@@ -716,76 +625,26 @@ Popup {
                     leftMargin: 2
                     rightMargin: 2
                 }
-                height: 1
-                spacing: 2
-
-                Row {
-                    id: footerActionsRow
-                    Layout.minimumWidth: footerActionsRow.implicitWidth
-                    Layout.preferredHeight: 1
-                    spacing: innerArea.width >= 88 ? 2 : 1
-
-                    ActionPill {
-                        visible: !root.followModel.loading
-                        keyText: qsTr("[Enter]")
-                        labelText: innerArea.width >= 96 ? qsTr("Apply Filter") : qsTr("Apply")
-                        onActivated: root.applyFilterAndClose()
-                    }
-
-                    ActionPill {
-                        visible: !root.followModel.loading
-                        keyText: "[Y]"
-                        labelText: root.hasMultiSelection ? qsTr("Copy Sel (%1L)").arg(root.selectionCount) : qsTr("Copy Stream")
-                        onActivated: {
-                            if (root.hasMultiSelection) {
-                                root.copySelection();
-                            } else {
-                                root.copyStream();
-                            }
-                        }
-                    }
-
-                    ActionPill {
-                        visible: !root.followModel.loading
-                        keyText: "[/]"
-                        labelText: qsTr("Find")
-                        onActivated: root.openSearch()
-                    }
-
-                    ActionPill {
-                        visible: !root.followModel.loading && innerArea.width >= 80
-                        keyText: "[J]"
-                        labelText: qsTr("Pkt")
-                        onActivated: root.jumpToPacketForRow(streamListView.currentIndex)
-                    }
-
-                    ActionPill {
-                        visible: !root.followModel.loading && (!root.hasMultiSelection || innerArea.width >= 96) && innerArea.width >= 96
-                        keyText: "[⇧Y]"
-                        labelText: qsTr("Line")
-                        onActivated: root.copyCurrentLine()
-                    }
-
-                    Text {
-                        visible: !root.followModel.loading && !root.hasMultiSelection && innerArea.width >= 112
-                        text: qsTr("⇧↑↓ Select")
-                        textFormat: Text.PlainText
-                        color: Theme.textDim
+                followModel: root.followModel
+                hasMultiSelection: root.hasMultiSelection
+                selectionCount: root.selectionCount
+                currentIndex: streamListView.currentIndex
+                containerWidth: innerArea.width
+                onApplyFilterRequested: root.applyFilterAndClose()
+                onCopyRequested: {
+                    if (root.hasMultiSelection) {
+                        root.copySelection();
+                    } else {
+                        root.copyStream();
                     }
                 }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    horizontalAlignment: Qt.AlignRight
-                    clip: true
-                    text: root.followModel.loading ? qsTr("Loading stream…") : (root.followModel.statusMessage.length > 0 ? root.followModel.statusMessage : (root.hasMultiSelection ? qsTr("Selected %1 lines").arg(root.selectionCount) : (root.followModel.count > 0 ? qsTr("Line %1/%2").arg(streamListView.currentIndex + 1).arg(root.followModel.count) : "")))
-                    textFormat: Text.PlainText
-                    color: root.followModel.statusMessage.length > 0 ? Theme.accentGreen : ((root.hasMultiSelection || root.followModel.loading) ? Theme.accentAmber : Theme.hiFg)
-                }
+                onFindRequested: root.openSearch()
+                onExportRequested: root.openExport()
+                onLoadMoreRequested: root.loadMoreLines()
+                onJumpToPacketRequested: root.jumpToPacketForRow(streamListView.currentIndex)
+                onCopyLineRequested: root.copyCurrentLine()
             }
 
-            // Footer hairline divider
             Text {
                 id: bottomDivider
                 anchors {
