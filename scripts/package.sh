@@ -51,7 +51,7 @@ BUILD_TSHARK=OFF \
 "${SCRIPT_DIR}/build.sh" "${WIRESHARK_SRC}" "${BUILD_DIR}" \
     -DENABLE_WERROR=OFF \
     -DENABLE_WIRESHARK_TUI_TESTS=OFF \
-    "${EXTRA_ARGS[@]}"
+    ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 RUN_DIR="${BUILD_DIR}/run"
 if [[ ! -x "${RUN_DIR}/wstui" ]]; then
@@ -78,6 +78,8 @@ EOF
 # Runtime Wireshark data files (coloring_rules.jsonc, wka, dfilters, radius/, etc.)
 if [[ -d "${RUN_DIR}/share/wireshark" ]]; then
     cp -a "${RUN_DIR}/share/wireshark/." "${STAGE_DIR}/share/wireshark/"
+elif [[ -d "${RUN_DIR}/Wireshark.app/Contents/Resources/share/wireshark" ]]; then
+    cp -a "${RUN_DIR}/Wireshark.app/Contents/Resources/share/wireshark/." "${STAGE_DIR}/share/wireshark/"
 fi
 
 # Copy QmlTui QML modules (excluding build artifacts)
@@ -95,16 +97,21 @@ fi
 
 # Locate Qt's QML install directory and copy QtQml module (qmldir + plugin)
 QT_QML_DIR=""
-for tool in "${QT_QMAKE:-}" qtpaths6 qtpaths qmake6 qmake; do
-    [[ -z "${tool}" ]] && continue
-    if command -v "${tool}" >/dev/null 2>&1; then
-        case "$(basename "${tool}")" in
-            qtpaths*) QT_QML_DIR="$("${tool}" --query QT_INSTALL_QML 2>/dev/null || true)" ;;
-            qmake*)   QT_QML_DIR="$("${tool}" -query QT_INSTALL_QML 2>/dev/null || true)" ;;
-        esac
-        [[ -n "${QT_QML_DIR}" && -d "${QT_QML_DIR}/QtQml" ]] && break
-    fi
-done
+if [[ -n "${QT_ROOT_DIR:-}" && -d "${QT_ROOT_DIR}/qml/QtQml" ]]; then
+    QT_QML_DIR="${QT_ROOT_DIR}/qml"
+fi
+if [[ -z "${QT_QML_DIR}" ]]; then
+    for tool in "${QT_QMAKE:-}" "${QT_ROOT_DIR:-}/bin/qtpaths6" "${QT_ROOT_DIR:-}/bin/qmake6" qtpaths6 qtpaths qmake6 qmake; do
+        [[ -z "${tool}" || "${tool}" == "/bin/qtpaths6" || "${tool}" == "/bin/qmake6" ]] && continue
+        if command -v "${tool}" >/dev/null 2>&1 || [[ -x "${tool}" ]]; then
+            case "$(basename "${tool}")" in
+                qtpaths*) QT_QML_DIR="$("${tool}" --query QT_INSTALL_QML 2>/dev/null || true)" ;;
+                qmake*)   QT_QML_DIR="$("${tool}" -query QT_INSTALL_QML 2>/dev/null || true)" ;;
+            esac
+            [[ -n "${QT_QML_DIR}" && -d "${QT_QML_DIR}/QtQml" ]] && break
+        fi
+    done
+fi
 
 if [[ -z "${QT_QML_DIR}" || ! -d "${QT_QML_DIR}/QtQml" ]]; then
     echo "Could not locate Qt6 QtQml directory (set QT_QMAKE or ensure qmake6/qtpaths6 is in PATH)." >&2
@@ -212,11 +219,13 @@ if [[ "${OS}" == "linux" ]]; then
     fi
 elif [[ "${OS}" == "darwin" ]]; then
     echo "==> Collecting macOS dylib/framework dependencies..."
-    python3 - "${STAGE_DIR}" "${RUN_DIR}" <<'PYEOF'
+    python3 - "${STAGE_DIR}" "${RUN_DIR}" "${BUILD_DIR}" "${QT_QML_DIR}" <<'PYEOF'
 import os, shutil, subprocess, sys
 
 stage = os.path.abspath(sys.argv[1])
 run_dir = os.path.abspath(sys.argv[2])
+build_dir = os.path.abspath(sys.argv[3])
+qt_qml_dir = os.path.abspath(sys.argv[4])
 lib_dir = os.path.join(stage, "lib")
 
 def otool_deps(path):
@@ -228,50 +237,119 @@ def otool_deps(path):
             deps.append(dep)
     return deps
 
+def otool_id(path):
+    out = subprocess.check_output(["otool", "-D", path], text=True)
+    lines = [line.strip() for line in out.splitlines()[1:] if line.strip()]
+    return lines[0] if lines else None
+
+def otool_rpaths(path, orig_dir):
+    if not path or not os.path.exists(path):
+        return []
+    out = subprocess.check_output(["otool", "-l", path], text=True)
+    rpaths = []
+    in_rpath = False
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("cmd "):
+            in_rpath = (s == "cmd LC_RPATH")
+        elif in_rpath and s.startswith("path "):
+            val = s[len("path "):].rsplit(" (offset ", 1)[0].strip()
+            if val == "@loader_path":
+                val = orig_dir
+            elif val.startswith("@loader_path/"):
+                val = os.path.normpath(os.path.join(orig_dir, val[len("@loader_path/"):]))
+            elif val == "@executable_path":
+                val = run_dir
+            elif val.startswith("@executable_path/"):
+                val = os.path.normpath(os.path.join(run_dir, val[len("@executable_path/"):]))
+            if os.path.isdir(val) and val not in rpaths:
+                rpaths.append(val)
+            in_rpath = False
+    return rpaths
+
 def is_system(dep):
     return dep.startswith("/usr/lib/") or dep.startswith("/System/Library/")
 
-def resolve_dep(dep, loader_path):
+qt_lib_dirs = []
+if os.environ.get("QT_ROOT_DIR"):
+    cand = os.path.join(os.environ["QT_ROOT_DIR"], "lib")
+    if os.path.isdir(cand):
+        qt_lib_dirs.append(cand)
+for tool in ("qtpaths6", "qmake6", "qmake"):
+    if shutil.which(tool):
+        try:
+            ql = subprocess.check_output(
+                [tool, "--query" if "qtpaths" in tool else "-query", "QT_INSTALL_LIBS"],
+                text=True
+            ).strip()
+            if os.path.isdir(ql) and ql not in qt_lib_dirs:
+                qt_lib_dirs.append(ql)
+        except Exception:
+            pass
+
+root_rpaths = []
+for root_bin in (os.path.join(run_dir, "wstui"), os.path.join(run_dir, "dumpcap")):
+    for rp in otool_rpaths(root_bin, run_dir):
+        if rp not in root_rpaths:
+            root_rpaths.append(rp)
+
+fallback_dirs = [run_dir] + qt_lib_dirs + ["/opt/homebrew/lib", "/usr/local/lib"]
+
+def resolve_dep(dep, orig_file, extra_rpaths):
+    orig_dir = os.path.dirname(orig_file) if orig_file else run_dir
     if dep.startswith("@rpath/"):
         rel = dep[len("@rpath/"):]
-        candidates = [
-            os.path.join(run_dir, rel),
-            os.path.join(run_dir, os.path.basename(rel)),
-        ]
-        # Also query Qt lib dir if available
-        for tool in ("qtpaths6", "qmake6", "qmake"):
-            if shutil.which(tool):
-                try:
-                    qt_libs = subprocess.check_output(
-                        [tool, "--query" if "qtpaths" in tool else "-query", "QT_INSTALL_LIBS"],
-                        text=True
-                    ).strip()
-                    candidates.append(os.path.join(qt_libs, rel))
-                except Exception:
-                    pass
-                break
-        for c in candidates:
-            if os.path.exists(c):
-                return os.path.realpath(c)
+        search_dirs = []
+        for d in extra_rpaths + root_rpaths + [orig_dir] + fallback_dirs:
+            if d and d not in search_dirs:
+                search_dirs.append(d)
+        for d in search_dirs:
+            for c in (os.path.join(d, rel), os.path.join(d, os.path.basename(rel))):
+                if os.path.isfile(c):
+                    return os.path.realpath(c)
         return None
     if dep.startswith("@loader_path/"):
-        c = os.path.join(os.path.dirname(loader_path), dep[len("@loader_path/"):])
-        return os.path.realpath(c) if os.path.exists(c) else None
+        rel = dep[len("@loader_path/"):]
+        for base_dir in (orig_dir, run_dir):
+            c = os.path.normpath(os.path.join(base_dir, rel))
+            if os.path.isfile(c):
+                return os.path.realpath(c)
+        c = os.path.join(run_dir, os.path.basename(rel))
+        return os.path.realpath(c) if os.path.isfile(c) else None
     if dep.startswith("@executable_path/"):
-        c = os.path.join(run_dir, dep[len("@executable_path/"):])
-        return os.path.realpath(c) if os.path.exists(c) else None
-    return os.path.realpath(dep) if os.path.exists(dep) else None
+        rel = dep[len("@executable_path/"):]
+        for c in (os.path.normpath(os.path.join(run_dir, rel)), os.path.join(run_dir, os.path.basename(rel))):
+            if os.path.isfile(c):
+                return os.path.realpath(c)
+        return None
+    return os.path.realpath(dep) if os.path.isfile(dep) else None
 
-queue = [os.path.join(stage, "bin", "wstui")]
+queue = []
+orig_path = {}
+
+def enqueue(staged_file, source_file):
+    queue.append(staged_file)
+    orig_path[staged_file] = os.path.realpath(source_file) if os.path.exists(source_file) else source_file
+
+enqueue(os.path.join(stage, "bin", "wstui"), os.path.join(run_dir, "wstui"))
 if os.path.exists(os.path.join(stage, "bin", "dumpcap")):
-    queue.append(os.path.join(stage, "bin", "dumpcap"))
-for root, _, files in os.walk(os.path.join(stage, "qml")):
+    enqueue(os.path.join(stage, "bin", "dumpcap"), os.path.join(run_dir, "dumpcap"))
+
+qml_stage = os.path.join(stage, "qml")
+for root, _, files in os.walk(qml_stage):
     for f in files:
         if f.endswith(".dylib") or f.endswith(".so"):
-            queue.append(os.path.join(root, f))
+            staged = os.path.join(root, f)
+            rel = os.path.relpath(staged, qml_stage)
+            if rel.startswith("QtQml" + os.sep):
+                src = os.path.join(qt_qml_dir, rel)
+            else:
+                src = os.path.join(build_dir, "qml", rel)
+            enqueue(staged, src)
 
 seen_files = set()
 copied = {}
+unresolved = []
 
 while queue:
     target = queue.pop(0)
@@ -281,28 +359,64 @@ while queue:
     os.chmod(target, 0o755)
     rel_to_lib = os.path.relpath(lib_dir, os.path.dirname(target))
     loader_prefix = "@loader_path" if rel_to_lib == "." else f"@loader_path/{rel_to_lib}"
+    own_id = otool_id(target)
+    target_orig = orig_path.get(target, target)
+    target_rpaths = otool_rpaths(target_orig, os.path.dirname(target_orig))
 
     for dep in otool_deps(target):
         if is_system(dep):
             continue
-        if os.path.basename(dep) == os.path.basename(target) and not dep.startswith("@"):
+        if own_id and dep == own_id:
             continue
-        resolved = resolve_dep(dep, target)
+        if dep.startswith("@loader_path/"):
+            staged_cand = os.path.normpath(os.path.join(os.path.dirname(target), dep[len("@loader_path/"):]))
+            if os.path.isfile(staged_cand) and staged_cand.startswith(stage + os.sep):
+                continue
+        resolved = resolve_dep(dep, target_orig, target_rpaths)
         if not resolved:
+            unresolved.append((target, dep))
             continue
         base = os.path.basename(resolved)
         dest = os.path.join(lib_dir, base)
         if base not in copied:
             shutil.copy2(resolved, dest)
             os.chmod(dest, 0o755)
-            subprocess.run(["install_name_tool", "-id", f"@loader_path/{base}", dest], check=False)
+            subprocess.run(["install_name_tool", "-id", f"@loader_path/{base}", dest], check=True)
             copied[base] = dest
+            orig_path[dest] = resolved
             queue.append(dest)
-        subprocess.run(["install_name_tool", "-change", dep, f"{loader_prefix}/{base}", target], check=False)
+        new_ref = f"{loader_prefix}/{base}"
+        if dep != new_ref:
+            subprocess.run(["install_name_tool", "-change", dep, new_ref, target], check=True)
+
+if unresolved:
+    print("error: unresolved non-system macOS dependencies:", file=sys.stderr)
+    for t, d in unresolved:
+        print(f"  {os.path.relpath(t, stage)} -> {d}", file=sys.stderr)
+    sys.exit(1)
+
+# Verify no non-system external dependencies remain
+bad_refs = []
+for path in sorted(seen_files):
+    own_id = otool_id(path)
+    for dep in otool_deps(path):
+        if is_system(dep) or (own_id and dep == own_id):
+            continue
+        if dep.startswith("@loader_path/"):
+            resolved_staged = os.path.normpath(os.path.join(os.path.dirname(path), dep[len("@loader_path/"):]))
+            if os.path.isfile(resolved_staged) and resolved_staged.startswith(stage + os.sep):
+                continue
+        bad_refs.append((path, dep))
+
+if bad_refs:
+    print("error: non-relocatable macOS library references remain:", file=sys.stderr)
+    for t, d in bad_refs:
+        print(f"  {os.path.relpath(t, stage)} -> {d}", file=sys.stderr)
+    sys.exit(1)
 
 # Re-sign ad-hoc after install_name_tool edits (required on Apple Silicon)
-for path in seen_files:
-    subprocess.run(["codesign", "--force", "--sign", "-", path], check=False)
+for path in sorted(seen_files):
+    subprocess.run(["codesign", "--force", "--sign", "-", path], check=True)
 PYEOF
 fi
 

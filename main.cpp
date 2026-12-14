@@ -230,10 +230,14 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName("wstui");
 
+    const QString canonicalExePath = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+    const QString appDir = canonicalExePath.isEmpty()
+        ? QCoreApplication::applicationDirPath()
+        : QFileInfo(canonicalExePath).absolutePath();
+
     // Support relocatable/bundled installs (e.g., <prefix>/bin/wstui with
     // ../share/wireshark): auto-point WIRESHARK_DATA_DIR when unset.
     if (qEnvironmentVariableIsEmpty("WIRESHARK_DATA_DIR")) {
-        const QString appDir = QCoreApplication::applicationDirPath();
         const QStringList candidates = {
             QDir::cleanPath(QDir(appDir).filePath(QStringLiteral("../share/wireshark"))),
             QDir::cleanPath(QDir(appDir).filePath(QStringLiteral("share/wireshark"))),
@@ -420,7 +424,9 @@ int main(int argc, char **argv)
         return reportStartupError(2, QStringLiteral("Missing -r with --inspect"));
     }
 
-    const QByteArray executablePath = QCoreApplication::applicationFilePath().toUtf8();
+    const QByteArray executablePath = (canonicalExePath.isEmpty()
+        ? QCoreApplication::applicationFilePath()
+        : canonicalExePath).toUtf8();
     CaptureController controller;
     controller.setLogPath(logPath);
     if (!controller.initialize(executablePath.isEmpty() ? argv[0] : executablePath.constData(), !isFollowWorker)) {
@@ -595,7 +601,7 @@ int main(int argc, char **argv)
         bool addedLocalQmlPath = false;
         {
             const QString bundledQmlDir = QDir::cleanPath(
-                QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../qml")));
+                QDir(appDir).filePath(QStringLiteral("../qml")));
             if (QDir(bundledQmlDir).exists(QStringLiteral("QmlTui/qmldir"))) {
                 engine.addImportPath(bundledQmlDir);
                 addedLocalQmlPath = true;
@@ -604,7 +610,7 @@ int main(int argc, char **argv)
 #ifdef WIRESHARK_TUI_INSTALLED_QML_REL_PATH
         if (!addedLocalQmlPath) {
             const QString installedQmlDir = QDir::cleanPath(
-                QDir(QCoreApplication::applicationDirPath())
+                QDir(appDir)
                     .filePath(QStringLiteral(WIRESHARK_TUI_INSTALLED_QML_REL_PATH)));
             if (QDir(installedQmlDir).exists()) {
                 engine.addImportPath(installedQmlDir);

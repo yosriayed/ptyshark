@@ -37,6 +37,11 @@ else
 fi
 
 EXTRA_CMAKE_ARGS=()
+# On macOS, build flat run/wstui, run/dumpcap, run/share/wireshark layout
+# instead of Wireshark.app unless the caller explicitly overrides it.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    EXTRA_CMAKE_ARGS+=("-DENABLE_APPLICATION_BUNDLE=OFF")
+fi
 # If sibling local QmlTui checkouts exist and caller didn't override, use them.
 if [[ -z "${QMLTUI_DIR:-}" && -d "${TUI_DIR}/../qmltui/qmltui" ]]; then
     EXTRA_CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QMLTUI=${TUI_DIR}/../qmltui/qmltui")
@@ -73,8 +78,8 @@ cmake -S "${WIRESHARK_SRC}" -B "${BUILD_DIR}" -G Ninja \
     -DBUILD_wifidump=OFF \
     -DBUILD_etwdump=OFF \
     -DCMAKE_PROJECT_INCLUDE="${TUI_DIR}/cmake/wireshark-hook.cmake" \
-    "${EXTRA_CMAKE_ARGS[@]}" \
-    "$@"
+    ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
+    ${1+"$@"}
 
 TARGETS=(wstui dumpcap)
 if [[ "${BUILD_TSHARK}" == "ON" ]]; then
