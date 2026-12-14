@@ -104,6 +104,25 @@ function main(app) {
     app.press("0", ["Alt"]);
     app.expectText("Layout reset to Auto");
 
+    // BottomBar mouse clicks: actions that rebuild BottomBar's Repeater must not synchronously
+    // delete the active ShortcutBadge delegate during its onClicked signal handler.
+    app.clickText("/ Filter");
+    app.expectText("Enter Apply Filter");
+    app.clickText("Esc Cancel");
+    app.expectText("/ Filter");
+    app.clickText("Z Zoom");
+    app.expectText("Z Unzoom");
+    app.clickText("Z Unzoom");
+    app.expectText("Z Zoom");
+    app.clickText("O Settings");
+    app.expectText("UI Theme:");
+    app.press("Escape");
+    app.expectText("Frame 1:");
+    app.clickText("Shift+→ Follow");
+    app.expectText("Follow UDP Stream");
+    app.press("Escape");
+    app.expectNoText("Follow UDP Stream");
+
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {
         app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);

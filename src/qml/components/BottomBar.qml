@@ -265,6 +265,12 @@ Item {
 
     signal actionTriggered(string actionId)
 
+    function triggerAction(actionId: string): void {
+        if (actionId.length > 0) {
+            root.actionTriggered(actionId);
+        }
+    }
+
     height: 1
 
     component ShortcutBadge: Item {
@@ -335,7 +341,7 @@ Item {
                 keyText: badgeDelegate.modelData.key
                 labelText: badgeDelegate.modelData.label
                 clickable: badgeDelegate.modelData.action.length > 0
-                onClicked: root.actionTriggered(badgeDelegate.modelData.action)
+                onClicked: Qt.callLater(root.triggerAction, badgeDelegate.modelData.action)
             }
         }
     }

@@ -259,7 +259,7 @@ Popup {
                     anchors.fill: parent
                     onClicked: {
                         root.selectedIndex = itemDelegate.index;
-                        root.selectCurrent();
+                        Qt.callLater(root.selectCurrent);
                     }
                 }
             }
