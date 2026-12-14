@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include "services/traffic_telemetry.h"
+#include "core/wstui_types.h"
 
 #include <algorithm>
 #include <chrono>
@@ -25,16 +26,10 @@ TrafficTelemetry::TrafficTelemetry(QObject *parent) : QObject(parent)
 
 QString TrafficTelemetry::formatBytes(qint64 bytes)
 {
-    if (bytes < 1024) {
-        return QStringLiteral("%1 B").arg(bytes);
+    if (bytes < 0) {
+        return QStringLiteral("0 B");
     }
-    if (bytes < 1024 * 1024) {
-        return QStringLiteral("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1);
-    }
-    if (bytes < 1024LL * 1024 * 1024) {
-        return QStringLiteral("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
-    }
-    return QStringLiteral("%1 GiB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+    return Wstui::formatByteSize(bytes);
 }
 
 QString TrafficTelemetry::totalBytesFormatted() const

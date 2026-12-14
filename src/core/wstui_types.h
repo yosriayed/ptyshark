@@ -133,4 +133,6 @@ std::optional<FollowFormat> followFormatFromInt(int value);
 QString findModeName(FindMode mode);
 QString findScopeName(FindScope scope);
 
+QString formatByteSize(qint64 bytes);
+
 } // namespace Wstui

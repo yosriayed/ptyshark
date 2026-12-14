@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include "models/file_browser_model.h"
+#include "core/wstui_types.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -75,19 +76,7 @@ bool FileBrowserModel::isCaptureFileName(const QString &fileName)
 
 QString FileBrowserModel::formatFileSize(qint64 bytes)
 {
-    if (bytes < 0) {
-        return QString();
-    }
-    if (bytes < 1024) {
-        return QStringLiteral("%1 B").arg(bytes);
-    }
-    if (bytes < 1024 * 1024) {
-        return QStringLiteral("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1);
-    }
-    if (bytes < 1024LL * 1024 * 1024) {
-        return QStringLiteral("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
-    }
-    return QStringLiteral("%1 GiB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+    return Wstui::formatByteSize(bytes);
 }
 
 void FileBrowserModel::setErrorMessage(const QString &msg)
