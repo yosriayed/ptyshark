@@ -116,7 +116,11 @@ Print version information and exit.
 *A*, *Enter* (on a leaf field), or *Right-Click* (in Packet Details):: Open Field Actions to Apply or Prepare a display filter (*Selected*, *Not Selected*, *And*, *Or*) or copy the field filter expression or value.
 *[* / *]* (in Packet Bytes):: Switch between Packet Bytes data-source tabs (for example, raw packet vs. decompressed or reassembled buffers).
 *Right*:: Filter by the selected packet's stream.
-*Shift+Right*:: Open the interactive Follow Stream dialog (*P* cycles available protocols such as HTTP/TLS/TCP, *D* cycles direction, *H* toggles ASCII/Hex Dump, */* searches inside the stream with *n*/*N*, *J* or double-click jumps to the underlying packet `#`, *M* toggles mouse mode).
+*Shift+Right*:: Open the interactive Follow Stream dialog (*P* cycles available protocols such as HTTP/TLS/TCP, *D* cycles direction, *H* toggles ASCII/Hex Dump, */* searches inside the stream with *n*/*N*, *E* exports the full stream to a file, *L* loads +5,000 more lines when truncated, *J* or double-click jumps to the underlying packet `#`, *M* toggles mouse mode).
+*Column Header Click* or *>* / *<* / *=*:: Sort Packet List by column, flip ascending/descending sort order, or restore default frame order.
+*M* or *Ctrl+M*:: Mark or unmark the selected packet.
+*X* or *Ctrl+D*:: Ignore or unignore the selected packet.
+*Esc*:: Cancel an in-progress load, filter, search, or sort; close an open popup or inline bar; or clear the active display filter.
 *Ctrl+O*:: Open a capture file or pick from Recent Files.
 *Ctrl+S* or *W*:: Save all packets or export displayed packets (`.pcapng`, `.pcap`, `.gz`, `.zst`).
 *I*:: Open the capture interface picker.
