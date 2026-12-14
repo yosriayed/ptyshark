@@ -2,6 +2,10 @@
 
 A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
 
+> [!NOTE]
+> **Community project — not affiliated with official Wireshark.**
+> `wireshark-tui` is an independent community project and is not an official Wireshark or Wireshark Foundation product. It currently relies on an upstream patch decoupling Wireshark's core Qt item models from `QtGui`/`QtWidgets` that has not yet been merged into the official Wireshark tree ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)); builds currently pull from the fork branch pinned in [`versions.env`](versions.env).
+
 ![Wireshark TUI demo](doc/assets/demo.gif)
 
 ## Quick Install
@@ -49,7 +53,7 @@ See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
 
 ## Building from Source (Out of Tree)
 
-`wstui` is a standalone top-level CMake project that builds against an **unmodified** Wireshark source tree (requiring the `qtcore_models` branch/commit) using a zero-patch export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required.
+`wstui` is a standalone top-level CMake project that builds out-of-tree against Wireshark with the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required.
 
 Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent` at the pinned commits in `versions.env`.
 
