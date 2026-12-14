@@ -2,36 +2,47 @@
 #include "config.h"
 
 #include "capture_controller.h"
+#include "terminal_callbacks.h"
+
 #include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QStringList>
 #include <QThread>
-#include <QDir>
-#include <QFile>
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <limits>
+#include <utility>
+
 #include "file.h"
-#include <extcap.h>
-#include <wsutil/buffer.h>
 #include <app/application_flavor.h>
+#include <capture/capture_sync.h>
+#include <epan/color_filters.h>
+#include <epan/column.h>
+#include <epan/dfilter/dfilter.h>
 #include <epan/epan.h>
 #include <epan/epan_dissect.h>
-#include <epan/column.h>
 #include <epan/prefs.h>
-#include <epan/timestamp.h>
-#include <epan/dfilter/dfilter.h>
-#include <epan/color_filters.h>
 #include <epan/proto.h>
+#include <epan/timestamp.h>
+#include <extcap.h>
+#include <ui/alert_box.h>
+#include <ui/iface_toolbar.h>
+#include <ui/qt/manager/interface_statistics.h>
+#include <ui/recent.h>
+#include <wsutil/buffer.h>
 #include <wsutil/filesystem.h>
 #include <wsutil/privileges.h>
 #include <wsutil/wslog.h>
-#include <ui/alert_box.h>
-#include <ui/iface_toolbar.h>
-#include <ui/recent.h>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -39,25 +50,33 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
 #include <io.h>
 #include <process.h>
+#include <windows.h>
 #else
 #include <signal.h>
 #include <sys/wait.h>
 #endif
-#include <capture/capture_sync.h>
-#include <ui/qt/manager/interface_statistics.h>
 
 CaptureController *terminalController = nullptr;
 
-static void captureEvent(int event, void *, void *data)
+namespace
+{
+
+constexpr int kRateHistoryBins = 16;
+constexpr int kSparklineSampleDivisor = 500;
+constexpr auto kRateInterval = std::chrono::seconds(1);
+constexpr auto kSettingsSaveDebounce = std::chrono::milliseconds(250);
+
+void captureEvent(int event, void *, void *data)
 {
     auto *controller = static_cast<CaptureController *>(data);
-    if (event == cf_cb_file_closing) controller->clearSelection();
+    if (event == cf_cb_file_closing) {
+        controller->clearSelection();
+    }
 }
 
-static void captureSessionCallback(int event, capture_session *cap_session, void *user_data)
+void captureSessionCallback(int event, capture_session *cap_session, void *user_data)
 {
     auto *controller = static_cast<CaptureController *>(user_data);
     if (controller) {
@@ -65,10 +84,20 @@ static void captureSessionCallback(int event, capture_session *cap_session, void
     }
 }
 
-static GList *getInterfaceListCallback(int *err, char **err_str)
+GList *getInterfaceListCallback(int *err, char **err_str)
 {
     return capture_interface_list(err, err_str, nullptr);
 }
+
+QString settingsPath()
+{
+    char *path = get_persconffile_path("tui_settings.ini", false, application_configuration_environment_prefix());
+    QString result = QString::fromUtf8(path);
+    g_free(path);
+    return result;
+}
+
+} // namespace
 
 CaptureController::CaptureController(QObject *parent) : QObject(parent), packet_source_(nullptr, &capture_)
 {
@@ -78,31 +107,44 @@ CaptureController::CaptureController(QObject *parent) : QObject(parent), packet_
 #ifdef _WIN32
     cap_session_.signal_pipe_write_fd = -1;
 #endif
+
     packets_.setSourceModel(&packet_source_);
     colorizer_.attach(&packet_source_);
+
     connect(&packets_, &PacketListProxyModel::statusMessage, this, &CaptureController::report);
     connect(&packets_, &QAbstractItemModel::rowsInserted, this, &CaptureController::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::rowsRemoved, this, &CaptureController::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::modelReset, this, &CaptureController::syncVisibleCount);
     connect(&colorizer_, &TuiPacketColorizer::colorModeChanged, this, &CaptureController::colorModeChanged);
+
+    rateTimer_.setInterval(kRateInterval);
     connect(&rateTimer_, &QTimer::timeout, this, &CaptureController::updateTrafficRate);
-    rateTimer_.setInterval(1000);
-    rateHistory_.clear();
+
+    saveSettingsTimer_.setSingleShot(true);
+    saveSettingsTimer_.setInterval(kSettingsSaveDebounce);
+    connect(&saveSettingsTimer_, &QTimer::timeout, this, &CaptureController::flushSettings);
 
     connect(&followStream_, &FollowStreamService::followStreamReady, this, &CaptureController::followStreamReady);
     connect(&followStream_, &FollowStreamService::followLoadingChanged, this, &CaptureController::followLoadingChanged);
     connect(&followStream_, &FollowStreamService::reportMessage, this, &CaptureController::report);
 
     interfaceStats_ = new InterfaceStatistics(this);
-    connect(interfaceStats_, &InterfaceStatistics::statisticsUpdated, this, &CaptureController::onInterfaceStatsUpdated);
+    connect(interfaceStats_, &InterfaceStatistics::statisticsUpdated, this,
+            &CaptureController::onInterfaceStatsUpdated);
 }
 
 QString CaptureController::formatBytes(qint64 bytes)
 {
-    if (bytes < 1024) return QString("%1 B").arg(bytes);
-    if (bytes < 1024 * 1024) return QString("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1);
-    if (bytes < 1024LL * 1024 * 1024) return QString("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
-    return QString("%1 GiB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+    if (bytes < 1024) {
+        return QStringLiteral("%1 B").arg(bytes);
+    }
+    if (bytes < 1024 * 1024) {
+        return QStringLiteral("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1);
+    }
+    if (bytes < 1024LL * 1024 * 1024) {
+        return QStringLiteral("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+    }
+    return QStringLiteral("%1 GiB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
 }
 
 QString CaptureController::totalBytesFormatted() const
@@ -110,98 +152,80 @@ QString CaptureController::totalBytesFormatted() const
     return formatBytes(capture_.cum_bytes);
 }
 
+void CaptureController::resetTrafficRate(bool clearHistory)
+{
+    rateTimer_.stop();
+    pps_ = 0;
+    bytesPerSec_ = 0;
+    if (clearHistory) {
+        lastPacketCount_ = 0;
+        lastBytesCount_ = 0;
+        rateHistory_.clear();
+    }
+    trafficRateFormatted_ = QStringLiteral("0 pps (0 B/s)");
+    emit trafficRateChanged();
+}
+
 void CaptureController::updateTrafficRate()
 {
-    int curCount = capture_.count;
-    qint64 curBytes = capture_.cum_bytes;
-    int deltaPackets = std::max(0, curCount - lastPacketCount_);
-    qint64 deltaBytes = std::max(0LL, curBytes - lastBytesCount_);
+    const int curCount = static_cast<int>(capture_.count);
+    const qint64 curBytes = capture_.cum_bytes;
+    const int deltaPackets = (std::max)(0, curCount - lastPacketCount_);
+    const qint64 deltaBytes = (std::max)(0LL, curBytes - lastBytesCount_);
     lastPacketCount_ = curCount;
     lastBytesCount_ = curBytes;
 
     pps_ = deltaPackets;
     bytesPerSec_ = deltaBytes;
-    if (pps_ > peakPps_) peakPps_ = pps_;
 
     rateHistory_.append(pps_);
-    while (rateHistory_.size() > 16) rateHistory_.removeFirst();
-
-    int maxRate = 0;
-    for (int v : rateHistory_) {
-        if (v > maxRate) maxRate = v;
+    while (rateHistory_.size() > kRateHistoryBins) {
+        rateHistory_.removeFirst();
     }
 
-    static const QString bars[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
-    QString spark;
-    for (int v : rateHistory_) {
-        if (maxRate <= 0 || v <= 0) {
-            spark += " ";
-        } else {
-            int idx = qBound(1, (v * 8) / maxRate, 8);
-            spark += bars[idx];
-        }
-    }
-    while (spark.length() < 16) spark += ' ';
-    sparkline_ = spark;
-    trafficRateFormatted_ = QString("%1 pps (%2/s)").arg(pps_).arg(formatBytes(bytesPerSec_));
+    trafficRateFormatted_ = QStringLiteral("%1 pps (%2/s)").arg(pps_).arg(formatBytes(bytesPerSec_));
     emit trafficRateChanged();
 }
 
 void CaptureController::updateSparklineFromDistribution()
 {
-    rateHistory_.clear();
-    for (int i = 0; i < 16; ++i) rateHistory_.append(0);
+    rateHistory_.assign(kRateHistoryBins, 0);
 
     if (capture_.count > 0 && capture_.provider.wth) {
         const nstime_t *tsStart = cap_file_provider_get_frame_ts(&capture_.provider, 1);
         const nstime_t *tsEnd = cap_file_provider_get_frame_ts(&capture_.provider, capture_.count);
         if (tsStart && tsEnd) {
-            double startSec = tsStart->secs + tsStart->nsecs / 1e9;
-            double endSec = tsEnd->secs + tsEnd->nsecs / 1e9;
-            double span = endSec - startSec;
+            const double startSec = tsStart->secs + tsStart->nsecs / 1e9;
+            const double endSec = tsEnd->secs + tsEnd->nsecs / 1e9;
+            const double span = endSec - startSec;
             if (span > 0.0) {
-                uint32_t total = capture_.count;
-                uint32_t step = std::max(1u, total / 500);
+                const uint32_t total = capture_.count;
+                const uint32_t step = (std::max)(1u, total / static_cast<uint32_t>(kSparklineSampleDivisor));
                 for (uint32_t f = 1; f <= total; f += step) {
                     const nstime_t *ts = cap_file_provider_get_frame_ts(&capture_.provider, f);
                     if (ts) {
-                        double s = ts->secs + ts->nsecs / 1e9;
-                        int bin = qBound(0, static_cast<int>((s - startSec) / span * 16.0), 15);
+                        const double s = ts->secs + ts->nsecs / 1e9;
+                        const int bin =
+                            std::clamp(static_cast<int>((s - startSec) / span * static_cast<double>(kRateHistoryBins)),
+                                       0, kRateHistoryBins - 1);
                         rateHistory_[bin]++;
                     }
                 }
             } else {
-                rateHistory_[0] = capture_.count;
+                rateHistory_[0] = static_cast<int>(capture_.count);
             }
         } else {
-            rateHistory_[0] = capture_.count;
+            rateHistory_[0] = static_cast<int>(capture_.count);
         }
     }
 
-    int maxRate = 0;
-    for (int v : rateHistory_) {
-        if (v > maxRate) maxRate = v;
-    }
-
-    static const QString bars[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
-    QString spark;
-    for (int v : rateHistory_) {
-        if (maxRate <= 0 || v <= 0) {
-            spark += " ";
-        } else {
-            int idx = qBound(1, (v * 8) / maxRate, 8);
-            spark += bars[idx];
-        }
-    }
-    sparkline_ = spark;
     pps_ = 0;
     bytesPerSec_ = 0;
-    peakPps_ = 0;
-    trafficRateFormatted_ = QString("%1 pkts (%2)").arg(capture_.count).arg(formatBytes(capture_.cum_bytes));
+    trafficRateFormatted_ = QStringLiteral("%1 pkts (%2)").arg(capture_.count).arg(formatBytes(capture_.cum_bytes));
     emit trafficRateChanged();
 }
 
-bool CaptureController::initialize(const char *executable, bool discoverInterfaces)
+bool CaptureController::initialize(const char *executable, Wstui::InterfaceDiscovery discovery)
 {
     if (initialized_) {
         return true;
@@ -222,23 +246,33 @@ bool CaptureController::initialize(const char *executable, bool discoverInterfac
     init_process_policies();
     relinquish_special_privs_perm();
     char *error = configuration_init(executable, "wireshark");
-    if (error) { report(QString::fromUtf8(error)); g_free(error); return false; }
+    if (error) {
+        report(QString::fromUtf8(error));
+        g_free(error);
+        return false;
+    }
     progdirsInit = true;
-    void init_terminal_callbacks();
+
     init_terminal_callbacks();
     init_report_alert_box("wstui");
-    const file_extension_info *extensions;
-    unsigned count;
+
+    const file_extension_info *extensions = nullptr;
+    unsigned count = 0;
     application_file_extensions(&extensions, &count);
     wtap_init(true, application_configuration_environment_prefix(), extensions, count);
     wtapInit = true;
-    epan_app_data_t app{};
+
+    epan_app_data_t app = {};
     app.env_var_prefix = application_configuration_environment_prefix();
     app.col_fmt = application_columns();
     app.num_cols = application_num_columns();
     app.register_func = register_all_protocols;
     app.handoff_func = register_all_protocol_handoffs;
-    if (!epan_init(nullptr, nullptr, true, &app)) { report("Cannot initialize dissection engine"); return false; }
+    if (!epan_init(nullptr, nullptr, true, &app)) {
+        report(QStringLiteral("Cannot initialize dissection engine"));
+        return false;
+    }
+
     epan_load_settings();
     prefs_apply_all();
     recent_init();
@@ -249,62 +283,71 @@ bool CaptureController::initialize(const char *executable, bool discoverInterfac
     timestamp_set_seconds_type(TS_SECONDS_DEFAULT);
     cap_file_init(&capture_);
     build_column_format_array(&capture_.cinfo, prefs.num_cols, true);
+
     char *colorError = nullptr;
     if (!color_filters_init(&colorError, nullptr, application_configuration_environment_prefix())) {
-        report(QString::fromUtf8(colorError)); g_free(colorError);
+        report(QString::fromUtf8(colorError));
+        g_free(colorError);
     }
     cf_callback_add(captureEvent, this);
 
     capture_opts_init(&capture_opts_, getInterfaceListCallback);
     capture_input_init(&cap_session_, &capture_);
     capture_callback_add(captureSessionCallback, this);
-    if (discoverInterfaces) refreshInterfaces();
+    if (discovery == Wstui::InterfaceDiscovery::Enabled) {
+        refreshInterfaces();
+    }
 
     PacketListRecord::setMaxCache(prefs.gui_packet_list_cached_rows_max);
     packet_source_.resetColumns();
     loadSettings();
     initialized_ = true;
     initRollback.dismiss();
+
     if (interfaceStats_ && interfacePickerOpen_ && !capturing_) {
         interfaceStats_->start();
     }
     return true;
 }
 
-static QString getSettingsPath()
-{
-    char *path = get_persconffile_path("tui_settings.ini", false, application_configuration_environment_prefix());
-    QString result = QString::fromUtf8(path);
-    g_free(path);
-    return result;
-}
-
 void CaptureController::loadSettings()
 {
-    QString path = getSettingsPath();
-    if (path.isEmpty() || !QFile::exists(path)) return;
+    const QString path = settingsPath();
+    if (path.isEmpty() || !QFile::exists(path)) {
+        return;
+    }
 
     QSettings settings(path, QSettings::IniFormat);
     if (settings.status() != QSettings::NoError) {
         qWarning("Failed to read settings from %s (status %d)", qPrintable(path), int(settings.status()));
         return;
     }
-    QString t = settings.value(QStringLiteral("theme"), QStringLiteral("ws-dark")).toString();
-    if (t == QLatin1String("btop") || t == QLatin1String("tokyonight")) {
-        t = QStringLiteral("ws-dark");
+
+    bool okSchema = false;
+    const int schemaVersion = settings.value(QStringLiteral("schema_version")).toInt(&okSchema);
+    if (!okSchema || schemaVersion != Wstui::kSettingsSchemaVersion) {
+        qWarning("Ignoring settings in %s with unsupported schema_version", qPrintable(path));
+        return;
     }
-    if (!t.isEmpty()) {
-        theme_ = t;
+
+    const QString themeStr = settings.value(QStringLiteral("theme")).toString();
+    if (const auto parsedTheme = Wstui::themeFromKey(themeStr)) {
+        theme_ = *parsedTheme;
     }
-    bool ok = false;
-    int mode = settings.value(QStringLiteral("color_mode"), 0).toInt(&ok);
-    if (ok && mode >= TuiPacketColorizer::ColorDark && mode <= TuiPacketColorizer::ColorOff) {
-        colorizer_.setColorMode(static_cast<TuiPacketColorizer::ColorMode>(mode));
+
+    const QString colorModeStr = settings.value(QStringLiteral("color_mode")).toString();
+    if (const auto parsedMode = Wstui::colorModeFromKey(colorModeStr)) {
+        colorizer_.setColorMode(*parsedMode);
     }
+
+    const QString presetStr = settings.value(QStringLiteral("layout_preset")).toString();
+    if (const auto parsedPreset = Wstui::layoutPresetFromKey(presetStr)) {
+        layoutPreset_ = *parsedPreset;
+    }
+
     const QByteArray layoutB64 = settings.value(QStringLiteral("layout_b64")).toByteArray();
     if (!layoutB64.isEmpty()) {
-        const auto decodedResult = QByteArray::fromBase64Encoding(
-            layoutB64, QByteArray::AbortOnBase64DecodingErrors);
+        const auto decodedResult = QByteArray::fromBase64Encoding(layoutB64, QByteArray::AbortOnBase64DecodingErrors);
         if (decodedResult.decodingStatus == QByteArray::Base64DecodingStatus::Ok) {
             const QString decoded = QString::fromUtf8(decodedResult.decoded);
             if (!decoded.isEmpty()) {
@@ -318,18 +361,22 @@ void CaptureController::loadSettings()
 
 void CaptureController::saveSettings()
 {
-    QString path = getSettingsPath();
-    if (path.isEmpty()) return;
+    const QString path = settingsPath();
+    if (path.isEmpty()) {
+        return;
+    }
 
-    QFileInfo fi(path);
+    const QFileInfo fi(path);
     if (!fi.dir().mkpath(QStringLiteral("."))) {
         qWarning("Failed to create settings directory %s", qPrintable(fi.dir().path()));
         return;
     }
 
     QSettings settings(path, QSettings::IniFormat);
-    settings.setValue(QStringLiteral("theme"), theme_);
-    settings.setValue(QStringLiteral("color_mode"), static_cast<int>(colorizer_.colorMode()));
+    settings.setValue(QStringLiteral("schema_version"), Wstui::kSettingsSchemaVersion);
+    settings.setValue(QStringLiteral("theme"), Wstui::themeKey(theme_));
+    settings.setValue(QStringLiteral("color_mode"), Wstui::colorModeKey(colorizer_.colorMode()));
+    settings.setValue(QStringLiteral("layout_preset"), Wstui::layoutPresetKey(layoutPreset_));
     if (layout_.isEmpty()) {
         settings.remove(QStringLiteral("layout_b64"));
     } else {
@@ -341,51 +388,98 @@ void CaptureController::saveSettings()
     }
 }
 
-void CaptureController::setTheme(const QString &theme, bool persist)
+void CaptureController::scheduleSaveSettings()
+{
+    settingsDirty_ = true;
+    saveSettingsTimer_.start();
+}
+
+void CaptureController::flushSettings()
+{
+    saveSettingsTimer_.stop();
+    if (!settingsDirty_) {
+        return;
+    }
+    settingsDirty_ = false;
+    if (initialized_) {
+        saveSettings();
+    }
+}
+
+void CaptureController::setTheme(Wstui::ThemeId theme)
 {
     if (theme_ != theme) {
         theme_ = theme;
         invalidateBytesCache();
         emit themeChanged();
-        if (persist) {
-            saveSettings();
-        }
+        scheduleSaveSettings();
     }
 }
 
-void CaptureController::setColorMode(int mode, bool persist)
+void CaptureController::setColorMode(Wstui::ColorMode mode)
 {
-    if (mode < TuiPacketColorizer::ColorDark || mode > TuiPacketColorizer::ColorOff) {
-        return;
+    if (colorizer_.colorMode() != mode) {
+        colorizer_.setColorMode(mode);
+        scheduleSaveSettings();
     }
-    if (static_cast<int>(colorizer_.colorMode()) != mode) {
-        colorizer_.setColorMode(static_cast<TuiPacketColorizer::ColorMode>(mode));
-        if (persist) {
-            saveSettings();
-        }
-    }
+}
+
+void CaptureController::applyCliColorMode(Wstui::ColorMode mode)
+{
+    colorizer_.setColorMode(mode);
 }
 
 void CaptureController::nextColorMode()
 {
     colorizer_.nextColorMode();
-    saveSettings();
+    scheduleSaveSettings();
 }
 
-void CaptureController::setLayout(const QString &layout, bool persist)
+void CaptureController::prevColorMode()
+{
+    colorizer_.prevColorMode();
+    scheduleSaveSettings();
+}
+
+void CaptureController::setLayoutPreset(Wstui::LayoutPreset preset)
+{
+    if (layoutPreset_ != preset) {
+        layoutPreset_ = preset;
+        emit layoutPresetChanged();
+        scheduleSaveSettings();
+    }
+}
+
+void CaptureController::setLayout(const QString &layout)
 {
     if (layout_ != layout) {
         layout_ = layout;
         emit layoutChanged();
-        if (persist) {
-            saveSettings();
-        }
+        scheduleSaveSettings();
     }
 }
 
 void CaptureController::resetLayout()
 {
-    setLayout(QString(), true);
+    setLayoutPreset(Wstui::LayoutPreset::Auto);
+    setLayout(QString());
+    flushSettings();
+}
+
+void CaptureController::setLogPath(const QString &path)
+{
+    if (logPath_ != path) {
+        logPath_ = path;
+        emit logPathChanged();
+    }
+}
+
+void CaptureController::setNoMouse(bool value)
+{
+    if (noMouse_ != value) {
+        noMouse_ = value;
+        emit noMouseChanged();
+    }
 }
 
 void CaptureController::teardownLiveCapture()
@@ -393,12 +487,11 @@ void CaptureController::teardownLiveCapture()
     if (capturing_ || captureStopping_) {
         capturing_ = false;
         captureStopping_ = false;
-        pendingAction_ = PendingNone;
+        pendingAction_ = PendingAction::None;
     }
 
-    const bool sessionActive = (cap_session_.state != CAPTURE_STOPPED)
-        || (cap_session_.pipe_input_id != 0)
-        || (cap_session_.fork_child != WS_INVALID_PID);
+    const bool sessionActive = (cap_session_.state != CAPTURE_STOPPED) || (cap_session_.pipe_input_id != 0) ||
+                               (cap_session_.fork_child != WS_INVALID_PID);
 
     if (!sessionActive) {
         return;
@@ -429,9 +522,8 @@ void CaptureController::teardownLiveCapture()
     if (cap_session_.fork_child != WS_INVALID_PID && cap_session_.fork_child > 0) {
         const pid_t childPid = cap_session_.fork_child;
         sync_pipe_kill(childPid);
-        auto waitBounded = [childPid](int timeoutMs) -> bool {
-            QElapsedTimer timer;
-            timer.start();
+        auto waitBounded = [childPid](std::chrono::milliseconds timeout) -> bool {
+            QDeadlineTimer deadline(timeout);
             for (;;) {
                 int wstatus = 0;
                 const pid_t res = waitpid(childPid, &wstatus, WNOHANG);
@@ -439,18 +531,20 @@ void CaptureController::teardownLiveCapture()
                     return true;
                 }
                 if (res < 0) {
-                    if (errno == EINTR) continue;
+                    if (errno == EINTR) {
+                        continue;
+                    }
                     return true;
                 }
-                if (timer.elapsed() >= timeoutMs) {
+                if (deadline.hasExpired()) {
                     return false;
                 }
                 QThread::msleep(10);
             }
         };
-        if (!waitBounded(500)) {
+        if (!waitBounded(std::chrono::milliseconds(500))) {
             kill(childPid, SIGKILL);
-            waitBounded(500);
+            waitBounded(std::chrono::milliseconds(500));
         }
         cap_session_.fork_child = WS_INVALID_PID;
     }
@@ -475,9 +569,8 @@ void CaptureController::teardownLiveCapture()
             wtap_close(cap_session_.wtap);
             cap_session_.wtap = nullptr;
         }
-        g_queue_clear_full(&cap_session_.toolbar_queue, [](void *msg) {
-            iface_toolbar_message_free(static_cast<iface_toolbar_message_t *>(msg));
-        });
+        g_queue_clear_full(&cap_session_.toolbar_queue,
+                           [](void *msg) { iface_toolbar_message_free(static_cast<iface_toolbar_message_t *>(msg)); });
         g_mutex_clear(&cap_session_.toolbar_mutex);
         cap_session_.state = CAPTURE_STOPPED;
     }
@@ -485,6 +578,7 @@ void CaptureController::teardownLiveCapture()
 
 CaptureController::~CaptureController()
 {
+    flushSettings();
     followStream_.shutdown();
 
     // Stop and join InterfaceStatistics worker thread BEFORE closing captures
@@ -523,7 +617,7 @@ void CaptureController::setBusy(bool busy)
     if (busy_ != busy) {
         busy_ = busy;
         emit busyChanged();
-        if (!busy_ && pendingAction_ != PendingNone && !capturing_ && !captureStopping_) {
+        if (!busy_ && pendingAction_ != PendingAction::None && !capturing_ && !captureStopping_) {
             QMetaObject::invokeMethod(this, &CaptureController::executePendingAction, Qt::QueuedConnection);
         }
     }
@@ -553,7 +647,9 @@ bool CaptureController::followLoading() const
 
 void CaptureController::closeFollowStream()
 {
-    if (busy_) return;
+    if (busy_) {
+        return;
+    }
     followStream_.closeFollowStream();
 }
 
@@ -584,9 +680,11 @@ void CaptureController::clearSelection()
 
 void CaptureController::close()
 {
-    if (!initialized_ || busy_) return;
+    if (!initialized_ || busy_) {
+        return;
+    }
     if (capturing_ || captureStopping_) {
-        pendingAction_ = PendingClose;
+        pendingAction_ = PendingAction::Close;
         if (capturing_) {
             stopCapture();
         }
@@ -596,7 +694,9 @@ void CaptureController::close()
     followStream_.stopFollowWorker();
     followStream_.clearFollowStreamCache();
     clearSelection();
-    if (capture_.state != FILE_CLOSED) cf_close(&capture_);
+    if (capture_.state != FILE_CLOSED) {
+        cf_close(&capture_);
+    }
     cf_filter_packets(&capture_, nullptr, false);
     packet_source_.clear();
     if (!filter_.isEmpty()) {
@@ -609,16 +709,7 @@ void CaptureController::close()
     setBusy(false);
     capturing_ = false;
     captureStopping_ = false;
-    rateTimer_.stop();
-    pps_ = 0;
-    peakPps_ = 0;
-    bytesPerSec_ = 0;
-    lastPacketCount_ = 0;
-    lastBytesCount_ = 0;
-    rateHistory_.clear();
-    sparkline_ = "                ";
-    trafficRateFormatted_ = "0 pps (0 B/s)";
-    emit trafficRateChanged();
+    resetTrafficRate(true);
     emit capturingChanged();
     emit changed();
     emit totalCountChanged();
@@ -627,9 +718,11 @@ void CaptureController::close()
 
 bool CaptureController::open(const QString &path)
 {
-    if (!initialized_ || busy_) return false;
+    if (!initialized_ || busy_) {
+        return false;
+    }
     if (capturing_ || captureStopping_) {
-        pendingAction_ = PendingOpen;
+        pendingAction_ = PendingAction::Open;
         pendingPath_ = path;
         if (capturing_) {
             stopCapture();
@@ -641,7 +734,7 @@ bool CaptureController::open(const QString &path)
     captureStopped_ = false;
     emit captureInterfaceChanged();
     setBusy(true);
-    report("Loading " + path);
+    report(QStringLiteral("Loading ") + path);
     const quint64 preOpenSerial = reportSerial_;
     QElapsedTimer timer;
     timer.start();
@@ -673,14 +766,16 @@ bool CaptureController::open(const QString &path)
     emit timingsChanged();
     updateSparklineFromDistribution();
     selectRow(packets_.rowCount() ? 0 : -1);
-    report(QString("%1 packets | loaded in %2 ms").arg(capture_.count).arg(loadMs_));
+    report(QStringLiteral("%1 packets | loaded in %2 ms").arg(capture_.count).arg(loadMs_));
     return true;
 }
 
 void CaptureController::selectRow(int row)
 {
-    if (busy_) return;
-    frame_data *frame = row >= 0 && row < packets_.rowCount() ? packets_.getRowFdata(row) : nullptr;
+    if (busy_) {
+        return;
+    }
+    frame_data *frame = (row >= 0 && row < packets_.rowCount()) ? packets_.getRowFdata(row) : nullptr;
     if (frame && row == selectedRow_ && capture_.current_frame == frame && capture_.edt) {
         return;
     }
@@ -692,7 +787,8 @@ void CaptureController::selectRow(int row)
         if (capture_.current_frame == frame && capture_.edt) {
             selectedRow_ = row;
             protocol_.setRootNode(capture_.edt->tree, capture_.edt->tvb);
-            bytes_ = QByteArray(reinterpret_cast<const char *>(ws_buffer_start_ptr(&capture_.rec.data)), frame->cap_len);
+            bytes_ = QByteArray(reinterpret_cast<const char *>(ws_buffer_start_ptr(&capture_.rec.data)),
+                                static_cast<qsizetype>(frame->cap_len));
             fieldStart_ = -1;
             fieldLength_ = 0;
             selectedByte_ = -1;
@@ -714,7 +810,9 @@ void CaptureController::selectRow(int row)
 
 bool CaptureController::applyFilter(const QString &filter)
 {
-    if (busy_ || capture_.state == FILE_CLOSED) return false;
+    if (busy_ || capture_.state == FILE_CLOSED) {
+        return false;
+    }
     QByteArray expression = filter.toUtf8();
     dfilter_t *compiled = nullptr;
     df_error_t *error = nullptr;
@@ -727,7 +825,7 @@ bool CaptureController::applyFilter(const QString &filter)
     const unsigned selected = capture_.current_frame ? capture_.current_frame->num : 0;
     setBusy(true);
     clearSelection();
-    report("Applying filter...");
+    report(QStringLiteral("Applying filter..."));
     QElapsedTimer timer;
     timer.start();
     // cf_filter_packets makes its own copy.
@@ -736,27 +834,36 @@ bool CaptureController::applyFilter(const QString &filter)
     packet_source_.invalidateAllColumnStrings();
     setBusy(false);
     syncVisibleCount();
-    if (result != CF_OK) { emit changed(); return false; }
+    if (result != CF_OK) {
+        emit changed();
+        return false;
+    }
     filter_ = filter;
     filterMs_ = timer.elapsed();
     emit filterChanged();
     emit timingsChanged();
     int row = selected ? packets_.packetNumberToRow(selected) : -1;
-    if (row < 0 && packets_.rowCount()) row = 0;
+    if (row < 0 && packets_.rowCount()) {
+        row = 0;
+    }
     selectRow(row);
-    report(QString("%1 / %2 packets | filter in %3 ms").arg(packets_.rowCount()).arg(capture_.count).arg(filterMs_));
+    report(QStringLiteral("%1 / %2 packets | filter in %3 ms")
+               .arg(packets_.rowCount())
+               .arg(capture_.count)
+               .arg(filterMs_));
     return true;
 }
 
-QVariantMap CaptureController::getFilterSuggestions(const QString &filterText, int cursorPosition) const
+QVariantMap CaptureController::filterSuggestions(const QString &filterText, int cursorPosition) const
 {
-    return filterSuggestions_.getFilterSuggestions(filterText, cursorPosition);
+    return filterSuggestions_.filterSuggestions(filterText, cursorPosition);
 }
 
 QString CaptureController::selectedProtocol() const
 {
-    if (selectedRow_ < 0 || selectedRow_ >= packets_.rowCount())
+    if (selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
         return QString();
+    }
 
     // 1. Check innermost / highest protocol layer from dissected edt tree
     if (capture_.edt && capture_.edt->tree) {
@@ -770,49 +877,37 @@ QString CaptureController::selectedProtocol() const
             }
         }
         if (highestNode && highestNode->finfo && highestNode->finfo->hfinfo && highestNode->finfo->hfinfo->abbrev) {
-            QString candidate = QString::fromUtf8(highestNode->finfo->hfinfo->abbrev).trimmed();
-            dfilter_t *df = nullptr;
-            df_error_t *err = nullptr;
-            if (dfilter_compile(candidate.toUtf8().constData(), &df, &err)) {
-                dfilter_free(df);
-                return candidate;
+            const char *abbrev = highestNode->finfo->hfinfo->abbrev;
+            if (proto_get_id_by_filter_name(abbrev) != -1) {
+                return QString::fromUtf8(abbrev).trimmed();
             }
-            df_error_free(&err);
         }
     }
 
     // 2. Check the Protocol column in the packet list
     for (int col = 0; col < static_cast<int>(prefs.num_cols); ++col) {
         if (get_column_format(col) == COL_PROTOCOL) {
-            QString colProto = packets_.data(packets_.index(selectedRow_, col), Qt::DisplayRole).toString().trimmed().toLower();
+            const QString colProto =
+                packets_.data(packets_.index(selectedRow_, col), Qt::DisplayRole).toString().trimmed().toLower();
             if (!colProto.isEmpty()) {
-                dfilter_t *df = nullptr;
-                df_error_t *err = nullptr;
-                if (dfilter_compile(colProto.toUtf8().constData(), &df, &err)) {
-                    dfilter_free(df);
+                if (proto_get_id_by_filter_name(colProto.toUtf8().constData()) != -1) {
                     return colProto;
                 }
-                df_error_free(&err);
-
-                if (colProto.startsWith("tls")) return QStringLiteral("tls");
-                if (colProto == "dhcp") return QStringLiteral("dhcp");
-                if (colProto.startsWith("http")) return QStringLiteral("http");
-                if (colProto == "dns") return QStringLiteral("dns");
-                if (colProto == "ntp") return QStringLiteral("ntp");
+                if (colProto.startsWith(QLatin1String("tls")))
+                    return QStringLiteral("tls");
+                if (colProto == QLatin1String("dhcp"))
+                    return QStringLiteral("dhcp");
+                if (colProto.startsWith(QLatin1String("http")))
+                    return QStringLiteral("http");
+                if (colProto == QLatin1String("dns"))
+                    return QStringLiteral("dns");
+                if (colProto == QLatin1String("ntp"))
+                    return QStringLiteral("ntp");
             }
         }
     }
 
     return QString();
-}
-
-bool CaptureController::followProtocol()
-{
-    const QString proto = selectedProtocol();
-    if (proto.isEmpty())
-        return false;
-    report("Following protocol: " + proto);
-    return applyFilter(proto);
 }
 
 QString CaptureController::selectedStream() const
@@ -832,57 +927,73 @@ QString CaptureController::selectedStreamProto() const
 
 bool CaptureController::followStream()
 {
-    QString proto, filter;
-    unsigned streamId = 0;
-    if (!followStream_.getStreamInfo(&capture_, selectedRow_, packets_.rowCount(), proto, streamId, filter) || filter.isEmpty())
+    const auto info = followStream_.streamInfo(&capture_, selectedRow_, packets_.rowCount());
+    if (!info.has_value() || info->filter.isEmpty()) {
         return false;
-    report(QString("Following %1 stream %2").arg(proto).arg(streamId));
-    return applyFilter(filter);
-}
-
-void CaptureController::requestFollowStream(int streamIndex, int direction, int format, bool isLiveUpdate)
-{
-    followStream_.requestFollowStream(&capture_, selectedRow_, packets_.rowCount(), busy_, initialized_, streamIndex, direction, format, isLiveUpdate);
-}
-
-bool CaptureController::readMoreFrames(qint64 targetFrames)
-{
-    if (!capture_.provider.wth || capture_.state == FILE_CLOSED)
-        return false;
-    int toRead = 0;
-    if (targetFrames <= 0) {
-        toRead = -1;
-    } else {
-        if (targetFrames <= capture_.count)
-            return true;
-        const qint64 delta = targetFrames - capture_.count;
-        toRead = static_cast<int>((std::min)(delta, static_cast<qint64>((std::numeric_limits<int>::max)())));
     }
-    wtap_rec rec;
-    wtap_rec_init(&rec, DEFAULT_INIT_BUFFER_SIZE_2048);
-    int err = 0;
-    const auto status = cf_continue_tail(&capture_, toRead, &rec, &err, nullptr, nullptr);
-    wtap_rec_cleanup(&rec);
-    clearFollowStreamCache();
-    packets_.flushVisibleRows();
-    emit totalCountChanged();
-    syncVisibleCount();
-    return (status == CF_READ_OK || (status == CF_READ_ERROR && err == 0));
+    report(QStringLiteral("Following %1 stream %2").arg(info->protocol).arg(info->streamId));
+    return applyFilter(info->filter);
 }
 
-QVariantMap CaptureController::getFollowStreamData(int streamIndex, int direction, int format,
-                                                 const QString &protocol)
+void CaptureController::requestFollowStream(int streamIndex, Wstui::FollowDirection direction,
+                                            Wstui::FollowFormat format)
 {
-    if (busy_) return {{QStringLiteral("valid"), false}};
+    FollowStreamRequest req;
+    req.capture = &capture_;
+    req.selectedRow = selectedRow_;
+    req.rowCount = packets_.rowCount();
+    req.busy = busy_;
+    req.initialized = initialized_;
+    req.streamIndex = streamIndex;
+    req.direction = direction;
+    req.format = format;
+    req.updateMode = Wstui::FollowUpdateMode::Initial;
+    followStream_.requestFollowStream(req);
+}
+
+void CaptureController::refreshFollowStream(int streamIndex, Wstui::FollowDirection direction,
+                                            Wstui::FollowFormat format)
+{
+    FollowStreamRequest req;
+    req.capture = &capture_;
+    req.selectedRow = selectedRow_;
+    req.rowCount = packets_.rowCount();
+    req.busy = busy_;
+    req.initialized = initialized_;
+    req.streamIndex = streamIndex;
+    req.direction = direction;
+    req.format = format;
+    req.updateMode = Wstui::FollowUpdateMode::LiveRefresh;
+    followStream_.requestFollowStream(req);
+}
+
+QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDirection direction,
+                                                Wstui::FollowFormat format, const QString &protocol)
+{
+    if (busy_) {
+        return {{QStringLiteral("valid"), false}};
+    }
     setBusy(true);
-    auto res = followStream_.getFollowStreamData(&capture_, selectedRow_, packets_.rowCount(), false, initialized_, streamIndex, direction, format, protocol);
+    FollowStreamRequest req;
+    req.capture = &capture_;
+    req.selectedRow = selectedRow_;
+    req.rowCount = packets_.rowCount();
+    req.busy = false;
+    req.initialized = initialized_;
+    req.streamIndex = streamIndex;
+    req.direction = direction;
+    req.format = format;
+    req.protocol = protocol;
+    auto res = followStream_.followStreamData(req);
     setBusy(false);
     return res;
 }
 
 void CaptureController::selectField(int start, int length)
 {
-    if (fieldStart_ == start && fieldLength_ == length) return;
+    if (fieldStart_ == start && fieldLength_ == length) {
+        return;
+    }
     fieldStart_ = start;
     fieldLength_ = length;
     if (selectedByte_ >= 0 && (selectedByte_ < start || selectedByte_ >= start + length)) {
@@ -900,12 +1011,14 @@ void CaptureController::clearFieldSelection()
 
 QModelIndex CaptureController::findFieldAtOffset(int offset) const
 {
-    if (offset < 0 || !capture_.edt || !capture_.edt->tree || !capture_.edt->tvb)
+    if (offset < 0 || !capture_.edt || !capture_.edt->tree || !capture_.edt->tvb) {
         return QModelIndex();
+    }
 
     field_info *fi = proto_find_field_from_offset(capture_.edt->tree, static_cast<unsigned>(offset), capture_.edt->tvb);
-    if (!fi)
+    if (!fi) {
         return QModelIndex();
+    }
 
     FieldInformation finfo(fi);
     return protocol_.findFieldInformation(&finfo);
@@ -913,7 +1026,9 @@ QModelIndex CaptureController::findFieldAtOffset(int offset) const
 
 void CaptureController::selectByte(int offset)
 {
-    if (selectedByte_ == offset) return;
+    if (selectedByte_ == offset) {
+        return;
+    }
     selectedByte_ = offset;
     invalidateBytesCache();
     emit selectedByteChanged();
@@ -921,7 +1036,9 @@ void CaptureController::selectByte(int offset)
 
 QString CaptureController::bytes() const
 {
-    if (!bytesDirty_) return cachedBytesFormatted_;
+    if (!bytesDirty_) {
+        return cachedBytesFormatted_;
+    }
     cachedBytesFormatted_ = formatBytesAnsi();
     bytesDirty_ = false;
     return cachedBytesFormatted_;
@@ -929,53 +1046,63 @@ QString CaptureController::bytes() const
 
 QString CaptureController::formatBytesAnsi() const
 {
-    if (bytes_.isEmpty()) return QString();
+    if (bytes_.isEmpty()) {
+        return QString();
+    }
     const auto *data = reinterpret_cast<const unsigned char *>(bytes_.constData());
     const int count = static_cast<int>(bytes_.size());
 
     QString formatted;
     formatted.reserve((count / 16 + 1) * 128);
 
-    static const char hexChars[] = "0123456789abcdef";
+    static constexpr char kHexChars[] = "0123456789abcdef";
 
-    const bool isLight = (theme_ == QLatin1String("ws-light") || theme_ == QLatin1String("wireshark-light"));
-    const bool isDarkWs = (theme_ == QLatin1String("ws-dark") || theme_ == QLatin1String("wireshark-dark"));
+    QString byteEsc;
+    QString fieldEsc;
+    QString offsetEsc;
+    switch (theme_) {
+    case Wstui::ThemeId::WiresharkLight:
+        byteEsc = QStringLiteral("\033[1;48;2;48;114;204;38;2;255;255;255m");
+        fieldEsc = QStringLiteral("\033[1;48;2;212;228;252;38;2;17;35;71m");
+        offsetEsc = QStringLiteral("\033[38;2;85;87;83m");
+        break;
+    case Wstui::ThemeId::WiresharkDark:
+        byteEsc = QStringLiteral("\033[1;48;2;91;158;230;38;2;10;24;40m");
+        fieldEsc = QStringLiteral("\033[1;48;2;42;64;104;38;2;230;237;245m");
+        offsetEsc = QStringLiteral("\033[2m");
+        break;
+    case Wstui::ThemeId::Terminal:
+        byteEsc = QStringLiteral("\033[1;7;33m");
+        fieldEsc = QStringLiteral("\033[1;4;36m");
+        offsetEsc = QStringLiteral("\033[2m");
+        break;
+    }
 
-    const QString byteEsc = isLight
-        ? QStringLiteral("\033[1;48;2;48;114;204;38;2;255;255;255m")
-        : (isDarkWs ? QStringLiteral("\033[1;48;2;91;158;230;38;2;10;24;40m")
-                    : QStringLiteral("\033[1;7;33m"));
-
-    const QString fieldEsc = isLight
-        ? QStringLiteral("\033[1;48;2;212;228;252;38;2;17;35;71m")
-        : (isDarkWs ? QStringLiteral("\033[1;48;2;42;64;104;38;2;230;237;245m")
-                    : QStringLiteral("\033[1;4;36m"));
-
-    const QString offsetEsc = isLight
-        ? QStringLiteral("\033[38;2;85;87;83m")
-        : QStringLiteral("\033[2m");
+    QString hex;
+    hex.reserve(80);
+    QString ascii;
+    ascii.reserve(40);
 
     for (int row = 0; row < count; row += 16) {
         char offsetBuf[16];
-        snprintf(offsetBuf, sizeof(offsetBuf), "%06x  ", row);
+        std::snprintf(offsetBuf, sizeof(offsetBuf), "%06x  ", row);
         formatted.append(offsetEsc);
         formatted.append(QLatin1String(offsetBuf));
         formatted.append(QLatin1String("\033[0m"));
 
-        QString hex;
-        hex.reserve(80);
-        QString ascii;
-        ascii.reserve(40);
+        hex.clear();
+        ascii.clear();
 
         for (int i = 0; i < 16; ++i) {
             const int idx = row + i;
             if (idx < count) {
                 const unsigned char b = data[idx];
-                const bool inField = (fieldStart_ >= 0 && fieldLength_ > 0 && idx >= fieldStart_ && idx < fieldStart_ + fieldLength_);
+                const bool inField =
+                    (fieldStart_ >= 0 && fieldLength_ > 0 && idx >= fieldStart_ && idx < fieldStart_ + fieldLength_);
                 const bool isByte = (selectedByte_ >= 0 && idx == selectedByte_);
                 const char c = (b >= 32 && b <= 126) ? static_cast<char>(b) : '.';
 
-                char bHex[3] = { hexChars[(b >> 4) & 0x0f], hexChars[b & 0x0f], '\0' };
+                const char bHex[3] = {kHexChars[(b >> 4) & 0x0f], kHexChars[b & 0x0f], '\0'};
 
                 if (isByte) {
                     hex.append(byteEsc);
@@ -1019,22 +1146,43 @@ QVariantList CaptureController::columns(int width) const
         const int format = get_column_format(col);
         int cells = 10;
         switch (format) {
-        case COL_NUMBER: case COL_NUMBER_DIS: cells = 7; break;
-        case COL_DEF_SRC: case COL_DEF_DST: cells = 16; break;
-        case COL_PROTOCOL: cells = 9; break;
-        case COL_PACKET_LENGTH: cells = 7; break;
-        case COL_INFO: cells = 0; infoColumn = col; break;
-        case COL_TAG: case COL_DELTA_TIME: case COL_DELTA_TIME_DIS:
-            cells = width < 140 ? 0 : 10; break;
-        default: break;
+        case COL_NUMBER:
+        case COL_NUMBER_DIS:
+            cells = 7;
+            break;
+        case COL_DEF_SRC:
+        case COL_DEF_DST:
+            cells = 16;
+            break;
+        case COL_PROTOCOL:
+            cells = 9;
+            break;
+        case COL_PACKET_LENGTH:
+            cells = 7;
+            break;
+        case COL_INFO:
+            cells = 0;
+            infoColumn = col;
+            break;
+        case COL_TAG:
+        case COL_DELTA_TIME:
+        case COL_DELTA_TIME_DIS:
+            cells = width < 140 ? 0 : 10;
+            break;
+        default:
+            break;
         }
         remaining -= cells;
-        columns.append(QVariantMap{{"title", packets_.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString()},
-                                   {"width", cells}, {"leftPadding", 0}, {"rightPadding", 1}});
+        columns.append(QVariantMap{
+            {QStringLiteral("title"), packets_.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString()},
+            {QStringLiteral("width"), cells},
+            {QStringLiteral("leftPadding"), 0},
+            {QStringLiteral("rightPadding"), 1},
+        });
     }
     if (infoColumn >= 0) {
         auto info = columns[infoColumn].toMap();
-        info["width"] = std::max(8, remaining);
+        info[QStringLiteral("width")] = (std::max)(8, remaining);
         columns[infoColumn] = info;
     }
     return columns;
@@ -1048,14 +1196,14 @@ void CaptureController::onCaptureSessionEvent(int event, capture_session *sessio
         capturing_ = true;
         captureStopped_ = false;
         emit capturingChanged();
-        report("Capture prepared on " + captureInterface_);
+        report(QStringLiteral("Capture prepared on ") + captureInterface_);
         captureStatusSerial_ = reportSerial_;
         break;
     case capture_cb_capture_update_started:
         capturing_ = true;
         captureStopped_ = false;
         emit capturingChanged();
-        report("Capturing live on " + captureInterface_);
+        report(QStringLiteral("Capturing live on ") + captureInterface_);
         captureStatusSerial_ = reportSerial_;
         break;
     case capture_cb_capture_update_continue:
@@ -1069,14 +1217,10 @@ void CaptureController::onCaptureSessionEvent(int event, capture_session *sessio
         capturing_ = false;
         captureStopping_ = false;
         captureStopped_ = true;
-        rateTimer_.stop();
-        pps_ = 0;
-        bytesPerSec_ = 0;
-        trafficRateFormatted_ = QString("0 pps (%1/s)").arg(formatBytes(0));
-        emit trafficRateChanged();
+        resetTrafficRate(false);
         packets_.flushVisibleRows();
         emit capturingChanged();
-        report(QString("%1 packets captured | stopped").arg(capture_.count));
+        report(QStringLiteral("%1 packets captured | stopped").arg(capture_.count));
         emit changed();
         emit totalCountChanged();
         syncVisibleCount();
@@ -1090,18 +1234,14 @@ void CaptureController::onCaptureSessionEvent(int event, capture_session *sessio
         captureStopping_ = true;
         captureStopped_ = true;
         emit capturingChanged();
-        report("Stopping capture...");
+        report(QStringLiteral("Stopping capture..."));
         break;
     case capture_cb_capture_failed:
         capturing_ = false;
         captureStopping_ = false;
-        rateTimer_.stop();
-        pps_ = 0;
-        bytesPerSec_ = 0;
-        trafficRateFormatted_ = QString("0 pps (%1/s)").arg(formatBytes(0));
-        emit trafficRateChanged();
+        resetTrafficRate(false);
         if (!captureStopped_ && reportSerial_ == captureStatusSerial_) {
-            report("Capture failed");
+            report(QStringLiteral("Capture failed"));
         }
         emit capturingChanged();
         if (interfaceStats_ && interfacePickerOpen_) {
@@ -1126,9 +1266,8 @@ QVariantList CaptureController::refreshInterfaces()
     GList *if_list = capture_interface_list(&err, &err_str, nullptr);
     const auto freeErrStr = qScopeGuard([&] { g_free(err_str); });
     if (err != 0 || (err_str && err_str[0] != '\0')) {
-        lastInterfaceError_ = (err_str && err_str[0] != '\0')
-            ? QString::fromUtf8(err_str)
-            : QStringLiteral("Unable to list capture interfaces");
+        lastInterfaceError_ = (err_str && err_str[0] != '\0') ? QString::fromUtf8(err_str)
+                                                              : QStringLiteral("Unable to list capture interfaces");
         report(lastInterfaceError_);
     }
     if (!if_list) {
@@ -1138,42 +1277,41 @@ QVariantList CaptureController::refreshInterfaces()
 
     for (GList *item = if_list; item; item = g_list_next(item)) {
         auto *ifinfo = static_cast<if_info_t *>(item->data);
-        if (!ifinfo || !ifinfo->name) continue;
+        if (!ifinfo || !ifinfo->name) {
+            continue;
+        }
         QVariantMap map;
         const QString name = QString::fromUtf8(ifinfo->name);
-        map["name"] = name;
+        map[QStringLiteral("name")] = name;
         QString desc;
-        if (ifinfo->friendly_name && strlen(ifinfo->friendly_name) > 0) {
+        if (ifinfo->friendly_name && std::strlen(ifinfo->friendly_name) > 0) {
             desc = QString::fromUtf8(ifinfo->friendly_name);
-        } else if (ifinfo->vendor_description && strlen(ifinfo->vendor_description) > 0) {
+        } else if (ifinfo->vendor_description && std::strlen(ifinfo->vendor_description) > 0) {
             desc = QString::fromUtf8(ifinfo->vendor_description);
         } else {
             desc = name;
         }
-        map["description"] = desc;
-        map["loopback"] = ifinfo->loopback;
-        map["activity"] = interfaceActivity(name, 14);
-        map["active"] = interfaceIsActive(name);
-        map["rate"] = interfaceRate(name);
+        map[QStringLiteral("description")] = desc;
+        map[QStringLiteral("loopback")] = ifinfo->loopback;
         interfaceList_.append(map);
     }
 
-    if (if_list) {
-        free_interface_list(if_list);
-    }
+    free_interface_list(if_list);
     emit interfaceListChanged();
     return interfaceList_;
 }
 
 bool CaptureController::startCapture(const QString &iface, const QString &cfilter, int maxPackets)
 {
-    if (!initialized_ || busy_) return false;
+    if (!initialized_ || busy_) {
+        return false;
+    }
     if (maxPackets < 0) {
         report(QStringLiteral("Capture packet count must be positive"));
         return false;
     }
     if (capturing_ || captureStopping_) {
-        pendingAction_ = PendingStartCapture;
+        pendingAction_ = PendingAction::StartCapture;
         pendingIface_ = iface;
         pendingCfilter_ = cfilter;
         pendingMaxPackets_ = maxPackets;
@@ -1213,20 +1351,23 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
     capture_opts_init(&capture_opts_, getInterfaceListCallback);
 
     quint64 preOptSerial = reportSerial_;
-    int status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'i', targetIface.toUtf8().constData());
+    int status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'i',
+                                      targetIface.toUtf8().constData());
     if (status != 0) {
         if (reportSerial_ == preOptSerial) {
-            report("Failed to configure interface: " + targetIface);
+            report(QStringLiteral("Failed to configure interface: ") + targetIface);
         }
         return false;
     }
 
-    if (!cfilter.trimmed().isEmpty()) {
+    const QString trimmedFilter = cfilter.trimmed();
+    if (!trimmedFilter.isEmpty()) {
         preOptSerial = reportSerial_;
-        status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'f', cfilter.trimmed().toUtf8().constData());
+        status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'f',
+                                      trimmedFilter.toUtf8().constData());
         if (status != 0) {
             if (reportSerial_ == preOptSerial) {
-                report("Failed to configure capture filter: " + cfilter);
+                report(QStringLiteral("Failed to configure capture filter: ") + cfilter);
             }
             return false;
         }
@@ -1235,10 +1376,11 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
     if (maxPackets > 0) {
         const QByteArray countStr = QByteArray::number(maxPackets);
         preOptSerial = reportSerial_;
-        status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'c', countStr.constData());
+        status = capture_opts_add_opt(application_configuration_environment_prefix(), &capture_opts_, 'c',
+                                      countStr.constData());
         if (status != 0) {
             if (reportSerial_ == preOptSerial) {
-                report("Failed to configure capture packet count: " + QString::number(maxPackets));
+                report(QStringLiteral("Failed to configure capture packet count: ") + QString::number(maxPackets));
             }
             return false;
         }
@@ -1255,11 +1397,11 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
     const QString prevFilename = filename_;
 
     captureInterface_ = targetIface;
-    captureFilter_ = cfilter.trimmed();
+    captureFilter_ = trimmedFilter;
     maxPackets_ = maxPackets;
-    filename_ = QString("live:%1").arg(targetIface);
+    filename_ = QStringLiteral("live:%1").arg(targetIface);
 
-    report("Starting capture on " + targetIface + "...");
+    report(QStringLiteral("Starting capture on %1...").arg(targetIface));
     const quint64 preStartSerial = reportSerial_;
     captureStatusSerial_ = preStartSerial;
     setBusy(true);
@@ -1274,7 +1416,7 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
         setBusy(false);
         emit capturingChanged();
         if (reportSerial_ == preStartSerial) {
-            report("Failed to start live capture on " + targetIface);
+            report(QStringLiteral("Failed to start live capture on ") + targetIface);
         }
         return false;
     }
@@ -1282,22 +1424,13 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
     setBusy(false);
 
     emit captureInterfaceChanged();
-    emit captureFilterChanged();
     emit changed();
 
     capturing_ = true;
     captureStopping_ = false;
     captureStopped_ = false;
-    lastPacketCount_ = 0;
-    lastBytesCount_ = 0;
-    pps_ = 0;
-    peakPps_ = 0;
-    bytesPerSec_ = 0;
-    rateHistory_.clear();
-    sparkline_ = "                ";
-    trafficRateFormatted_ = "0 pps (0 B/s)";
-    emit trafficRateChanged();
-    rateTimer_.start(1000);
+    resetTrafficRate(true);
+    rateTimer_.start();
     setInterfacePickerOpen(false);
     emit capturingChanged();
     return true;
@@ -1305,18 +1438,16 @@ bool CaptureController::startCapture(const QString &iface, const QString &cfilte
 
 void CaptureController::stopCapture()
 {
-    if (!capturing_ && !captureStopping_) return;
+    if (!capturing_ && !captureStopping_) {
+        return;
+    }
     if (capturing_) {
         capturing_ = false;
         captureStopping_ = true;
         captureStopped_ = true;
-        rateTimer_.stop();
-        pps_ = 0;
-        bytesPerSec_ = 0;
-        trafficRateFormatted_ = QString("0 pps (%1/s)").arg(formatBytes(0));
-        emit trafficRateChanged();
+        resetTrafficRate(false);
         emit capturingChanged();
-        report("Stopping capture...");
+        report(QStringLiteral("Stopping capture..."));
         capture_stop(&cap_session_);
     }
 }
@@ -1344,29 +1475,29 @@ void CaptureController::executePendingAction()
     if (busy_ || capturing_ || captureStopping_) {
         return;
     }
-    PendingAction act = pendingAction_;
-    pendingAction_ = PendingNone;
+    const PendingAction act = pendingAction_;
+    pendingAction_ = PendingAction::None;
     switch (act) {
-    case PendingClose:
+    case PendingAction::Close:
         close();
         break;
-    case PendingOpen: {
-        QString path = pendingPath_;
+    case PendingAction::Open: {
+        const QString path = pendingPath_;
         pendingPath_.clear();
-        this->open(path);
+        open(path);
         break;
     }
-    case PendingStartCapture: {
-        QString iface = pendingIface_;
-        QString cfilter = pendingCfilter_;
-        int maxPkts = pendingMaxPackets_;
+    case PendingAction::StartCapture: {
+        const QString iface = pendingIface_;
+        const QString cfilter = pendingCfilter_;
+        const int maxPkts = pendingMaxPackets_;
         pendingIface_.clear();
         pendingCfilter_.clear();
         pendingMaxPackets_ = 0;
         startCapture(iface, cfilter, maxPkts);
         break;
     }
-    case PendingNone:
+    case PendingAction::None:
         break;
     }
 }
@@ -1377,6 +1508,7 @@ QString CaptureController::selectedPacketSummary() const
         return QString();
     }
     QStringList cols;
+    cols.reserve(packets_.columnCount());
     for (int col = 0; col < packets_.columnCount(); ++col) {
         cols.append(packets_.data(packets_.index(selectedRow_, col), Qt::DisplayRole).toString());
     }
@@ -1389,7 +1521,7 @@ QString CaptureController::selectedBytesHex() const
         return QString();
     }
     if (fieldStart_ >= 0 && fieldLength_ > 0 && fieldStart_ < bytes_.size()) {
-        const int len = static_cast<int>(qMin<qsizetype>(fieldLength_, bytes_.size() - fieldStart_));
+        const qsizetype len = (std::min)(static_cast<qsizetype>(fieldLength_), bytes_.size() - fieldStart_);
         return QString::fromLatin1(bytes_.mid(fieldStart_, len).toHex(' '));
     }
     return QString::fromLatin1(bytes_.toHex(' '));
@@ -1414,24 +1546,6 @@ void CaptureController::setInterfacePickerOpen(bool open)
     }
 }
 
-void CaptureController::startInterfaceStats()
-{
-    if (interfaceStats_ && !capturing_) {
-        if (interfaceStats_->isRunning()) {
-            interfaceStats_->resumeSampling();
-        } else {
-            interfaceStats_->start();
-        }
-    }
-}
-
-void CaptureController::pauseInterfaceStats()
-{
-    if (interfaceStats_) {
-        interfaceStats_->pauseSampling();
-    }
-}
-
 void CaptureController::onInterfaceStatsUpdated()
 {
     interfaceStatsRevision_++;
@@ -1440,66 +1554,15 @@ void CaptureController::onInterfaceStatsUpdated()
 
 bool CaptureController::interfaceIsActive(const QString &ifaceName) const
 {
-    if (!interfaceStats_) return false;
-    return interfaceStats_->isActive(ifaceName);
+    return interfaceStats_ ? interfaceStats_->isActive(ifaceName) : false;
 }
 
 unsigned CaptureController::interfaceRate(const QString &ifaceName) const
 {
-    if (!interfaceStats_) return 0;
-    return interfaceStats_->rate(ifaceName);
+    return interfaceStats_ ? interfaceStats_->rate(ifaceName) : 0;
 }
 
 QList<int> CaptureController::pointsFor(const QString &ifaceName) const
 {
-    if (!interfaceStats_) return {};
-    return interfaceStats_->pointsFor(ifaceName);
-}
-
-QString CaptureController::interfaceActivity(const QString &ifaceName, int width) const
-{
-    if (width <= 0) return QString();
-    if (!interfaceStats_) return QString(width, ' ');
-
-    const QList<int> points = interfaceStats_->pointsFor(ifaceName);
-    const int needed = width;
-    const int count = static_cast<int>(points.size());
-
-    QList<int> pts;
-    if (count >= needed) {
-        pts = points.mid(count - needed, needed);
-    } else {
-        pts = points;
-    }
-
-    int maxVal = 0;
-    for (int v : pts) {
-        if (v > maxVal) maxVal = v;
-    }
-
-    if (maxVal <= 0) {
-        return QString(width, ' ');
-    }
-
-    static const QString bars[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
-
-    QString result;
-    const int ptsSize = static_cast<int>(pts.size());
-
-    for (int c = 0; c < width; ++c) {
-        if (c >= ptsSize) {
-            result.append(QLatin1Char(' '));
-            continue;
-        }
-
-        const int v = pts[c];
-        if (v <= 0) {
-            result.append(QLatin1Char(' '));
-        } else {
-            const int h = qBound(1, (v * 8) / maxVal, 8);
-            result.append(bars[h]);
-        }
-    }
-
-    return result;
+    return interfaceStats_ ? interfaceStats_->pointsFor(ifaceName) : QList<int>{};
 }

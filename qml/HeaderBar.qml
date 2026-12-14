@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
 import QmlTui
 import QmlTui.Controls
@@ -20,17 +21,23 @@ Panel {
         spacing: 1
 
         Text {
-            text: "Wireshark TUI"
+            text: qsTr("Wireshark TUI")
             textFormat: Text.PlainText
             color: Theme.title
         }
 
         Text {
             text: {
-                if (root.controller.capturing) return root.controller.captureInterface
-                if (root.controller.captureStopped) return root.controller.captureInterface + " (stopped)"
-                if (root.controller.filename.length > 0) return root.controller.filename
-                return "idle"
+                if (root.controller.capturing) {
+                    return root.controller.captureInterface;
+                }
+                if (root.controller.captureStopped) {
+                    return qsTr("%1 (stopped)").arg(root.controller.captureInterface);
+                }
+                if (root.controller.filename.length > 0) {
+                    return root.controller.filename;
+                }
+                return qsTr("idle");
             }
             textFormat: Text.PlainText
             color: root.controller.capturing ? Theme.accentGreen : Theme.accentCyan
@@ -63,28 +70,28 @@ Panel {
             id: statusText
             text: {
                 if (root.controller.capturing) {
-                    return root.following ? "[● Live]" : "[● Live (paused)]"
+                    return root.following ? qsTr("[● Live]") : qsTr("[● Live (paused)]");
                 }
                 if (root.controller.captureStopped) {
-                    return "[S] Resume  [❚❚ Stopped]"
+                    return qsTr("[S] Resume  [❚❚ Stopped]");
                 }
                 if (root.controller.totalCount > 0) {
-                    return "[● Ready]"
+                    return qsTr("[● Ready]");
                 }
-                return "[I] Interface"
+                return qsTr("[I] Interface");
             }
             textFormat: Text.PlainText
             color: {
                 if (root.controller.capturing) {
-                    return root.following ? Theme.accentGreen : Theme.accentAmber
+                    return root.following ? Theme.accentGreen : Theme.accentAmber;
                 }
                 if (root.controller.captureStopped || root.controller.busy) {
-                    return Theme.accentAmber
+                    return Theme.accentAmber;
                 }
                 if (root.controller.filter.length > 0) {
-                    return Theme.accentCyan
+                    return Theme.accentCyan;
                 }
-                return Theme.accentGreen
+                return Theme.accentGreen;
             }
             bold: true
         }
@@ -102,7 +109,7 @@ Panel {
         spacing: 1
 
         Text {
-            text: "Total: " + root.controller.totalCount + " pkts" + (root.controller.totalCount > 0 ? (" (" + root.controller.totalBytesFormatted + ")") : "")
+            text: root.controller.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.controller.totalCount).arg(root.controller.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.controller.totalCount)
             textFormat: Text.PlainText
             color: Theme.textPrimary
             bold: true
@@ -115,10 +122,8 @@ Panel {
         }
 
         Text {
-            readonly property real pct: root.controller.totalCount > 0
-                ? (root.controller.visibleCount * 100.0 / root.controller.totalCount)
-                : 0.0
-            text: "Visible: " + root.controller.visibleCount + " (" + pct.toFixed(0) + "%)"
+            readonly property real pct: root.controller.totalCount > 0 ? (root.controller.visibleCount * 100.0 / root.controller.totalCount) : 0.0
+            text: qsTr("Visible: %1 (%2%)").arg(root.controller.visibleCount).arg(pct.toFixed(0))
             textFormat: Text.PlainText
             color: root.controller.visibleCount === root.controller.totalCount ? Theme.accentGreen : Theme.accentAmber
             bold: true
@@ -131,7 +136,7 @@ Panel {
         }
 
         Text {
-            text: "Selected: Frame " + (root.controller.selectedFrame > 0 ? ("#" + root.controller.selectedFrame) : "-")
+            text: root.controller.selectedFrame > 0 ? qsTr("Selected: Frame #%1").arg(root.controller.selectedFrame) : qsTr("Selected: Frame -")
             textFormat: Text.PlainText
             color: Theme.accentCyan
             bold: true
@@ -146,7 +151,7 @@ Panel {
 
         Text {
             visible: root.controller.selectedFrame > 0 && root.width >= 90
-            text: "Size: " + root.controller.byteCount + " B"
+            text: qsTr("Size: %1 B").arg(root.controller.byteCount)
             textFormat: Text.PlainText
             color: Theme.textSecondary
         }
@@ -160,7 +165,7 @@ Panel {
 
         Text {
             visible: (root.controller.loadMs > 0 || root.controller.filterMs > 0) && root.width >= 120
-            text: root.controller.filterMs > 0 ? ("Filter: " + root.controller.filterMs + "ms") : ("Load: " + root.controller.loadMs + "ms")
+            text: root.controller.filterMs > 0 ? qsTr("Filter: %1ms").arg(root.controller.filterMs) : qsTr("Load: %1ms").arg(root.controller.loadMs)
             textFormat: Text.PlainText
             color: Theme.textDim
         }

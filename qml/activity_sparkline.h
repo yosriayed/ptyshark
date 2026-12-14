@@ -3,21 +3,26 @@
 
 #include <QmlTui/Core/Items/Item.h>
 #include <QmlTui/Core/Primitives/Color.h>
-#include <QQmlEngine>
+#include <QList>
+#include <QPointer>
 #include <QString>
-#include "capture_controller.h"
+#include <QtQml/qqmlregistration.h>
+
+class CaptureController;
 
 class ActivitySparkline : public qmltui::Item
 {
     Q_OBJECT
     QML_ELEMENT
+    Q_DISABLE_COPY_MOVE(ActivitySparkline)
+    Q_MOC_INCLUDE("capture_controller.h")
 
-    Q_PROPERTY(QString interfaceName READ interfaceName WRITE setInterfaceName NOTIFY interfaceNameChanged)
-    Q_PROPERTY(QList<int> points READ points WRITE setPoints NOTIFY pointsChanged)
-    Q_PROPERTY(int revision READ revision WRITE setRevision NOTIFY revisionChanged)
-    Q_PROPERTY(bool isSelected READ isSelected WRITE setIsSelected NOTIFY isSelectedChanged)
-    Q_PROPERTY(qmltui::Color selectedColor READ selectedColor WRITE setSelectedColor NOTIFY selectedColorChanged)
-    Q_PROPERTY(CaptureController *controller READ controller WRITE setController NOTIFY controllerChanged)
+    Q_PROPERTY(QString interfaceName READ interfaceName WRITE setInterfaceName NOTIFY interfaceNameChanged FINAL)
+    Q_PROPERTY(QList<int> points READ points WRITE setPoints NOTIFY pointsChanged FINAL)
+    Q_PROPERTY(int revision READ revision WRITE setRevision NOTIFY revisionChanged FINAL)
+    Q_PROPERTY(bool selected READ isSelected WRITE setSelected NOTIFY selectedChanged FINAL)
+    Q_PROPERTY(qmltui::Color selectedColor READ selectedColor WRITE setSelectedColor NOTIFY selectedColorChanged FINAL)
+    Q_PROPERTY(CaptureController *controller READ controller WRITE setController NOTIFY controllerChanged FINAL)
 
 public:
     explicit ActivitySparkline(QObject *parent = nullptr);
@@ -32,32 +37,32 @@ public:
     int revision() const { return revision_; }
     void setRevision(int rev);
 
-    bool isSelected() const { return isSelected_; }
-    void setIsSelected(bool sel);
+    bool isSelected() const { return selected_; }
+    void setSelected(bool sel);
 
     qmltui::Color selectedColor() const { return selectedColor_; }
     void setSelectedColor(const qmltui::Color &col);
 
-    CaptureController *controller() const { return controller_; }
+    CaptureController *controller() const { return controller_.data(); }
     void setController(CaptureController *ctrl);
-
-    void paint(qmltui::TextGridBuffer &buffer, int absX, int absY,
-               const qmltui::ClipRect &clipRect) const override;
 
 signals:
     void interfaceNameChanged();
     void pointsChanged();
     void revisionChanged();
-    void isSelectedChanged();
+    void selectedChanged();
     void selectedColorChanged();
     void controllerChanged();
+
+protected:
+    void paint(qmltui::TextGridBuffer &buffer, int absX, int absY, const qmltui::ClipRect &clipRect) const override;
 
 private:
     QString interfaceName_;
     QList<int> points_;
     bool pointsSet_ = false;
     int revision_ = 0;
-    bool isSelected_ = false;
+    bool selected_ = false;
     qmltui::Color selectedColor_;
-    CaptureController *controller_ = nullptr;
+    QPointer<CaptureController> controller_;
 };

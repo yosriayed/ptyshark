@@ -3,13 +3,43 @@
 
 #include "activity_sparkline.h"
 #include "capture_controller.h"
-#include <QtGlobal>
-#include <algorithm>
 
-ActivitySparkline::ActivitySparkline(QObject *parent)
-    : qmltui::Item(parent)
+#include <QByteArrayView>
+#include <algorithm>
+#include <array>
+
+namespace
 {
-    setImplicitWidth(14);
+
+constexpr int kDefaultSparklineWidth = 14;
+constexpr int kRateLowThreshold = 25;
+constexpr int kRateMediumThreshold = 100;
+constexpr int kRateElevatedThreshold = 500;
+constexpr int kRateHighThreshold = 2000;
+
+constexpr int kAnsiGreen = 2;
+constexpr int kAnsiCyan = 6;
+constexpr int kAnsiYellow = 3;
+constexpr int kAnsiBrightYellow = 11;
+constexpr int kAnsiRed = 1;
+
+constexpr std::array<QByteArrayView, 9> kBarGlyphs = {
+    QByteArrayView(" "),
+    QByteArrayView("\xE2\x96\x81"), // U+2581 ▁
+    QByteArrayView("\xE2\x96\x82"), // U+2582 ▂
+    QByteArrayView("\xE2\x96\x83"), // U+2583 ▃
+    QByteArrayView("\xE2\x96\x84"), // U+2584 ▄
+    QByteArrayView("\xE2\x96\x85"), // U+2585 ▅
+    QByteArrayView("\xE2\x96\x86"), // U+2586 ▆
+    QByteArrayView("\xE2\x96\x87"), // U+2587 ▇
+    QByteArrayView("\xE2\x96\x88"), // U+2588 █
+};
+
+} // namespace
+
+ActivitySparkline::ActivitySparkline(QObject *parent) : qmltui::Item(parent)
+{
+    setImplicitWidth(kDefaultSparklineWidth);
     setImplicitHeight(1);
 }
 
@@ -41,12 +71,12 @@ void ActivitySparkline::setRevision(int rev)
     }
 }
 
-void ActivitySparkline::setIsSelected(bool sel)
+void ActivitySparkline::setSelected(bool sel)
 {
-    if (isSelected_ != sel) {
-        isSelected_ = sel;
+    if (selected_ != sel) {
+        selected_ = sel;
         markDirty();
-        emit isSelectedChanged();
+        emit selectedChanged();
     }
 }
 
@@ -61,115 +91,110 @@ void ActivitySparkline::setSelectedColor(const qmltui::Color &col)
 
 void ActivitySparkline::setController(CaptureController *ctrl)
 {
-    if (controller_ != ctrl) {
+    if (controller_.data() != ctrl) {
+        if (controller_) {
+            disconnect(controller_, &QObject::destroyed, this, nullptr);
+        }
         controller_ = ctrl;
+        if (controller_) {
+            connect(controller_, &QObject::destroyed, this, [this]() {
+                markDirty();
+                emit controllerChanged();
+            });
+        }
         markDirty();
         emit controllerChanged();
     }
 }
 
 void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY,
-                             const qmltui::ClipRect &clipRect) const
+                              const qmltui::ClipRect &clipRect) const
 {
-    if (!visible()) return;
+    if (!visible()) {
+        return;
+    }
 
     const int w = width();
     const int h = height();
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0) {
+        return;
+    }
 
-    CaptureController *ctrl = controller_ ? controller_ : terminalController;
-
-    QList<int> points;
+    QList<int> fetchedPoints;
+    const QList<int> *pointsPtr = nullptr;
     if (pointsSet_) {
-        points = points_;
-    } else if (ctrl) {
-        if (!interfaceName_.isEmpty()) {
-            points = ctrl->pointsFor(interfaceName_);
-        } else {
-            points = ctrl->rateHistory();
-        }
+        pointsPtr = &points_;
+    } else if (controller_) {
+        fetchedPoints = !interfaceName_.isEmpty() ? controller_->pointsFor(interfaceName_) : controller_->rateHistory();
+        pointsPtr = &fetchedPoints;
     } else {
         return;
     }
 
+    const QList<int> &points = *pointsPtr;
     const int targetY = absY;
-    const int needed = w;
     const int count = static_cast<int>(points.size());
-
-    QList<int> pts;
-    if (count >= needed) {
-        pts = points.mid(count - needed, needed);
-    } else {
-        pts = points;
-    }
+    const int startIdx = (count >= w) ? (count - w) : 0;
+    const int visibleCount = count - startIdx;
 
     int maxVal = 0;
-    for (int v : pts) {
-        if (v > maxVal) maxVal = v;
+    for (int i = startIdx; i < count; ++i) {
+        if (points[i] > maxVal) {
+            maxVal = points[i];
+        }
     }
 
-    if (pts.isEmpty() || maxVal <= 0) {
+    if (visibleCount <= 0 || maxVal <= 0) {
         for (int col = 0; col < w; ++col) {
             const int cx = absX + col;
-            if (!clipRect.contains(cx, targetY)) continue;
-            if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) continue;
+            if (!clipRect.contains(cx, targetY)) {
+                continue;
+            }
+            if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) {
+                continue;
+            }
             buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
         }
         return;
     }
 
-    // Block height characters in UTF-8
-    static const QByteArray bars[] = {
-        " ",
-        "\xE2\x96\x81", // U+2581 ▁
-        "\xE2\x96\x82", // U+2582 ▂
-        "\xE2\x96\x83", // U+2583 ▃
-        "\xE2\x96\x84", // U+2584 ▄
-        "\xE2\x96\x85", // U+2585 ▅
-        "\xE2\x96\x86", // U+2586 ▆
-        "\xE2\x96\x87", // U+2587 ▇
-        "\xE2\x96\x88"  // U+2588 █
-    };
-
-    const int ptsSize = static_cast<int>(pts.size());
-
     for (int col = 0; col < w; ++col) {
         const int cx = absX + col;
-        if (!clipRect.contains(cx, targetY)) continue;
-        if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) continue;
+        if (!clipRect.contains(cx, targetY)) {
+            continue;
+        }
+        if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) {
+            continue;
+        }
 
-        if (col >= ptsSize) {
+        if (col >= visibleCount) {
             buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
             continue;
         }
 
-        const int v = pts[col];
+        const int v = points[startIdx + col];
         if (v <= 0) {
             buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
             continue;
         }
 
-        const int barIdx = qBound(1, (v * 8) / maxVal, 8);
+        const int barIdx = static_cast<int>(std::clamp<qint64>((static_cast<qint64>(v) * 8) / maxVal, 1, 8));
 
         uint32_t fg = 0;
-        if (isSelected_ && selectedColor_.isValid()) {
+        if (selected_ && selectedColor_.isValid()) {
             fg = selectedColor_.argb32();
+        } else if (v < kRateLowThreshold) {
+            fg = qmltui::Color::fromAnsiIndex(kAnsiGreen).argb32();
+        } else if (v < kRateMediumThreshold) {
+            fg = qmltui::Color::fromAnsiIndex(kAnsiCyan).argb32();
+        } else if (v < kRateElevatedThreshold) {
+            fg = qmltui::Color::fromAnsiIndex(kAnsiYellow).argb32();
+        } else if (v < kRateHighThreshold) {
+            fg = qmltui::Color::fromAnsiIndex(kAnsiBrightYellow).argb32();
         } else {
-            // Debit-encoded color:
-            if (v < 25) {
-                fg = qmltui::Color::fromAnsiIndex(2).argb32(); // Green
-            } else if (v < 100) {
-                fg = qmltui::Color::fromAnsiIndex(6).argb32(); // Cyan
-            } else if (v < 500) {
-                fg = qmltui::Color::fromAnsiIndex(3).argb32(); // Yellow
-            } else if (v < 2000) {
-                fg = qmltui::Color::fromAnsiIndex(11).argb32(); // Bright Yellow / Orange
-            } else {
-                fg = qmltui::Color::fromAnsiIndex(1).argb32(); // Red
-            }
+            fg = qmltui::Color::fromAnsiIndex(kAnsiRed).argb32();
         }
 
-        buffer.setGrapheme(cx, targetY, QByteArrayView(bars[barIdx]), 1, fg, 0,
-                           qmltui::TextAttribute::Bold);
+        buffer.setGrapheme(cx, targetY, kBarGlyphs[static_cast<size_t>(barIdx)], 1, fg, 0, qmltui::TextAttribute::Bold);
     }
 }

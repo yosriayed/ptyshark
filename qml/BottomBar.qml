@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
 import QmlTui
 import WiresharkTerminal
@@ -19,26 +20,26 @@ Item {
     property bool followStreamNativeMouse: false
     property bool following: true
 
-    signal filterClicked()
-    signal followStreamClicked()
-    signal followStreamDialogClicked()
-    signal followToggled()
-    signal filterApplyClicked()
-    signal filterCancelClicked()
-    signal pickerStartClicked()
-    signal pickerCancelClicked()
-    signal settingsClicked()
-    signal settingsCloseClicked()
-    signal copyClicked()
-    signal zoomClicked()
-    signal resizeDoneClicked()
-    signal balanceClicked()
-    signal followStreamCopyClicked()
-    signal followStreamCopyLineClicked()
-    signal followStreamToggleMouseClicked()
-    signal followStreamCloseClicked()
-    signal followStreamNextClicked()
-    signal followStreamCaptureClicked()
+    signal filterClicked
+    signal followStreamClicked
+    signal followStreamDialogClicked
+    signal followToggled
+    signal filterApplyClicked
+    signal filterCancelClicked
+    signal pickerStartClicked
+    signal pickerCancelClicked
+    signal settingsClicked
+    signal settingsCloseClicked
+    signal copyClicked
+    signal zoomClicked
+    signal resizeDoneClicked
+    signal balanceClicked
+    signal followStreamCopyClicked
+    signal followStreamCopyLineClicked
+    signal followStreamToggleMouseClicked
+    signal followStreamCloseClicked
+    signal followStreamNextClicked
+    signal followStreamCaptureClicked
 
     height: 1
 
@@ -46,7 +47,7 @@ Item {
         id: badge
         property string keyText: ""
         property string labelText: ""
-        signal clicked()
+        signal clicked
 
         implicitWidth: badgeRow.implicitWidth
         implicitHeight: badgeRow.implicitHeight
@@ -69,7 +70,7 @@ Item {
             Text {
                 text: badge.labelText.length > 0 ? (" " + badge.labelText) : ""
                 textFormat: Text.PlainText
-                color: badge.labelText === "[off]" ? Theme.textDim : Theme.title
+                color: Theme.title
             }
             Text {
                 text: " "
@@ -103,16 +104,16 @@ Item {
 
         ShortcutBadge {
             keyText: "↑↓"
-            labelText: "Select"
+            labelText: qsTr("Select")
         }
         ShortcutBadge {
-            keyText: "Enter"
-            labelText: "Start Capture"
+            keyText: qsTr("Enter")
+            labelText: qsTr("Start Capture")
             onClicked: root.pickerStartClicked()
         }
         ShortcutBadge {
-            keyText: "Esc"
-            labelText: "Cancel"
+            keyText: qsTr("Esc")
+            labelText: qsTr("Cancel")
             onClicked: root.pickerCancelClicked()
         }
     }
@@ -130,26 +131,26 @@ Item {
         visible: !root.isPickerActive && root.isFilterActive
 
         ShortcutBadge {
-            keyText: "Enter"
-            labelText: "Apply Filter"
+            keyText: qsTr("Enter")
+            labelText: qsTr("Apply Filter")
             onClicked: root.filterApplyClicked()
         }
         ShortcutBadge {
-            keyText: "Tab"
-            labelText: "Complete"
+            keyText: qsTr("Tab")
+            labelText: qsTr("Complete")
         }
         ShortcutBadge {
             keyText: "↑↓"
-            labelText: "Select"
+            labelText: qsTr("Select")
         }
         ShortcutBadge {
-            keyText: "Esc"
-            labelText: "Cancel"
+            keyText: qsTr("Esc")
+            labelText: qsTr("Cancel")
             onClicked: root.filterCancelClicked()
         }
         ShortcutBadge {
-            keyText: "Ctrl+A"
-            labelText: "Select All"
+            keyText: qsTr("Ctrl+A")
+            labelText: qsTr("Select All")
         }
     }
 
@@ -167,15 +168,15 @@ Item {
 
         ShortcutBadge {
             keyText: "↑↓"
-            labelText: "Section"
+            labelText: qsTr("Section")
         }
         ShortcutBadge {
             keyText: "← →"
-            labelText: "Change"
+            labelText: qsTr("Change")
         }
         ShortcutBadge {
-            keyText: "Enter/Esc"
-            labelText: "Close"
+            keyText: qsTr("Enter/Esc")
+            labelText: qsTr("Close")
             onClicked: root.settingsCloseClicked()
         }
     }
@@ -194,45 +195,45 @@ Item {
 
         ShortcutBadge {
             keyText: "Y"
-            labelText: root.followStreamHasMultiSelection ? ("Copy Sel (" + root.followStreamMultiCount + "L)") : "Copy Stream"
+            labelText: root.followStreamHasMultiSelection ? qsTr("Copy Sel (%1L)").arg(root.followStreamMultiCount) : qsTr("Copy Stream")
             onClicked: root.followStreamCopyClicked()
         }
         ShortcutBadge {
             keyText: "⇧Y"
-            labelText: "Copy Line"
+            labelText: qsTr("Copy Line")
             onClicked: root.followStreamCopyLineClicked()
         }
         ShortcutBadge {
             keyText: "M"
-            labelText: root.followStreamNativeMouse ? "Mouse: Native" : "Mouse: App"
+            labelText: root.followStreamNativeMouse ? qsTr("Mouse: Native") : qsTr("Mouse: App")
             onClicked: root.followStreamToggleMouseClicked()
         }
         ShortcutBadge {
-            keyText: "D/Tab"
-            labelText: "Direction"
+            keyText: qsTr("D/Tab")
+            labelText: qsTr("Direction")
         }
         ShortcutBadge {
             keyText: "H"
-            labelText: "Format"
+            labelText: qsTr("Format")
         }
         ShortcutBadge {
             keyText: "← →"
-            labelText: "Stream"
+            labelText: qsTr("Stream")
             onClicked: root.followStreamNextClicked()
         }
         ShortcutBadge {
             visible: root.controller.capturing || (root.controller.captureStopped && root.controller.captureInterface.length > 0)
             keyText: "S"
-            labelText: root.controller.capturing ? "Stop" : "Capture"
+            labelText: root.controller.capturing ? qsTr("Stop") : qsTr("Capture")
             onClicked: root.followStreamCaptureClicked()
         }
         ShortcutBadge {
-            keyText: "Enter"
-            labelText: "Apply Filter"
+            keyText: qsTr("Enter")
+            labelText: qsTr("Apply Filter")
         }
         ShortcutBadge {
-            keyText: "Esc"
-            labelText: root.followStreamHasMultiSelection ? "Clear Sel" : "Close"
+            keyText: qsTr("Esc")
+            labelText: root.followStreamHasMultiSelection ? qsTr("Clear Sel") : qsTr("Close")
             onClicked: root.followStreamCloseClicked()
         }
     }
@@ -251,16 +252,16 @@ Item {
 
         ShortcutBadge {
             keyText: "↑↓←→/HJKL"
-            labelText: "Resize Pane"
+            labelText: qsTr("Resize Pane")
         }
         ShortcutBadge {
             keyText: "Alt+="
-            labelText: "Balance"
+            labelText: qsTr("Balance")
             onClicked: root.balanceClicked()
         }
         ShortcutBadge {
-            keyText: "Enter/Esc"
-            labelText: "Done"
+            keyText: qsTr("Enter/Esc")
+            labelText: qsTr("Done")
             onClicked: root.resizeDoneClicked()
         }
     }
@@ -279,64 +280,64 @@ Item {
 
         ShortcutBadge {
             keyText: "Y"
-            labelText: "Copy"
+            labelText: qsTr("Copy")
             onClicked: root.copyClicked()
         }
         ShortcutBadge {
             keyText: "/"
-            labelText: "Filter"
+            labelText: qsTr("Filter")
             onClicked: root.filterClicked()
         }
         ShortcutBadge {
             visible: root.controller.selectedStream.length > 0
             keyText: "→"
-            labelText: root.controller.selectedStream.length > 0 ? root.controller.selectedStream : "Stream"
+            labelText: root.controller.selectedStream.length > 0 ? root.controller.selectedStream : qsTr("Stream")
             onClicked: root.followStreamClicked()
         }
         ShortcutBadge {
             visible: root.controller.selectedStream.length > 0
-            keyText: "Shift+→"
-            labelText: "Follow"
+            keyText: qsTr("Shift+→")
+            labelText: qsTr("Follow")
             onClicked: root.followStreamDialogClicked()
         }
         ShortcutBadge {
             visible: root.controller.capturing
             keyText: "F"
-            labelText: root.following ? "Following" : "Scrolled"
+            labelText: root.following ? qsTr("Following") : qsTr("Scrolled")
             onClicked: root.followToggled()
         }
         ShortcutBadge {
             keyText: "S"
-            labelText: root.controller.capturing ? "Stop" : "Capture"
+            labelText: root.controller.capturing ? qsTr("Stop") : qsTr("Capture")
             onClicked: root.controller.toggleCapture()
         }
         ShortcutBadge {
             keyText: "I"
-            labelText: "Iface"
-            onClicked: root.controller.setInterfacePickerOpen(true)
+            labelText: qsTr("Iface")
+            onClicked: root.controller.interfacePickerOpen = true
         }
         ShortcutBadge {
             visible: root.width >= 85 || root.controller.selectedStream.length === 0 || root.controller.filter.length > 0
             keyText: "C"
-            labelText: "Clear"
+            labelText: qsTr("Clear")
             onClicked: root.controller.clearFilter()
         }
         ShortcutBadge {
             visible: root.width >= 108 || root.isZoomed
             keyText: "Z"
-            labelText: root.isZoomed ? "Unzoom" : "Zoom"
+            labelText: root.isZoomed ? qsTr("Unzoom") : qsTr("Zoom")
             onClicked: root.zoomClicked()
         }
         ShortcutBadge {
             visible: root.width >= 95
             keyText: "O"
-            labelText: "Settings"
+            labelText: qsTr("Settings")
             onClicked: root.settingsClicked()
         }
         ShortcutBadge {
             visible: root.width >= 85
             keyText: "Q"
-            labelText: "Quit"
+            labelText: qsTr("Quit")
             onClicked: Qt.quit()
         }
     }

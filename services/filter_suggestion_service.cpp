@@ -2,24 +2,71 @@
 #include "config.h"
 
 #include "filter_suggestion_service.h"
+#include "wstui_types.h"
 
+#include <QByteArray>
 #include <QSet>
 #include <QVariantList>
+#include <array>
 
 #include <epan/dfilter/dfilter.h>
 #include <epan/dfilter/dfunctions.h>
-#include <epan/proto.h>
 #include <epan/ftypes/ftypes.h>
+#include <epan/proto.h>
 #include <glib.h>
 
-QVariantMap FilterSuggestionService::getFilterSuggestions(const QString &filterText, int cursorPosition) const
+namespace
+{
+
+bool isTokenChar(char16_t u)
+{
+    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '_' || u == '.' ||
+           u == '-';
+}
+
+struct OpDef {
+    const char *op;
+    const char *desc;
+};
+
+constexpr std::array<OpDef, 10> kCompOps = {{
+    {"==", "Equal (eq)"},
+    {"!=", "Not equal (ne)"},
+    {">", "Greater than (gt)"},
+    {"<", "Less than (lt)"},
+    {">=", "Greater or equal (ge)"},
+    {"<=", "Less or equal (le)"},
+    {"contains", "Contains string or bytes"},
+    {"matches", "Perl regex match"},
+    {"in", "Set membership {v1, v2}"},
+    {"~", "Bitwise match"},
+}};
+
+constexpr std::array<OpDef, 4> kLogOps = {{
+    {"and", "Logical AND (&&)"},
+    {"or", "Logical OR (||)"},
+    {"xor", "Logical XOR"},
+    {"not", "Logical NOT (!)"},
+}};
+
+constexpr std::array<const char *, 12> kCommonProtos = {
+    "tcp", "udp", "ip", "ipv6", "http", "dns", "arp", "icmp", "tls", "eth", "bootp", "ssh",
+};
+
+constexpr qsizetype kMaxProtocolSuggestions = 40;
+constexpr qsizetype kMaxFunctionSuggestions = 50;
+constexpr qsizetype kMaxFieldSuggestions = 60;
+
+} // namespace
+
+QVariantMap FilterSuggestionService::filterSuggestions(const QString &filterText, int cursorPosition) const
 {
     QVariantMap result;
     const QString trimmed = filterText.trimmed();
 
     // 1. Live Syntax Validation
     bool syntaxValid = false;
-    bool syntaxEmpty = trimmed.isEmpty();
+    const bool syntaxEmpty = trimmed.isEmpty();
     QString syntaxError;
 
     if (syntaxEmpty) {
@@ -44,26 +91,23 @@ QVariantMap FilterSuggestionService::getFilterSuggestions(const QString &filterT
     result[QStringLiteral("syntaxEmpty")] = syntaxEmpty;
 
     // 2. Token & Preamble Extraction
-    static const QString tokenChars = QStringLiteral("-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
-
-    int textLen = static_cast<int>(filterText.length());
-    int pos = (cursorPosition < 0 || cursorPosition > textLen) ? textLen : cursorPosition;
+    const int textLen = static_cast<int>(filterText.size());
+    const int pos = (cursorPosition < 0 || cursorPosition > textLen) ? textLen : cursorPosition;
 
     int start = pos;
-    while (start > 0 && tokenChars.contains(filterText.at(start - 1))) {
-        start--;
+    while (start > 0 && isTokenChar(filterText.at(start - 1).unicode())) {
+        --start;
     }
     int end = pos;
-    while (end < textLen && tokenChars.contains(filterText.at(end))) {
-        end++;
+    while (end < textLen && isTokenChar(filterText.at(end).unicode())) {
+        ++end;
     }
 
-    QString token = filterText.mid(start, pos - start);
-    QString preamble = filterText.left(start).trimmed();
+    const QString token = filterText.mid(start, pos - start);
+    const QString preamble = filterText.left(start).trimmed();
 
     result[QStringLiteral("tokenStart")] = start;
     result[QStringLiteral("tokenLength")] = end - start;
-    result[QStringLiteral("token")] = token;
 
     // 3. Grammatical Context Check
     bool acceptsField = true;
@@ -74,24 +118,19 @@ QVariantMap FilterSuggestionService::getFilterSuggestions(const QString &filterT
         df_error_t *df_err = nullptr;
         dfilter_t *test_df = nullptr;
         if (dfilter_compile_full(preamble.toUtf8().constData(), &test_df, &df_err, DF_EXPAND_MACROS, "TUI")) {
-            // Preamble is a complete, grammatically valid filter expression
             acceptsField = false;
             acceptsLogical = true;
             dfilter_free(test_df);
         } else {
-            if (df_err && df_err->code == DF_ERROR_UNEXPECTED_END) {
-                acceptsField = true;
-            } else {
-                acceptsField = false;
-            }
+            acceptsField = (df_err && df_err->code == DF_ERROR_UNEXPECTED_END);
             df_error_free(&df_err);
         }
 
-        // Check if the last word of preamble is a known field or protocol name
-        QString lastWord = preamble.section(' ', -1);
+        const QString lastWord = preamble.section(QLatin1Char(' '), -1);
         if (!lastWord.isEmpty()) {
-            if (proto_registrar_get_byname(lastWord.toUtf8().constData()) != nullptr ||
-                proto_get_id_by_filter_name(lastWord.toUtf8().constData()) != -1) {
+            const QByteArray lastWordUtf8 = lastWord.toUtf8();
+            if (proto_registrar_get_byname(lastWordUtf8.constData()) != nullptr ||
+                proto_get_id_by_filter_name(lastWordUtf8.constData()) != -1) {
                 acceptsComparison = true;
             }
         }
@@ -100,90 +139,59 @@ QVariantMap FilterSuggestionService::getFilterSuggestions(const QString &filterT
     QVariantList suggestions;
     QSet<QString> seenTexts;
 
-    auto addSuggestion = [&](const QString &sText, const QString &sName, const QString &sType, const QString &sCat) {
-        if (sText.isEmpty() || seenTexts.contains(sText)) return;
+    auto addSuggestion = [&](const QString &sText, const QString &sName, const QString &sType,
+                             Wstui::SuggestionCategory category) {
+        if (sText.isEmpty() || seenTexts.contains(sText)) {
+            return;
+        }
         seenTexts.insert(sText);
         QVariantMap item;
         item[QStringLiteral("text")] = sText;
         item[QStringLiteral("name")] = sName;
         item[QStringLiteral("type")] = sType;
-        item[QStringLiteral("category")] = sCat;
+        item[QStringLiteral("category")] = static_cast<int>(category);
         suggestions.append(item);
     };
 
     // 4. Comparison Operators
-    struct OpDef { const char *op; const char *desc; };
-    static const OpDef compOps[] = {
-        {"==", "Equal (eq)"},
-        {"!=", "Not equal (ne)"},
-        {">", "Greater than (gt)"},
-        {"<", "Less than (lt)"},
-        {">=", "Greater or equal (ge)"},
-        {"<=", "Less or equal (le)"},
-        {"contains", "Contains string or bytes"},
-        {"matches", "Perl regex match"},
-        {"in", "Set membership {v1, v2}"},
-        {"~", "Bitwise match"}
-    };
+    const bool isWordOpPrefix = !token.isEmpty() && (token.startsWith(QLatin1Char('c'), Qt::CaseInsensitive) ||
+                                                     token.startsWith(QLatin1Char('m'), Qt::CaseInsensitive) ||
+                                                     token.startsWith(QLatin1Char('i'), Qt::CaseInsensitive));
 
-    bool isOpPrefix = (!token.isEmpty() && (token.startsWith('=') || token.startsWith('!') ||
-                                            token.startsWith('>') || token.startsWith('<') ||
-                                            token.startsWith('~') || token.startsWith("c", Qt::CaseInsensitive) ||
-                                            token.startsWith("m", Qt::CaseInsensitive) ||
-                                            token.startsWith("i", Qt::CaseInsensitive)));
-
-    if (acceptsComparison || isOpPrefix) {
-        for (const auto &def : compOps) {
-            QString opStr = QString::fromLatin1(def.op);
+    if (acceptsComparison || isWordOpPrefix) {
+        for (const auto &def : kCompOps) {
+            const QString opStr = QString::fromLatin1(def.op);
             if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
-                addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Operator"), QStringLiteral("operator"));
+                addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Operator"),
+                              Wstui::SuggestionCategory::Operator);
             }
         }
     }
 
     // 5. Logical Operators
-    static const OpDef logOps[] = {
-        {"and", "Logical AND (&&)"},
-        {"or", "Logical OR (||)"},
-        {"xor", "Logical XOR"},
-        {"not", "Logical NOT (!)"}
-    };
-
-    bool isLogPrefix = (!token.isEmpty() && (token.startsWith("a", Qt::CaseInsensitive) ||
-                                             token.startsWith("o", Qt::CaseInsensitive) ||
-                                             token.startsWith("x", Qt::CaseInsensitive) ||
-                                             token.startsWith("n", Qt::CaseInsensitive)));
+    const bool isLogPrefix = !token.isEmpty() && (token.startsWith(QLatin1Char('a'), Qt::CaseInsensitive) ||
+                                                  token.startsWith(QLatin1Char('o'), Qt::CaseInsensitive) ||
+                                                  token.startsWith(QLatin1Char('x'), Qt::CaseInsensitive) ||
+                                                  token.startsWith(QLatin1Char('n'), Qt::CaseInsensitive));
 
     if (acceptsLogical || isLogPrefix) {
-        for (const auto &def : logOps) {
-            QString opStr = QString::fromLatin1(def.op);
+        for (const auto &def : kLogOps) {
+            const QString opStr = QString::fromLatin1(def.op);
             if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
-                addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Logical"), QStringLiteral("logical"));
+                addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Logical"),
+                              Wstui::SuggestionCategory::Logical);
             }
         }
     }
 
     // 6. Common Protocols when both token and preamble are empty
     if (token.isEmpty() && preamble.isEmpty()) {
-        static const QStringList commonProtos = {
-            QStringLiteral("tcp"),
-            QStringLiteral("udp"),
-            QStringLiteral("ip"),
-            QStringLiteral("ipv6"),
-            QStringLiteral("http"),
-            QStringLiteral("dns"),
-            QStringLiteral("arp"),
-            QStringLiteral("icmp"),
-            QStringLiteral("tls"),
-            QStringLiteral("eth"),
-            QStringLiteral("bootp"),
-            QStringLiteral("ssh")
-        };
-        for (const QString &pName : commonProtos) {
-            int pid = proto_get_id_by_filter_name(pName.toUtf8().constData());
+        for (const char *pName : kCommonProtos) {
+            const int pid = proto_get_id_by_filter_name(pName);
             protocol_t *prot = (pid != -1) ? find_protocol_by_id(pid) : nullptr;
             const char *sName = prot ? proto_get_protocol_short_name(prot) : "";
-            addSuggestion(pName, QString::fromUtf8(sName ? sName : ""), QStringLiteral("Protocol"), QStringLiteral("protocol"));
+            addSuggestion(QString::fromLatin1(pName), QString::fromUtf8(sName ? sName : ""), QStringLiteral("Protocol"),
+                          Wstui::SuggestionCategory::Protocol);
         }
     }
 
@@ -191,87 +199,91 @@ QVariantMap FilterSuggestionService::getFilterSuggestions(const QString &filterT
     if (acceptsField || !token.isEmpty()) {
         const QByteArray tokenUtf8 = token.toUtf8();
         const char *tokenData = tokenUtf8.constData();
-        const size_t tokenLen = static_cast<size_t>(tokenUtf8.length());
+        const size_t tokenLen = static_cast<size_t>(tokenUtf8.size());
 
-        if (token.count('.') == 0) {
+        if (!token.contains(QLatin1Char('.'))) {
             // A. Search Protocols
             void *protoCookie = nullptr;
             for (int protoId = proto_get_first_protocol(&protoCookie);
-                 protoId != -1 && suggestions.size() < 40;
+                 protoId != -1 && suggestions.size() < kMaxProtocolSuggestions;
                  protoId = proto_get_next_protocol(&protoCookie)) {
                 protocol_t *prot = find_protocol_by_id(protoId);
-                if (!prot || !proto_is_protocol_enabled(prot)) continue;
+                if (!prot || !proto_is_protocol_enabled(prot)) {
+                    continue;
+                }
                 const char *pfname = proto_get_protocol_filter_name(protoId);
-                if (!pfname) continue;
-
+                if (!pfname) {
+                    continue;
+                }
                 if (tokenLen == 0 || g_ascii_strncasecmp(tokenData, pfname, tokenLen) == 0) {
                     const char *shortName = proto_get_protocol_short_name(prot);
-                    addSuggestion(QString::fromUtf8(pfname),
-                                  QString::fromUtf8(shortName ? shortName : ""),
-                                  QStringLiteral("Protocol"),
-                                  QStringLiteral("protocol"));
+                    addSuggestion(QString::fromUtf8(pfname), QString::fromUtf8(shortName ? shortName : ""),
+                                  QStringLiteral("Protocol"), Wstui::SuggestionCategory::Protocol);
                 }
             }
 
             // B. Search Display Filter Functions
             GPtrArray *funcList = df_func_name_list();
             if (funcList) {
-                for (unsigned i = 0; i < funcList->len && suggestions.size() < 50; ++i) {
+                for (unsigned i = 0; i < funcList->len && suggestions.size() < kMaxFunctionSuggestions; ++i) {
                     const char *fname = static_cast<const char *>(funcList->pdata[i]);
                     if (fname && (tokenLen == 0 || g_ascii_strncasecmp(tokenData, fname, tokenLen) == 0)) {
                         addSuggestion(QString::fromUtf8(fname) + QStringLiteral("()"),
-                                      QStringLiteral("Display filter function"),
-                                      QStringLiteral("Function"),
-                                      QStringLiteral("function"));
+                                      QStringLiteral("Display filter function"), QStringLiteral("Function"),
+                                      Wstui::SuggestionCategory::Function);
                     }
                 }
                 g_ptr_array_unref(funcList);
             }
         } else {
             // C. Search Header Fields within the specified protocol
-            QString protoName = token.section('.', 0, 0);
+            QString protoName = token.section(QLatin1Char('.'), 0, 0);
             int protoId = proto_get_id_by_filter_name(protoName.toUtf8().constData());
-            if (protoId == -1 && token.startsWith('_')) {
-                protoName = token.section('.', 0, 1);
+            if (protoId == -1 && token.startsWith(QLatin1Char('_'))) {
+                protoName = token.section(QLatin1Char('.'), 0, 1);
                 protoId = proto_get_id_by_filter_name(protoName.toUtf8().constData());
             }
 
             if (protoId != -1) {
                 void *fieldCookie = nullptr;
                 for (header_field_info *hf = proto_get_first_protocol_field(protoId, &fieldCookie);
-                     hf != nullptr && suggestions.size() < 60;
+                     hf != nullptr && suggestions.size() < kMaxFieldSuggestions;
                      hf = proto_get_next_protocol_field(protoId, &fieldCookie)) {
-                    if (hf->same_name_prev_id != -1 || !hf->abbrev) continue;
-
+                    if (hf->same_name_prev_id != -1 || !hf->abbrev) {
+                        continue;
+                    }
                     if (tokenLen == 0 || g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
-                        addSuggestion(QString::fromUtf8(hf->abbrev),
-                                      QString::fromUtf8(hf->name ? hf->name : ""),
-                                      QString::fromUtf8(ftype_pretty_name(hf->type)),
-                                      QStringLiteral("field"));
+                        addSuggestion(QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
+                                      QString::fromUtf8(ftype_pretty_name(hf->type)), Wstui::SuggestionCategory::Field);
                     }
                 }
             } else {
                 // Fallback: iterate protocols
                 void *protoCookie = nullptr;
                 for (int pid = proto_get_first_protocol(&protoCookie);
-                     pid != -1 && suggestions.size() < 60;
+                     pid != -1 && suggestions.size() < kMaxFieldSuggestions;
                      pid = proto_get_next_protocol(&protoCookie)) {
                     protocol_t *prot = find_protocol_by_id(pid);
-                    if (!prot || !proto_is_protocol_enabled(prot)) continue;
+                    if (!prot || !proto_is_protocol_enabled(prot)) {
+                        continue;
+                    }
                     const char *pfname = proto_get_protocol_filter_name(pid);
-                    if (!pfname) continue;
-                    QString pfStr = QString::fromUtf8(pfname);
-                    if (token.startsWith(pfStr + '.') || pfStr.startsWith(token)) {
+                    if (!pfname) {
+                        continue;
+                    }
+                    const QString pfStr = QString::fromUtf8(pfname);
+                    if (token.startsWith(pfStr + QLatin1Char('.')) || pfStr.startsWith(token)) {
                         void *fieldCookie = nullptr;
                         for (header_field_info *hf = proto_get_first_protocol_field(pid, &fieldCookie);
-                             hf != nullptr && suggestions.size() < 60;
+                             hf != nullptr && suggestions.size() < kMaxFieldSuggestions;
                              hf = proto_get_next_protocol_field(pid, &fieldCookie)) {
-                            if (hf->same_name_prev_id != -1 || !hf->abbrev) continue;
+                            if (hf->same_name_prev_id != -1 || !hf->abbrev) {
+                                continue;
+                            }
                             if (g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
-                                addSuggestion(QString::fromUtf8(hf->abbrev),
-                                              QString::fromUtf8(hf->name ? hf->name : ""),
-                                              QString::fromUtf8(ftype_pretty_name(hf->type)),
-                                              QStringLiteral("field"));
+                                addSuggestion(
+                                    QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
+                                    QString::fromUtf8(ftype_pretty_name(hf->type)), Wstui::SuggestionCategory::Field);
                             }
                         }
                     }

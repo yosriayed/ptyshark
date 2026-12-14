@@ -87,20 +87,14 @@ static int openLogFileNoFollow(const QString &logPath)
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         return -1;
     }
-    HANDLE handle = CreateFileW(
-        widePath.c_str(),
-        FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        nullptr,
-        OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
-        nullptr);
+    HANDLE handle = CreateFileW(widePath.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         return -1;
     }
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (!GetFileInformationByHandle(handle, &info) ||
-        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    BY_HANDLE_FILE_INFORMATION info = {};
+    if (!GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         CloseHandle(handle);
         return -1;
     }
@@ -164,8 +158,8 @@ static int runFollowWorker(CaptureController &controller, const QJsonObject &sou
 {
     qint64 frames = 0;
     const QString sourcePath = source.value(QStringLiteral("path")).toString();
-    if (!extractExactInt64(source, QLatin1StringView("frames"), frames) ||
-        frames <= 0 || frames > UINT32_MAX || sourcePath.isEmpty()) {
+    if (!extractExactInt64(source, QLatin1StringView("frames"), frames) || frames <= 0 || frames > UINT32_MAX ||
+        sourcePath.isEmpty()) {
         fprintf(stderr, "Invalid stream source\n");
         return 2;
     }
@@ -199,7 +193,8 @@ static int runFollowWorker(CaptureController &controller, const QJsonObject &sou
     for (;;) {
         const ws_file_ssize_t count = ws_read(stdinFd, buffer, static_cast<ws_file_size_t>(sizeof(buffer)));
         if (count < 0) {
-            if (errno == EINTR) continue;
+            if (errno == EINTR)
+                continue;
             fprintf(stderr, "Failed to read stream request: %s\n", std::strerror(errno));
             return 2;
         }
@@ -234,20 +229,18 @@ static int runFollowWorker(CaptureController &controller, const QJsonObject &sou
             qint64 format = -1;
             const QString proto = command.value(QStringLiteral("proto")).toString();
             if (!extractExactInt64(command, QLatin1StringView("request"), requestId) || requestId <= 0 ||
-                !extractExactInt64(command, QLatin1StringView("stream"), stream) ||
-                stream < 0 || stream > (std::numeric_limits<int>::max)() ||
-                !extractExactInt64(command, QLatin1StringView("direction"), direction) ||
-                direction < 0 || direction > 2 ||
-                !extractExactInt64(command, QLatin1StringView("format"), format) ||
-                format < 0 || format > 1 ||
-                proto.isEmpty()) {
+                !extractExactInt64(command, QLatin1StringView("stream"), stream) || stream < 0 ||
+                stream > (std::numeric_limits<int>::max)() ||
+                !extractExactInt64(command, QLatin1StringView("direction"), direction) || direction < 0 ||
+                direction > 2 || !extractExactInt64(command, QLatin1StringView("format"), format) || format < 0 ||
+                format > 1 || proto.isEmpty()) {
                 fprintf(stderr, "Invalid stream request parameters\n");
                 return 2;
             }
             qint64 targetFrames = 0;
             if (command.contains(QStringLiteral("frames"))) {
-                if (!extractExactInt64(command, QLatin1StringView("frames"), targetFrames) ||
-                    targetFrames < 0 || targetFrames > UINT32_MAX) {
+                if (!extractExactInt64(command, QLatin1StringView("frames"), targetFrames) || targetFrames < 0 ||
+                    targetFrames > UINT32_MAX) {
                     fprintf(stderr, "Invalid frames parameter in stream request\n");
                     return 2;
                 }
@@ -260,22 +253,26 @@ static int runFollowWorker(CaptureController &controller, const QJsonObject &sou
                     data = {
                         {QStringLiteral("valid"), false},
                         {QStringLiteral("error"), controller.status().isEmpty()
-                            ? QStringLiteral("Unable to reload capture frames")
-                            : controller.status()},
+                                                      ? QStringLiteral("Unable to reload capture frames")
+                                                      : controller.status()},
                         {QStringLiteral("streamId"), static_cast<int>(stream)},
                     };
                 } else {
-                    data = controller.getFollowStreamData(
-                        static_cast<int>(stream), static_cast<int>(direction), static_cast<int>(format), proto);
+                    data = controller.followStreamData(static_cast<int>(stream),
+                                                       static_cast<Wstui::FollowDirection>(direction),
+                                                       static_cast<Wstui::FollowFormat>(format), proto);
                 }
             } else {
-                data = controller.getFollowStreamData(
-                    static_cast<int>(stream), static_cast<int>(direction), static_cast<int>(format), proto);
+                data = controller.followStreamData(static_cast<int>(stream),
+                                                   static_cast<Wstui::FollowDirection>(direction),
+                                                   static_cast<Wstui::FollowFormat>(format), proto);
             }
-            const QByteArray response = QJsonDocument(QJsonObject{
-                {"request", requestId}, {"data", QJsonObject::fromVariantMap(data)}
-            }).toJson(QJsonDocument::Compact) + '\n';
-            if (fwrite(response.constData(), 1, size_t(response.size()), stdout) != size_t(response.size()) || fflush(stdout)) {
+            const QByteArray response =
+                QJsonDocument(QJsonObject{{"request", requestId}, {"data", QJsonObject::fromVariantMap(data)}})
+                    .toJson(QJsonDocument::Compact) +
+                '\n';
+            if (fwrite(response.constData(), 1, size_t(response.size()), stdout) != size_t(response.size()) ||
+                fflush(stdout)) {
                 return 2;
             }
         }
@@ -300,9 +297,8 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationName("wstui");
 
     const QString canonicalExePath = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
-    const QString appDir = canonicalExePath.isEmpty()
-        ? QCoreApplication::applicationDirPath()
-        : QFileInfo(canonicalExePath).absolutePath();
+    const QString appDir = canonicalExePath.isEmpty() ? QCoreApplication::applicationDirPath()
+                                                      : QFileInfo(canonicalExePath).absolutePath();
 
     // Support relocatable/bundled installs (e.g., <prefix>/bin/wstui with
     // ../share/wireshark): auto-point WIRESHARK_DATA_DIR when unset.
@@ -333,23 +329,27 @@ int main(int argc, char **argv)
     parser.addOption({{"Y", "filter"}, "Initial display filter", "expression"});
     parser.addOption({"color-mode", "Packet coloring mode: dark (default), text, classic, off", "mode", "dark"});
     parser.addOption({"no-mouse", "Disable mouse tracking to enable native terminal mouse text selection"});
-    parser.addOption({{"l", "log-file"}, "Write diagnostic and stderr output to <file> (use '-' or 'stderr' to disable redirection)", "file"});
+    parser.addOption({{"l", "log-file"},
+                      "Write diagnostic and stderr output to <file> (use '-' or 'stderr' to disable redirection)",
+                      "file"});
     auto addHiddenOption = [&](QCommandLineOption option) {
         option.setFlags(QCommandLineOption::HiddenFromHelp);
         parser.addOption(option);
         return option;
     };
     const auto inspectOption = addHiddenOption({"inspect", "Print model data as JSON without starting the terminal"});
-    const auto inspectFollowOption = addHiddenOption({"inspect-follow", "Include ASCII and hex stream data with --inspect"});
+    const auto inspectFollowOption =
+        addHiddenOption({"inspect-follow", "Include ASCII and hex stream data with --inspect"});
     const auto followWorkerOption = addHiddenOption({"follow-worker", "Internal stream loader", "source"});
     const auto rowOption = addHiddenOption({"row", "Zero-based row to inspect", "row", "0"});
-    const auto exerciseOption = addHiddenOption({"exercise", "Exercise filtering and repeated close/reopen before inspecting"});
-    const auto benchmarkOption = addHiddenOption({"benchmark", "Measure cached model reads and packet navigation (with --inspect)"});
+    const auto exerciseOption =
+        addHiddenOption({"exercise", "Exercise filtering and repeated close/reopen before inspecting"});
+    const auto benchmarkOption =
+        addHiddenOption({"benchmark", "Measure cached model reads and packet navigation (with --inspect)"});
     parser.addPositionalArgument("infile", "Capture file to read", "[infile]");
     parser.process(app);
 
-    ws_init_version_info("Wireshark TUI", application_flavor_name_proper(),
-                         application_get_vcs_version_info,
+    ws_init_version_info("Wireshark TUI", application_flavor_name_proper(), application_get_vcs_version_info,
                          gatherTuiCompileInfo, gatherTuiRuntimeInfo);
     if (parser.isSet("version")) {
         show_version();
@@ -388,8 +388,8 @@ int main(int argc, char **argv)
         if (explicitLogRequested) {
             logFd = openLogFileNoFollow(logPath);
             if (logFd < 0) {
-                fprintf(stderr, "Cannot open log file '%s' (symlinks are not permitted): %s\n",
-                        qPrintable(logPath), std::strerror(errno));
+                fprintf(stderr, "Cannot open log file '%s' (symlinks are not permitted): %s\n", qPrintable(logPath),
+                        std::strerror(errno));
                 return 2;
             }
         } else {
@@ -430,8 +430,8 @@ int main(int argc, char **argv)
                     std::setvbuf(stderr, nullptr, _IONBF, 0);
                     if (explicitLogRequested) {
                         const QString timeStr = QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd hh:mm:ss.zzz");
-                        fprintf(stderr, "\n=== wstui session started at %s (PID %d) ===\n",
-                                qPrintable(timeStr), static_cast<int>(ws_getpid()));
+                        fprintf(stderr, "\n=== wstui session started at %s (PID %d) ===\n", qPrintable(timeStr),
+                                static_cast<int>(ws_getpid()));
                         fflush(stderr);
                     }
                 }
@@ -462,11 +462,21 @@ int main(int argc, char **argv)
             }
             const char *levelStr = "INFO";
             switch (msg.type) {
-            case QtDebugMsg:    levelStr = "DEBUG"; break;
-            case QtInfoMsg:     levelStr = "INFO"; break;
-            case QtWarningMsg:  levelStr = "WARN"; break;
-            case QtCriticalMsg: levelStr = "CRITICAL"; break;
-            case QtFatalMsg:    levelStr = "FATAL"; break;
+            case QtDebugMsg:
+                levelStr = "DEBUG";
+                break;
+            case QtInfoMsg:
+                levelStr = "INFO";
+                break;
+            case QtWarningMsg:
+                levelStr = "WARN";
+                break;
+            case QtCriticalMsg:
+                levelStr = "CRITICAL";
+                break;
+            case QtFatalMsg:
+                levelStr = "FATAL";
+                break;
             }
             const QString timeStr = msg.timestampUtc.toString("yyyy-MM-dd hh:mm:ss.zzz");
             // stderr already targets the session log when redirection is enabled.
@@ -476,21 +486,22 @@ int main(int argc, char **argv)
         [&](const qmltui::QtMessage &msg) {
             if (savedStderrFd >= 0) {
                 const QByteArray bytes = msg.formattedMessage().toLocal8Bit() + "\n";
-                const auto written = ws_write(savedStderrFd, bytes.constData(), static_cast<ws_file_size_t>(bytes.size()));
+                const auto written =
+                    ws_write(savedStderrFd, bytes.constData(), static_cast<ws_file_size_t>(bytes.size()));
                 Q_UNUSED(written);
             } else {
                 std::fprintf(stderr, "%s\n", qPrintable(msg.formattedMessage()));
                 std::fflush(stderr);
             }
-        }
-    );
+        });
 
     auto reportStartupError = [&](int exitCode, const QString &msg) {
         if (!msg.isEmpty()) {
             fprintf(stderr, "%s\n", qPrintable(msg));
             if (savedStderrFd >= 0) {
                 const QByteArray bytes = msg.toLocal8Bit() + "\n";
-                const auto written = ws_write(savedStderrFd, bytes.constData(), static_cast<ws_file_size_t>(bytes.size()));
+                const auto written =
+                    ws_write(savedStderrFd, bytes.constData(), static_cast<ws_file_size_t>(bytes.size()));
                 Q_UNUSED(written);
             }
         }
@@ -511,22 +522,21 @@ int main(int argc, char **argv)
     if (parser.isSet("read") && !positionalArgs.isEmpty()) {
         return reportStartupError(2, QStringLiteral("Cannot specify both -r and a positional capture file"));
     }
-    const QString inputFile = parser.isSet("read")
-        ? parser.value("read")
-        : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
+    const QString inputFile =
+        parser.isSet("read") ? parser.value("read") : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
 
     if (isInspect && inputFile.isEmpty()) {
         return reportStartupError(2, QStringLiteral("Missing -r with --inspect"));
     }
 
-    const QByteArray executablePath = (canonicalExePath.isEmpty()
-        ? QCoreApplication::applicationFilePath()
-        : canonicalExePath).toUtf8();
+    const QByteArray executablePath =
+        (canonicalExePath.isEmpty() ? QCoreApplication::applicationFilePath() : canonicalExePath).toUtf8();
     QElapsedTimer startup;
     startup.start();
     CaptureController controller;
     controller.setLogPath(logPath);
-    if (!controller.initialize(executablePath.isEmpty() ? argv[0] : executablePath.constData(), !isFollowWorker)) {
+    const auto discovery = isFollowWorker ? Wstui::InterfaceDiscovery::Disabled : Wstui::InterfaceDiscovery::Enabled;
+    if (!controller.initialize(executablePath.isEmpty() ? argv[0] : executablePath.constData(), discovery)) {
         return reportStartupError(1, controller.status());
     }
     const auto initMs = startup.elapsed();
@@ -539,19 +549,13 @@ int main(int argc, char **argv)
     }
 
     if (parser.isSet("color-mode")) {
-        const QString modeStr = parser.value("color-mode").trimmed().toLower();
-        if (modeStr == QLatin1String("dark")) {
-            controller.setColorMode(TuiPacketColorizer::ColorDark, false);
-        } else if (modeStr == QLatin1String("text")) {
-            controller.setColorMode(TuiPacketColorizer::ColorText, false);
-        } else if (modeStr == QLatin1String("classic")) {
-            controller.setColorMode(TuiPacketColorizer::ColorClassic, false);
-        } else if (modeStr == QLatin1String("off")) {
-            controller.setColorMode(TuiPacketColorizer::ColorOff, false);
-        } else {
-            return reportStartupError(2, QStringLiteral("Invalid --color-mode '%1' (expected dark, text, classic, or off)")
-                                             .arg(parser.value("color-mode")));
+        const auto parsedMode = Wstui::colorModeFromKey(parser.value("color-mode"));
+        if (!parsedMode.has_value()) {
+            return reportStartupError(2,
+                                      QStringLiteral("Invalid --color-mode '%1' (expected dark, text, classic, or off)")
+                                          .arg(parser.value("color-mode")));
         }
+        controller.applyCliColorMode(*parsedMode);
     }
 
     if (parser.isSet("list-interfaces")) {
@@ -581,8 +585,8 @@ int main(int argc, char **argv)
         bool validCount = false;
         captureCount = parser.value("count").toInt(&validCount);
         if (!validCount || captureCount <= 0) {
-            return reportStartupError(2, QStringLiteral("Invalid --count '%1' (must be a positive integer)")
-                                             .arg(parser.value("count")));
+            return reportStartupError(
+                2, QStringLiteral("Invalid --count '%1' (must be a positive integer)").arg(parser.value("count")));
         }
     }
 
@@ -614,21 +618,33 @@ int main(int argc, char **argv)
 
     if (parser.isSet(exerciseOption) && !inputFile.isEmpty()) {
 #ifdef QMLTUI_MODEL_TESTS
-        QAbstractItemModelTester packetSourceTester(&controller.packetSource(), QAbstractItemModelTester::FailureReportingMode::Fatal);
-        QAbstractItemModelTester packetTester(controller.packets(), QAbstractItemModelTester::FailureReportingMode::Fatal);
-        QAbstractItemModelTester treeTester(controller.protocol(), QAbstractItemModelTester::FailureReportingMode::Fatal);
+        QAbstractItemModelTester packetSourceTester(&controller.packetSource(),
+                                                    QAbstractItemModelTester::FailureReportingMode::Fatal);
+        QAbstractItemModelTester packetTester(controller.packets(),
+                                              QAbstractItemModelTester::FailureReportingMode::Fatal);
+        QAbstractItemModelTester treeTester(controller.protocol(),
+                                            QAbstractItemModelTester::FailureReportingMode::Fatal);
 #endif
         const int count = controller.packets()->rowCount();
         for (int n = 0; n < 3; ++n) {
-            if (count) controller.selectRow(count - 1);
-            if (controller.applyFilter("ip == (")) return 3;
-            if (controller.packets()->rowCount() != count) return 3;
-            if (!controller.applyFilter("frame.number == 0")) return 3;
-            if (controller.packets()->rowCount() || controller.protocol()->rowCount() || !controller.rawBytes().isEmpty()) return 3;
-            if (!controller.applyFilter("") || controller.packets()->rowCount() != count) return 3;
+            if (count)
+                controller.selectRow(count - 1);
+            if (controller.applyFilter("ip == ("))
+                return 3;
+            if (controller.packets()->rowCount() != count)
+                return 3;
+            if (!controller.applyFilter("frame.number == 0"))
+                return 3;
+            if (controller.packets()->rowCount() || controller.protocol()->rowCount() ||
+                !controller.rawBytes().isEmpty())
+                return 3;
+            if (!controller.applyFilter("") || controller.packets()->rowCount() != count)
+                return 3;
             controller.close();
-            if (controller.packets()->rowCount() || controller.protocol()->rowCount()) return 3;
-            if (!controller.open(inputFile)) return 3;
+            if (controller.packets()->rowCount() || controller.protocol()->rowCount())
+                return 3;
+            if (!controller.open(inputFile))
+                return 3;
         }
     }
 
@@ -651,47 +667,55 @@ int main(int argc, char **argv)
         QJsonArray rows;
         for (int row = 0; row < (std::min)(256, model->rowCount()); ++row) {
             QJsonArray columns;
-            for (int col = 0; col < model->columnCount(); ++col) columns.append(model->data(model->index(row, col)).toString());
+            for (int col = 0; col < model->columnCount(); ++col)
+                columns.append(model->data(model->index(row, col)).toString());
             QVariant bg = model->data(model->index(row, 0), Qt::BackgroundRole);
             QVariant fg = model->data(model->index(row, 0), Qt::ForegroundRole);
             const frame_data *fdata = controller.packetProxy().getRowFdata(row);
-            rows.append(QJsonObject{
-                {"frame", fdata ? static_cast<qint64>(fdata->num) : 0},
-                {"columns", columns},
-                {"bg", bg.isValid() ? bg.toString() : ""},
-                {"fg", fg.isValid() ? fg.toString() : ""}
-            });
+            rows.append(QJsonObject{{"frame", fdata ? static_cast<qint64>(fdata->num) : 0},
+                                    {"columns", columns},
+                                    {"bg", bg.isValid() ? bg.toString() : ""},
+                                    {"fg", fg.isValid() ? fg.toString() : ""}});
         }
-        QJsonObject result{{"count", model->rowCount()}, {"rows", rows},
-            {"tree", treeLabels(controller.protocol())}, {"bytes", QString::fromLatin1(controller.rawBytes().toHex())},
-            {"init_ms", initMs}, {"load_ms", loadMs}, {"filter_ms", filterMs},
-            {"selected_protocol", controller.selectedProtocol()},
-            {"selected_stream", controller.selectedStream()},
-            {"selected_stream_id", controller.selectedStreamId()},
-            {"selected_stream_proto", controller.selectedStreamProto()},
-            {"color_mode", controller.colorModeName()},
-            {"no_mouse", controller.noMouse()}};
+        QJsonObject result = {{"count", model->rowCount()},
+                              {"rows", rows},
+                              {"tree", treeLabels(controller.protocol())},
+                              {"bytes", QString::fromLatin1(controller.rawBytes().toHex())},
+                              {"init_ms", initMs},
+                              {"load_ms", loadMs},
+                              {"filter_ms", filterMs},
+                              {"selected_protocol", controller.selectedProtocol()},
+                              {"selected_stream", controller.selectedStream()},
+                              {"selected_stream_id", controller.selectedStreamId()},
+                              {"selected_stream_proto", controller.selectedStreamProto()},
+                              {"color_mode", controller.colorModeName()},
+                              {"theme", Wstui::themeKey(controller.theme())},
+                              {"layout_preset", Wstui::layoutPresetKey(controller.layoutPreset())},
+                              {"no_mouse", controller.noMouse()}};
         if (parser.isSet(inspectFollowOption)) {
             int updates = 0;
-            const auto connection = QObject::connect(&controller, &CaptureController::changed,
-                                                      &controller, [&updates] { ++updates; });
+            const auto connection =
+                QObject::connect(&controller, &CaptureController::changed, &controller, [&updates] { ++updates; });
             QElapsedTimer timer;
             timer.start();
-            result["follow"] = QJsonObject::fromVariantMap(controller.getFollowStreamData());
+            result["follow"] = QJsonObject::fromVariantMap(controller.followStreamData());
             result["follow_ms"] = timer.elapsed();
             result["follow_updates"] = updates;
             QObject::disconnect(connection);
-            result["follow_hex"] = QJsonObject::fromVariantMap(controller.getFollowStreamData(-1, 0, 1));
+            result["follow_hex"] = QJsonObject::fromVariantMap(
+                controller.followStreamData(-1, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump));
             controller.closeFollowStream();
         }
         if (parser.isSet(benchmarkOption) && model->rowCount()) {
             QVector<qint64> reads, navigation;
             QElapsedTimer timer;
             for (int i = 0; i < 1000; ++i) {
-                const int row = i % std::min(100, model->rowCount());
-                for (int col = 0; col < model->columnCount(); ++col) model->data(model->index(row, col));
+                const int row = i % (std::min)(100, model->rowCount());
+                for (int col = 0; col < model->columnCount(); ++col)
+                    model->data(model->index(row, col));
                 timer.start();
-                for (int col = 0; col < model->columnCount(); ++col) model->data(model->index(row, col));
+                for (int col = 0; col < model->columnCount(); ++col)
+                    model->data(model->index(row, col));
                 reads.append(timer.nsecsElapsed());
                 timer.restart();
                 controller.selectRow(row);
@@ -716,8 +740,7 @@ int main(int argc, char **argv)
         QQmlApplicationEngine engine;
         bool addedLocalQmlPath = false;
         {
-            const QString bundledQmlDir = QDir::cleanPath(
-                QDir(appDir).filePath(QStringLiteral("../qml")));
+            const QString bundledQmlDir = QDir::cleanPath(QDir(appDir).filePath(QStringLiteral("../qml")));
             if (QDir(bundledQmlDir).exists(QStringLiteral("QmlTui/qmldir"))) {
                 engine.addImportPath(bundledQmlDir);
                 addedLocalQmlPath = true;
@@ -725,9 +748,8 @@ int main(int argc, char **argv)
         }
 #ifdef WIRESHARK_TUI_INSTALLED_QML_REL_PATH
         if (!addedLocalQmlPath) {
-            const QString installedQmlDir = QDir::cleanPath(
-                QDir(appDir)
-                    .filePath(QStringLiteral(WIRESHARK_TUI_INSTALLED_QML_REL_PATH)));
+            const QString installedQmlDir =
+                QDir::cleanPath(QDir(appDir).filePath(QStringLiteral(WIRESHARK_TUI_INSTALLED_QML_REL_PATH)));
             if (QDir(installedQmlDir).exists()) {
                 engine.addImportPath(installedQmlDir);
                 addedLocalQmlPath = true;

@@ -78,6 +78,7 @@ endif()
 
 set(WIRESHARK_TUI_NONGENERATED_SRC
     main.cpp
+    wstui_types.cpp
     capture_controller.cpp
     services/filter_suggestion_service.cpp
     services/follow_stream_service.cpp
@@ -89,7 +90,9 @@ set(WIRESHARK_TUI_NONGENERATED_SRC
     "${CMAKE_SOURCE_DIR}/app/wireshark_flavor.c"
 )
 set(WIRESHARK_TUI_HEADERS
+    wstui_types.h
     capture_controller.h
+    terminal_callbacks.h
     services/filter_suggestion_service.h
     services/follow_stream_service.h
     models/tui_packet_colorizer.h
@@ -206,9 +209,11 @@ endif()
 list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/themes/Base.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(wstui
     URI WiresharkTerminal
     SOURCES
+        wstui_types.h
         qml/activity_sparkline.cpp qml/activity_sparkline.h
         capture_controller.h
     QML_FILES
@@ -323,6 +328,7 @@ endif()
 install(TARGETS wstui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(WIN32)
+    target_compile_definitions(wstui PRIVATE NOMINMAX)
     set(_tui_windeployqt "${QT_WINDEPLOYQT_EXECUTABLE}")
     if(NOT _tui_windeployqt AND DEFINED WINDEPLOYQT_EXECUTABLE)
         set(_tui_windeployqt "${WINDEPLOYQT_EXECUTABLE}")

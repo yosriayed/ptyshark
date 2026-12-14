@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
+#include "terminal_callbacks.h"
 #include "capture_controller.h"
 #include <ui/packet_list_utils.h>
 #include <ui/progress_dlg.h>
@@ -23,7 +24,8 @@ static int g_packetListFreezeDepth = 0;
 static void report(const char *format, va_list args)
 {
     char *message = g_strdup_vprintf(format, args);
-    if (terminalController) terminalController->report(QString::fromUtf8(message));
+    if (terminalController)
+        terminalController->report(QString::fromUtf8(message));
     g_free(message);
 }
 
@@ -58,27 +60,35 @@ void init_terminal_callbacks()
 
 extern "C" {
 // File-set dialogs and persistent history are outside this read-only experiment.
-void fileset_dlg_begin_add_file(void *) { }
-void fileset_dlg_add_file(fileset_entry *, void *) { }
-void fileset_dlg_end_add_file(void *) { }
-void menu_recent_file_write_all(FILE *) { }
-bool dfilter_recent_add(const char *) { return false; }
-void dfilter_recent_write_all(FILE *) { }
-void packets_bar_update() {
-    if (terminalController) terminalController->report(QString("Loading: %1 packets").arg(terminalController->capture()->count));
+void fileset_dlg_begin_add_file(void *) {}
+void fileset_dlg_add_file(fileset_entry *, void *) {}
+void fileset_dlg_end_add_file(void *) {}
+void menu_recent_file_write_all(FILE *) {}
+bool dfilter_recent_add(const char *)
+{
+    return false;
 }
-void packet_list_clear() {
+void dfilter_recent_write_all(FILE *) {}
+void packets_bar_update()
+{
+    if (terminalController)
+        terminalController->report(QString("Loading: %1 packets").arg(terminalController->capture()->count));
+}
+void packet_list_clear()
+{
     if (terminalController) {
         terminalController->clearSelection();
         terminalController->packetSource().clear();
     }
 }
-void packet_list_freeze() {
+void packet_list_freeze()
+{
     if (g_packetListFreezeDepth++ == 0) {
         PacketListRecord::setDissectionPaused(true);
     }
 }
-void packet_list_thaw() {
+void packet_list_thaw()
+{
     if (g_packetListFreezeDepth > 0 && --g_packetListFreezeDepth == 0) {
         PacketListRecord::setDissectionPaused(false);
         if (terminalController) {
@@ -86,45 +96,94 @@ void packet_list_thaw() {
         }
     }
 }
-void packet_list_queue_draw() { }
-bool packet_list_select_row_from_data(frame_data *) { return false; }
-bool packet_list_select_finfo(field_info *) { return false; }
-bool packet_list_multi_select_active() { return false; }
-void packet_list_recent_write_all(FILE *) { }
-void main_window_update() { }
-void color_filter_add_cb(color_filter_t *, void *) { }
-progdlg_t *create_progress_dlg(void *, const char *task, const char *, bool, bool *) {
+void packet_list_queue_draw() {}
+bool packet_list_select_row_from_data(frame_data *)
+{
+    return false;
+}
+bool packet_list_select_finfo(field_info *)
+{
+    return false;
+}
+bool packet_list_multi_select_active()
+{
+    return false;
+}
+void packet_list_recent_write_all(FILE *) {}
+void main_window_update() {}
+void color_filter_add_cb(color_filter_t *, void *) {}
+progdlg_t *create_progress_dlg(void *, const char *task, const char *, bool, bool *)
+{
     auto *dlg = new progdlg{QString::fromUtf8(task ? task : "Loading")};
-    if (terminalController) terminalController->report(dlg->task);
+    if (terminalController)
+        terminalController->report(dlg->task);
     return dlg;
 }
-progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bool s, bool *stop, float) {
+progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bool s, bool *stop, float)
+{
     return create_progress_dlg(w, t, i, s, stop);
 }
-void update_progress_dlg(progdlg_t *dlg, float, const char *status) {
-    if (!dlg) return;
-    if (terminalController) terminalController->report(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
+void update_progress_dlg(progdlg_t *dlg, float, const char *status)
+{
+    if (!dlg)
+        return;
+    if (terminalController)
+        terminalController->report(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
 }
-void destroy_progress_dlg(progdlg_t *dlg) { delete dlg; }
-void *simple_dialog(ESD_TYPE_E, int, const char *format, ...) {
-    va_list args; va_start(args, format); report(format, args); va_end(args); return nullptr;
+void destroy_progress_dlg(progdlg_t *dlg)
+{
+    delete dlg;
 }
-void *simple_dialog_async(ESD_TYPE_E, int, const char *format, ...) {
-    va_list args; va_start(args, format); report(format, args); va_end(args); return nullptr;
+void *simple_dialog(ESD_TYPE_E, int, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report(format, args);
+    va_end(args);
+    return nullptr;
 }
-char *simple_dialog_format_message(const char *msg) { return g_strdup(msg); }
-void simple_message_box(ESD_TYPE_E, bool *, const char *, const char *format, ...) {
-    va_list args; va_start(args, format); report(format, args); va_end(args);
+void *simple_dialog_async(ESD_TYPE_E, int, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report(format, args);
+    va_end(args);
+    return nullptr;
 }
-void simple_error_message_box(const char *format, ...) {
-    va_list args; va_start(args, format); report(format, args); va_end(args);
+char *simple_dialog_format_message(const char *msg)
+{
+    return g_strdup(msg);
 }
-void vsimple_error_message_box(const char *format, va_list args) { report(format, args); }
-void vsimple_warning_message_box(const char *format, va_list args) { report(format, args); }
-void statusbar_push_temporary_msg(const char *format, ...) {
-    va_list args; va_start(args, format); report(format, args); va_end(args);
+void simple_message_box(ESD_TYPE_E, bool *, const char *, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report(format, args);
+    va_end(args);
 }
-void capture_info_ui_create(capture_info *, capture_session *) { }
-void capture_info_ui_destroy(capture_info *) { }
-void capture_info_ui_update(capture_info *) { }
+void simple_error_message_box(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report(format, args);
+    va_end(args);
+}
+void vsimple_error_message_box(const char *format, va_list args)
+{
+    report(format, args);
+}
+void vsimple_warning_message_box(const char *format, va_list args)
+{
+    report(format, args);
+}
+void statusbar_push_temporary_msg(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report(format, args);
+    va_end(args);
+}
+void capture_info_ui_create(capture_info *, capture_session *) {}
+void capture_info_ui_destroy(capture_info *) {}
+void capture_info_ui_update(capture_info *) {}
 }

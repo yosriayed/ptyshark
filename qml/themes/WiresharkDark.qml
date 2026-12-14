@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
+import WiresharkTerminal
 
 Base {
-    themeId: "ws-dark"
-    name: "Wireshark Dark"
-    shortName: "WS Dark"
-    description: "Wireshark Dark: Slate navy surface with official Tango accents."
+    themeId: Wstui.ThemeId.WiresharkDark
+    name: qsTr("Wireshark Dark")
+    shortName: qsTr("WS Dark")
+    description: qsTr("Wireshark Dark: Slate navy surface with official Tango accents.")
 
     bg: "#181d26"
     divLine: "#2c3545"

@@ -21,7 +21,8 @@
 #include <ui/qt/models/packet_list_model.h>
 #include <ui/qt/models/packet_list_record.h>
 
-namespace {
+namespace
+{
 
 struct Rgb {
     int r = 0;
@@ -43,8 +44,8 @@ void rgbToHsl(Rgb c, int &h, int &s)
     const double r = c.r / 255.0;
     const double g = c.g / 255.0;
     const double b = c.b / 255.0;
-    const double cmax = std::max({r, g, b});
-    const double cmin = std::min({r, g, b});
+    const double cmax = (std::max)({r, g, b});
+    const double cmin = (std::min)({r, g, b});
     const double delta = cmax - cmin;
 
     if (delta <= 0.0) {
@@ -107,25 +108,20 @@ Rgb hslToRgb(int h, int s, int l)
         b1 = x;
     }
 
-    return Rgb{
-        std::clamp(static_cast<int>(std::lround((r1 + m) * 255.0)), 0, 255),
-        std::clamp(static_cast<int>(std::lround((g1 + m) * 255.0)), 0, 255),
-        std::clamp(static_cast<int>(std::lround((b1 + m) * 255.0)), 0, 255),
-        true
-    };
+    return Rgb{std::clamp(static_cast<int>(std::lround((r1 + m) * 255.0)), 0, 255),
+               std::clamp(static_cast<int>(std::lround((g1 + m) * 255.0)), 0, 255),
+               std::clamp(static_cast<int>(std::lround((b1 + m) * 255.0)), 0, 255), true};
 }
 
-void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg,
-                            TuiPacketColorizer::ColorMode mode,
-                            Rgb &out_bg, Rgb &out_fg)
+void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb &out_bg, Rgb &out_fg)
 {
-    if (mode == TuiPacketColorizer::ColorOff) {
+    if (mode == Wstui::ColorMode::Off) {
         out_bg = Rgb{};
         out_fg = Rgb{};
         return;
     }
 
-    if (mode == TuiPacketColorizer::ColorClassic) {
+    if (mode == Wstui::ColorMode::Classic) {
         out_bg = orig_bg;
         out_fg = orig_fg;
         return;
@@ -138,13 +134,11 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg,
     }
 
     // Relative luminance of orig_bg (0.0 to 1.0)
-    const double bg_lum = 0.2126 * (orig_bg.r / 255.0) +
-                          0.7152 * (orig_bg.g / 255.0) +
-                          0.0722 * (orig_bg.b / 255.0);
+    const double bg_lum = 0.2126 * (orig_bg.r / 255.0) + 0.7152 * (orig_bg.g / 255.0) + 0.0722 * (orig_bg.b / 255.0);
 
     // Preserve dark alert backgrounds (e.g. Bad TCP, ICMP errors, TCP RST)
     if (bg_lum <= 0.40) {
-        out_bg = (mode == TuiPacketColorizer::ColorText) ? Rgb{} : orig_bg;
+        out_bg = (mode == Wstui::ColorMode::Text) ? Rgb{} : orig_bg;
         out_fg = orig_fg;
         return;
     }
@@ -171,18 +165,15 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg,
         dark_bg = Rgb{bg_r, bg_g, bg_b, true};
     }
 
-    out_bg = (mode == TuiPacketColorizer::ColorText) ? Rgb{} : dark_bg;
+    out_bg = (mode == Wstui::ColorMode::Text) ? Rgb{} : dark_bg;
     out_fg = bright_fg;
 }
 
 } // namespace
 
 TuiPacketColorizer::TuiPacketColorizer(QObject *parent)
-    : QObject(parent),
-      marked_bg_(QStringLiteral("#404040")),
-      marked_fg_(QStringLiteral("#ffffff")),
-      ignored_bg_(QStringLiteral("#202020")),
-      ignored_fg_(QStringLiteral("#888888"))
+    : QObject(parent), marked_bg_(QStringLiteral("#404040")), marked_fg_(QStringLiteral("#ffffff")),
+      ignored_bg_(QStringLiteral("#202020")), ignored_fg_(QStringLiteral("#888888"))
 {
 }
 
@@ -214,10 +205,9 @@ void TuiPacketColorizer::attach(PacketListModel *model)
     }
 }
 
-void TuiPacketColorizer::setColorMode(ColorMode mode)
+void TuiPacketColorizer::setColorMode(Wstui::ColorMode mode)
 {
-    const int raw = static_cast<int>(mode);
-    if (raw < ColorDark || raw > ColorOff) {
+    if (!Wstui::colorModeFromInt(static_cast<int>(mode)).has_value()) {
         return;
     }
     if (color_mode_ == mode) {
@@ -232,23 +222,19 @@ void TuiPacketColorizer::setColorMode(ColorMode mode)
 
 void TuiPacketColorizer::nextColorMode()
 {
-    const int next = (static_cast<int>(color_mode_) + 1) % 4;
-    setColorMode(static_cast<ColorMode>(next));
+    const int next = (static_cast<int>(color_mode_) + 1) % Wstui::kColorModeCount;
+    setColorMode(static_cast<Wstui::ColorMode>(next));
+}
+
+void TuiPacketColorizer::prevColorMode()
+{
+    const int prev = (static_cast<int>(color_mode_) + Wstui::kColorModeCount - 1) % Wstui::kColorModeCount;
+    setColorMode(static_cast<Wstui::ColorMode>(prev));
 }
 
 QString TuiPacketColorizer::colorModeName() const
 {
-    switch (color_mode_) {
-    case ColorDark:
-        return QStringLiteral("Dark");
-    case ColorText:
-        return QStringLiteral("Text");
-    case ColorClassic:
-        return QStringLiteral("Classic");
-    case ColorOff:
-        return QStringLiteral("Off");
-    }
-    return QStringLiteral("Dark");
+    return Wstui::colorModeName(color_mode_);
 }
 
 QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int role) const
@@ -268,7 +254,7 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_bg_;
         }
-        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != ColorOff) {
+        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != Wstui::ColorMode::Off) {
             const auto *cf = static_cast<const color_filter_t *>(fdata->color_filter);
             const Rgb orig_bg{cf->bg_color.red >> 8, cf->bg_color.green >> 8, cf->bg_color.blue >> 8, true};
             const Rgb orig_fg{cf->fg_color.red >> 8, cf->fg_color.green >> 8, cf->fg_color.blue >> 8, true};
@@ -289,7 +275,7 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_fg_;
         }
-        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != ColorOff) {
+        if (fdata->color_filter && recent.packet_list_colorize && color_mode_ != Wstui::ColorMode::Off) {
             const auto *cf = static_cast<const color_filter_t *>(fdata->color_filter);
             const Rgb orig_bg{cf->bg_color.red >> 8, cf->bg_color.green >> 8, cf->bg_color.blue >> 8, true};
             const Rgb orig_fg{cf->fg_color.red >> 8, cf->fg_color.green >> 8, cf->fg_color.blue >> 8, true};

@@ -10,5 +10,5 @@ public:
     FilterSuggestionService() = default;
     ~FilterSuggestionService() = default;
 
-    QVariantMap getFilterSuggestions(const QString &filterText, int cursorPosition = -1) const;
+    QVariantMap filterSuggestions(const QString &filterText, int cursorPosition = -1) const;
 };

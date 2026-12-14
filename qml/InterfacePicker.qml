@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
 import QmlTui
 import WiresharkTerminal
@@ -9,7 +10,37 @@ Popup {
 
     required property CaptureController controller
     property int selectedIndex: 0
-    property string captureFilterText: ""
+
+    function openPicker(): void {
+        if (root.controller.interfaceList.length > 0) {
+            root.selectedIndex = Math.min(Math.max(0, root.selectedIndex), root.controller.interfaceList.length - 1);
+        } else {
+            root.selectedIndex = 0;
+        }
+        root.open();
+    }
+
+    function selectPrevious(): void {
+        if (root.selectedIndex > 0) {
+            root.selectedIndex--;
+        }
+    }
+
+    function selectNext(): void {
+        if (root.selectedIndex < root.controller.interfaceList.length - 1) {
+            root.selectedIndex++;
+        }
+    }
+
+    function selectCurrent(): void {
+        if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
+            const iface = root.controller.interfaceList[root.selectedIndex];
+            const filterText = (cfilterInput.text || "").trim();
+            if (root.controller.startCapture(iface.name, filterText)) {
+                root.close();
+            }
+        }
+    }
 
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 4 : 88, 88)
@@ -20,54 +51,27 @@ Popup {
     initialFocusItem: cfilterInput
     focusPolicy: Qt.StrongFocus
 
-    Connections {
-        target: root.controller
-        function onInterfaceListChanged() {
-            if (root.controller.interfaceList.length > 0) {
-                if (root.selectedIndex < 0 || root.selectedIndex >= root.controller.interfaceList.length) {
-                    root.selectedIndex = 0
-                }
-            }
-        }
-    }
-
-    function openPicker() {
-        if (root.controller.interfaceList.length > 0) {
-            root.selectedIndex = Math.min(Math.max(0, root.selectedIndex), root.controller.interfaceList.length - 1)
-        } else {
-            root.selectedIndex = 0
-        }
-        root.open()
-    }
-
-    function selectPrevious() {
-        if (root.selectedIndex > 0) root.selectedIndex--
-    }
-
-    function selectNext() {
-        if (root.selectedIndex < root.controller.interfaceList.length - 1) root.selectedIndex++
-    }
-
-    function selectCurrent() {
-        if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
-            const iface = root.controller.interfaceList[root.selectedIndex]
-            const filterText = (cfilterInput.text || "").trim()
-            root.captureFilterText = filterText
-            root.controller.startCapture(iface.name, filterText)
-            root.close()
-        }
-    }
-
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Up) {
-            root.selectPrevious()
-            event.accepted = true
+            root.selectPrevious();
+            event.accepted = true;
         } else if (event.key === Qt.Key_Down) {
-            root.selectNext()
-            event.accepted = true
+            root.selectNext();
+            event.accepted = true;
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            root.selectCurrent()
-            event.accepted = true
+            root.selectCurrent();
+            event.accepted = true;
+        }
+    }
+
+    Connections {
+        target: root.controller
+        function onInterfaceListChanged(): void {
+            if (root.controller.interfaceList.length > 0) {
+                if (root.selectedIndex < 0 || root.selectedIndex >= root.controller.interfaceList.length) {
+                    root.selectedIndex = 0;
+                }
+            }
         }
     }
 
@@ -76,22 +80,28 @@ Popup {
         anchors.fill: parent
         active: true
         color: Theme.bg
-        heading: "Select Capture Interface"
+        heading: qsTr("Select Capture Interface")
         headingColor: Theme.accentCyan
-        badge: "[" + root.controller.interfaceList.length + " available]"
+        badge: qsTr("[%1 available]").arg(root.controller.interfaceList.length)
         badgeColor: Theme.accentGreen
-        trailingTitle: "[Enter] Start  [Esc] Cancel"
+        trailingTitle: qsTr("[Enter] Start  [Esc] Cancel")
         trailingTitleColor: Theme.accentAmber
         footerLeft: {
-            if (root.controller.interfaceStatsRevision < 0) return ""
-            if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
-                const iface = root.controller.interfaceList[root.selectedIndex]
-                const name = (iface && iface.name) ? iface.name : ""
-                const rate = root.controller.interfaceRate(name)
-                if (rate > 0) return "Traffic on " + name + ": " + rate + " pkts/s"
-                if (root.controller.interfaceIsActive(name)) return "Active interface (" + name + ")"
+            if (root.controller.interfaceStatsRevision < 0) {
+                return "";
             }
-            return ""
+            if (root.controller.interfaceList.length > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.controller.interfaceList.length) {
+                const iface = root.controller.interfaceList[root.selectedIndex];
+                const name = (iface && iface.name) ? iface.name : "";
+                const rate = root.controller.interfaceRate(name);
+                if (rate > 0) {
+                    return qsTr("Traffic on %1: %2 pkts/s").arg(name).arg(rate);
+                }
+                if (root.controller.interfaceIsActive(name)) {
+                    return qsTr("Active interface (%1)").arg(name);
+                }
+            }
+            return "";
         }
         footerLeftColor: Theme.accentGreen
 
@@ -112,7 +122,7 @@ Popup {
                 Layout.preferredWidth: 3
                 Layout.minimumWidth: 3
                 Layout.preferredHeight: 1
-                text: "#"
+                text: qsTr("#")
                 textFormat: Text.PlainText
                 color: Theme.textDim
                 bold: true
@@ -121,7 +131,7 @@ Popup {
                 Layout.preferredWidth: 12
                 Layout.minimumWidth: 12
                 Layout.preferredHeight: 1
-                text: "Interface"
+                text: qsTr("Interface")
                 textFormat: Text.PlainText
                 color: Theme.textDim
                 bold: true
@@ -130,7 +140,7 @@ Popup {
                 Layout.preferredWidth: 14
                 Layout.minimumWidth: 14
                 Layout.preferredHeight: 1
-                text: "Activity"
+                text: qsTr("Activity")
                 textFormat: Text.PlainText
                 color: Theme.textDim
                 bold: true
@@ -139,7 +149,7 @@ Popup {
                 Layout.preferredWidth: 10
                 Layout.minimumWidth: 10
                 Layout.preferredHeight: 1
-                text: "Type"
+                text: qsTr("Type")
                 textFormat: Text.PlainText
                 color: Theme.textDim
                 bold: true
@@ -150,7 +160,7 @@ Popup {
                 Layout.minimumWidth: 10
                 Layout.preferredHeight: 1
                 clip: true
-                text: "Description"
+                text: qsTr("Description")
                 textFormat: Text.PlainText
                 color: Theme.textDim
                 bold: true
@@ -172,7 +182,9 @@ Popup {
             model: root.controller.interfaceList
             currentIndex: root.selectedIndex
             onCurrentIndexChanged: {
-                if (root.selectedIndex !== currentIndex) root.selectedIndex = currentIndex
+                if (root.selectedIndex !== currentIndex) {
+                    root.selectedIndex = currentIndex;
+                }
             }
 
             delegate: Item {
@@ -180,12 +192,11 @@ Popup {
                 required property int index
                 required property var modelData
 
+                readonly property bool isSelected: itemDelegate.index === root.selectedIndex
+                readonly property bool hasTraffic: root.controller.interfaceStatsRevision >= 0 && root.controller.interfaceIsActive(itemDelegate.modelData.name || "")
+
                 width: Math.max(1, ifaceListView.width - ifaceListView.rightPadding)
                 height: 1
-
-                readonly property bool isSelected: itemDelegate.index === root.selectedIndex
-                readonly property bool hasTraffic: root.controller.interfaceStatsRevision >= 0 &&
-                                                   root.controller.interfaceIsActive(itemDelegate.modelData.name || "")
 
                 Rectangle {
                     anchors.fill: parent
@@ -226,14 +237,15 @@ Popup {
                         controller: root.controller
                         interfaceName: itemDelegate.modelData.name || ""
                         revision: root.controller.interfaceStatsRevision
-                        isSelected: itemDelegate.isSelected
+                        selected: itemDelegate.isSelected
+                        selectedColor: Theme.selectedFg
                     }
 
                     Text {
                         Layout.preferredWidth: 10
                         Layout.minimumWidth: 10
                         Layout.preferredHeight: 1
-                        text: itemDelegate.modelData.loopback ? "[Loopback]" : "[Physical]"
+                        text: itemDelegate.modelData.loopback ? qsTr("[Loopback]") : qsTr("[Physical]")
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : (itemDelegate.modelData.loopback ? Theme.accentAmber : (itemDelegate.hasTraffic ? Theme.accentGreen : Theme.textDim))
                     }
@@ -244,7 +256,7 @@ Popup {
                         Layout.minimumWidth: 10
                         Layout.preferredHeight: 1
                         clip: true
-                        text: itemDelegate.modelData.description || "(No description)"
+                        text: itemDelegate.modelData.description || qsTr("(No description)")
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : Theme.textPrimary
                     }
@@ -253,8 +265,8 @@ Popup {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        root.selectedIndex = itemDelegate.index
-                        root.selectCurrent()
+                        root.selectedIndex = itemDelegate.index;
+                        root.selectCurrent();
                     }
                 }
             }
@@ -276,7 +288,7 @@ Popup {
 
             Text {
                 Layout.minimumWidth: implicitWidth
-                text: "Capture filter:"
+                text: qsTr("Capture filter:")
                 textFormat: Text.PlainText
                 color: Theme.accentAmber
                 bold: true
@@ -289,22 +301,17 @@ Popup {
                 Layout.minimumWidth: 10
                 Layout.preferredHeight: 1
                 color: Theme.title
-                placeholderText: "e.g. tcp port 80 or icmp (Enter to start)"
+                placeholderText: qsTr("e.g. tcp port 80 or icmp (Enter to start)")
                 onAccepted: {
-                    root.captureFilterText = text
-                    root.selectCurrent()
+                    root.selectCurrent();
                 }
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Up) {
-                        root.selectPrevious()
-                        event.accepted = true
+                        root.selectPrevious();
+                        event.accepted = true;
                     } else if (event.key === Qt.Key_Down) {
-                        root.selectNext()
-                        event.accepted = true
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        root.captureFilterText = text
-                        root.selectCurrent()
-                        event.accepted = true
+                        root.selectNext();
+                        event.accepted = true;
                     }
                 }
             }

@@ -13,8 +13,7 @@
 
 #include "tui_proto_tree_model.h"
 
-TuiProtoTreeModel::TuiProtoTreeModel(QObject *parent)
-    : ProtoTreeModel(parent)
+TuiProtoTreeModel::TuiProtoTreeModel(QObject *parent) : ProtoTreeModel(parent)
 {
     connect(this, &QAbstractItemModel::modelReset, this, [this]() {
         primary_tvb_ = has_pending_primary_tvb_ ? pending_primary_tvb_ : nullptr;
@@ -27,8 +26,8 @@ QHash<int, QByteArray> TuiProtoTreeModel::roleNames() const
 {
     static const QHash<int, QByteArray> roles = [this]() {
         QHash<int, QByteArray> r = ProtoTreeModel::roleNames();
-        r[FieldStartRole] = "fieldStart";
-        r[FieldLengthRole] = "fieldLength";
+        r[static_cast<int>(ProtoTreeRole::FieldStart)] = "fieldStart";
+        r[static_cast<int>(ProtoTreeRole::FieldLength)] = "fieldLength";
         return r;
     }();
     return roles;
@@ -40,24 +39,25 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
         return QVariant();
     }
 
-    if (role == FieldStartRole || role == FieldLengthRole) {
+    const int fieldStartRole = static_cast<int>(ProtoTreeRole::FieldStart);
+    const int fieldLengthRole = static_cast<int>(ProtoTreeRole::FieldLength);
+    if (role == fieldStartRole || role == fieldLengthRole) {
         ProtoNode *index_node = protoNodeFromIndex(index);
         if (!index_node) {
-            return role == FieldStartRole ? -1 : 0;
+            return role == fieldStartRole ? -1 : 0;
         }
         FieldInformation finfo(index_node);
         if (!finfo.isValid() || !finfo.fieldInfo() || !finfo.fieldInfo()->ds_tvb) {
-            return role == FieldStartRole ? -1 : 0;
+            return role == fieldStartRole ? -1 : 0;
         }
         if (primary_tvb_) {
             tvbuff_t *primary_ds = tvb_get_ds_tvb(primary_tvb_);
             if (primary_ds && finfo.fieldInfo()->ds_tvb != primary_ds) {
-                return role == FieldStartRole ? -1 : 0;
+                return role == fieldStartRole ? -1 : 0;
             }
         }
-        return role == FieldStartRole
-            ? static_cast<int>(finfo.position().start)
-            : static_cast<int>(finfo.position().length);
+        return role == fieldStartRole ? static_cast<int>(finfo.position().start)
+                                      : static_cast<int>(finfo.position().length);
     }
 
     return ProtoTreeModel::data(index, role);

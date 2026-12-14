@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
+import WiresharkTerminal
 
 Base {
-    themeId: "ws-light"
-    name: "Wireshark Light"
-    shortName: "WS Light"
-    description: "Wireshark Light: Clean desktop GUI appearance with classic Tango blue."
+    themeId: Wstui.ThemeId.WiresharkLight
+    name: qsTr("Wireshark Light")
+    shortName: qsTr("WS Light")
+    description: qsTr("Wireshark Light: Clean desktop GUI appearance with classic Tango blue.")
 
     bg: "#f8f9fa"
     divLine: "#d3d7cf"

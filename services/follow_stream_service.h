@@ -1,23 +1,50 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
-#include <QProcess>
 #include <QString>
 #include <QVariantMap>
+#include <optional>
 
-#include <epan/follow.h>
+#include <config.h>
+
 #include <epan/cfile.h>
+#include <epan/follow.h>
+
+#include "wstui_types.h"
+
+class QProcess;
+
+struct StreamInfo {
+    QString protocol;
+    unsigned streamId = 0;
+    QString filter;
+};
+
+struct FollowStreamRequest {
+    capture_file *capture = nullptr;
+    int selectedRow = -1;
+    int rowCount = 0;
+    bool busy = false;
+    bool initialized = false;
+    int streamIndex = -1;
+    Wstui::FollowDirection direction = Wstui::FollowDirection::Both;
+    Wstui::FollowFormat format = Wstui::FollowFormat::Ascii;
+    Wstui::FollowUpdateMode updateMode = Wstui::FollowUpdateMode::Initial;
+    QString protocol;
+};
 
 class FollowStreamService : public QObject
 {
     Q_OBJECT
+    Q_DISABLE_COPY_MOVE(FollowStreamService)
+
 public:
     explicit FollowStreamService(QObject *parent = nullptr);
     ~FollowStreamService() override;
 
-    bool getStreamInfo(const capture_file *capture, int selectedRow, int rowCount,
-                       QString &proto, unsigned &streamId, QString &filter) const;
+    std::optional<StreamInfo> streamInfo(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStream(const capture_file *capture, int selectedRow, int rowCount) const;
     int selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
@@ -28,15 +55,8 @@ public:
     void stopFollowWorker();
     void shutdown();
 
-    void requestFollowStream(capture_file *capture, int selectedRow, int rowCount,
-                             bool busy, bool initialized,
-                             int streamIndex = -1, int direction = 0, int format = 0,
-                             bool isLiveUpdate = false);
-
-    QVariantMap getFollowStreamData(capture_file *capture, int selectedRow, int rowCount,
-                                    bool busy, bool initialized,
-                                    int streamIndex = -1, int direction = 0, int format = 0,
-                                    const QString &protocol = QString());
+    void requestFollowStream(const FollowStreamRequest &request);
+    QVariantMap followStreamData(const FollowStreamRequest &request);
 
     bool followLoading() const { return followLoading_; }
 
@@ -62,17 +82,15 @@ private:
     QString followProtocol_;
 
     mutable bool streamInfoCached_ = false;
-    mutable bool streamInfoValid_ = false;
-    mutable QString cachedStreamProto_;
-    mutable unsigned cachedStreamId_ = 0;
-    mutable QString cachedStreamFilter_;
-    mutable QString activeFollowProto_;
+    mutable std::optional<StreamInfo> cachedStreamInfo_ = std::nullopt;
+    QString activeFollowProto_;
 
-    follow_info_t follow_info_{};
+    follow_info_t follow_info_ = {};
     bool followInfoValid_ = false;
     QString followCachedProto_;
     unsigned followCachedStreamNum_ = 0;
-    int followCachedDirection_ = -1;
-    int followCachedFormat_ = -1;
+    Wstui::FollowDirection followCachedDirection_ = Wstui::FollowDirection::Both;
+    Wstui::FollowFormat followCachedFormat_ = Wstui::FollowFormat::Ascii;
+    bool followCacheHasFormat_ = false;
     QVariantMap followCachedResult_;
 };

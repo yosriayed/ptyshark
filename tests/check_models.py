@@ -246,23 +246,45 @@ with tempfile.TemporaryDirectory(prefix="qmltui-model-tests-") as temporary:
     assert bad_tcp["rows"][5]["bg"] == "#12272e"
     assert bad_tcp["rows"][5]["fg"] == "#f78787"
 
-    # Verify tui_settings.ini persistence across launches
+    # Verify schema-v1 tui_settings.ini persistence across launches
     settings_file = Path(temporary) / "tui_settings.ini"
-    settings_file.write_text("[General]\ncolor_mode=1\ntheme=dracula\n", encoding="utf-8")
+    settings_file.write_text(
+        "[General]\nschema_version=1\ncolor_mode=text\ntheme=ws-light\nlayout_preset=tabbed\n",
+        encoding="utf-8",
+    )
     persisted_text = inspect(captures / "http.pcap")
     assert persisted_text["color_mode"] == "Text", persisted_text["color_mode"]
+    assert persisted_text["theme"] == "ws-light", persisted_text["theme"]
+    assert persisted_text["layout_preset"] == "tabbed", persisted_text["layout_preset"]
     assert persisted_text["rows"][0]["bg"] == ""
     assert persisted_text["rows"][0]["fg"] == "#cff3a5"
 
-    settings_file.write_text("[General]\ncolor_mode=2\ntheme=nord\n", encoding="utf-8")
+    settings_file.write_text(
+        "[General]\nschema_version=1\ncolor_mode=classic\ntheme=terminal\nlayout_preset=columns\n",
+        encoding="utf-8",
+    )
     persisted_classic = inspect(captures / "http.pcap")
     assert persisted_classic["color_mode"] == "Classic", persisted_classic["color_mode"]
+    assert persisted_classic["theme"] == "terminal", persisted_classic["theme"]
+    assert persisted_classic["layout_preset"] == "columns", persisted_classic["layout_preset"]
     assert persisted_classic["rows"][0]["bg"] == "#e4ffc7"
     assert persisted_classic["rows"][0]["fg"] == "#12272e"
+
+    # Unknown schema_version falls back cleanly to defaults
+    settings_file.write_text(
+        "[General]\nschema_version=99\ncolor_mode=off\ntheme=terminal\n",
+        encoding="utf-8",
+    )
+    unknown_schema = inspect(captures / "http.pcap")
+    assert unknown_schema["color_mode"] == "Dark", unknown_schema["color_mode"]
+    assert unknown_schema["theme"] == "ws-dark", unknown_schema["theme"]
+    assert unknown_schema["layout_preset"] == "auto", unknown_schema["layout_preset"]
 
     settings_file.unlink()
     default_revert = inspect(captures / "http.pcap")
     assert default_revert["color_mode"] == "Dark", default_revert["color_mode"]
+    assert default_revert["theme"] == "ws-dark", default_revert["theme"]
+    assert default_revert["layout_preset"] == "auto", default_revert["layout_preset"]
 
     empty = Path(temporary) / "empty.pcap"
     empty.write_bytes(struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1))

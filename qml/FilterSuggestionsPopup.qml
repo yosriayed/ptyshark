@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQml
 import QmlTui
 import WiresharkTerminal
@@ -13,79 +14,96 @@ Item {
     property int tokenLength: 0
     property bool userNavigated: false
     property bool popupOpen: false
+    property bool filterActive: false
     readonly property bool showBadge: suggestionList.width >= 55
 
     signal suggestionAccepted(string text, int tokenStart, int tokenLength)
-    signal dismissed()
 
-    visible: root.popupOpen && root.suggestions && root.suggestions.length > 0
-    z: 10
-
-    function setSuggestions(list, tStart, tLen, tok) {
-        root.suggestions = list || []
-        root.tokenStart = (tStart !== undefined && tStart !== null) ? tStart : 0
-        root.tokenLength = (tLen !== undefined && tLen !== null) ? tLen : 0
-        root.selectedIndex = 0
-        root.userNavigated = false
-        root.popupOpen = (root.suggestions.length > 0)
+    function setSuggestions(list: var, tStart: int, tLen: int, forceOpen: bool): void {
+        root.suggestions = list || [];
+        root.tokenStart = tStart;
+        root.tokenLength = tLen;
+        root.selectedIndex = 0;
+        root.userNavigated = false;
+        if (root.suggestions.length === 0) {
+            root.popupOpen = false;
+        } else if (forceOpen) {
+            root.popupOpen = true;
+        }
     }
 
-    function dismiss() {
-        root.popupOpen = false
-        root.userNavigated = false
-        root.dismissed()
+    function dismiss(): void {
+        root.popupOpen = false;
+        root.userNavigated = false;
     }
 
-    function selectNext() {
-        if (!root.suggestions || root.suggestions.length === 0) return
-        root.userNavigated = true
+    function selectNext(): void {
+        if (!root.suggestions || root.suggestions.length === 0) {
+            return;
+        }
+        root.userNavigated = true;
         if (root.selectedIndex < root.suggestions.length - 1) {
-            root.selectedIndex++
+            root.selectedIndex++;
         } else {
-            root.selectedIndex = 0
+            root.selectedIndex = 0;
         }
     }
 
-    function selectPrevious() {
-        if (!root.suggestions || root.suggestions.length === 0) return
-        root.userNavigated = true
+    function selectPrevious(): void {
+        if (!root.suggestions || root.suggestions.length === 0) {
+            return;
+        }
+        root.userNavigated = true;
         if (root.selectedIndex > 0) {
-            root.selectedIndex--
+            root.selectedIndex--;
         } else {
-            root.selectedIndex = root.suggestions.length - 1
+            root.selectedIndex = root.suggestions.length - 1;
         }
     }
 
-    function acceptCurrent() {
-        if (!root.suggestions || root.suggestions.length === 0) return
+    function acceptCurrent(): void {
+        if (!root.suggestions || root.suggestions.length === 0) {
+            return;
+        }
         if (root.selectedIndex >= 0 && root.selectedIndex < root.suggestions.length) {
-            acceptIndex(root.selectedIndex)
+            acceptIndex(root.selectedIndex);
         }
     }
 
-    function acceptIndex(idx) {
-        if (!root.suggestions || idx < 0 || idx >= root.suggestions.length) return
-        const item = root.suggestions[idx]
-        root.suggestionAccepted(item.text, root.tokenStart, root.tokenLength)
+    function acceptIndex(idx: int): void {
+        if (!root.suggestions || idx < 0 || idx >= root.suggestions.length) {
+            return;
+        }
+        const item = root.suggestions[idx];
+        root.suggestionAccepted(item.text, root.tokenStart, root.tokenLength);
     }
 
-    function categoryColor(cat) {
-        if (cat === "operator" || cat === "logical") return Theme.accentAmber
-        if (cat === "function") return Theme.accentPurple
-        if (cat === "protocol") return Theme.accentCyan
-        return Theme.accentGreen
+    function categoryColor(cat: int): color {
+        if (cat === Wstui.SuggestionCategory.Operator || cat === Wstui.SuggestionCategory.Logical) {
+            return Theme.accentAmber;
+        }
+        if (cat === Wstui.SuggestionCategory.Function) {
+            return Theme.accentPurple;
+        }
+        if (cat === Wstui.SuggestionCategory.Protocol) {
+            return Theme.accentCyan;
+        }
+        return Theme.accentGreen;
     }
+
+    visible: root.filterActive && root.popupOpen && root.suggestions && root.suggestions.length > 0
+    z: 10
 
     Box {
         id: popupBox
         anchors.fill: parent
         active: true
         color: Theme.bg
-        heading: "Suggestions"
+        heading: qsTr("Suggestions")
         headingColor: Theme.accentCyan
-        badge: root.suggestions.length > 0 ? ("[" + root.suggestions.length + " matches]") : ""
+        badge: root.suggestions.length > 0 ? qsTr("[%1 matches]").arg(root.suggestions.length) : ""
         badgeColor: Theme.accentGreen
-        trailingTitle: "[Tab] Complete  [↑↓] Select  [Esc] Close"
+        trailingTitle: qsTr("[Tab] Complete  [↑↓] Select  [Esc] Close")
         trailingTitleColor: Theme.accentAmber
 
         ListView {
@@ -97,7 +115,9 @@ Item {
             model: root.suggestions
             currentIndex: root.selectedIndex
             onCurrentIndexChanged: {
-                if (root.selectedIndex !== currentIndex) root.selectedIndex = currentIndex
+                if (root.selectedIndex !== currentIndex) {
+                    root.selectedIndex = currentIndex;
+                }
             }
 
             delegate: Item {
@@ -105,10 +125,10 @@ Item {
                 required property int index
                 required property var modelData
 
+                readonly property bool isSelected: itemDelegate.index === root.selectedIndex
+
                 width: Math.max(1, suggestionList.width - suggestionList.rightPadding)
                 height: 1
-
-                readonly property bool isSelected: itemDelegate.index === root.selectedIndex
 
                 Rectangle {
                     anchors.fill: parent
@@ -168,7 +188,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        Qt.callLater(root.acceptIndex, itemDelegate.index)
+                        Qt.callLater(root.acceptIndex, itemDelegate.index);
                     }
                 }
             }
