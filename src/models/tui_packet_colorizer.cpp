@@ -113,23 +113,93 @@ Rgb hslToRgb(int h, int s, int l)
                std::clamp(static_cast<int>(std::lround((b1 + m) * 255.0)), 0, 255), true};
 }
 
-void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb &out_bg, Rgb &out_fg)
+QString mapHueToAnsi(int h, int s)
 {
+    if (h < 0 || s < 25) {
+        return QStringLiteral("ansi:brightblack");
+    }
+    if (h < 25 || h >= 330) {
+        return QStringLiteral("ansi:red");
+    }
+    if (h < 75) {
+        return QStringLiteral("ansi:yellow");
+    }
+    if (h < 160) {
+        return QStringLiteral("ansi:green");
+    }
+    if (h < 225) {
+        return QStringLiteral("ansi:cyan");
+    }
+    if (h < 265) {
+        return QStringLiteral("ansi:blue");
+    }
+    return QStringLiteral("ansi:magenta");
+}
+
+void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::ThemeId theme, QVariant &out_bg,
+                        QVariant &out_fg)
+{
+    out_bg = QVariant();
+    out_fg = QVariant();
+
     if (mode == Wstui::ColorMode::Off) {
-        out_bg = Rgb{};
-        out_fg = Rgb{};
         return;
     }
 
-    if (mode == Wstui::ColorMode::Classic) {
-        out_bg = orig_bg;
-        out_fg = orig_fg;
+    // Resolve Auto to the style matching the active UI theme:
+    //   WiresharkDark  -> Dark (dark row tints + pastel text)
+    //   WiresharkLight -> Classic (1:1 desktop pastel fills)
+    //   Terminal       -> Native ANSI palette (ansi:* hues on clean bg, filled ansi:red alerts)
+    const bool useTerminalAnsi =
+        (theme == Wstui::ThemeId::Terminal) && (mode == Wstui::ColorMode::Auto || mode == Wstui::ColorMode::Text);
+
+    if (useTerminalAnsi) {
+        if (!orig_bg.valid) {
+            int h = -1;
+            int s = 0;
+            rgbToHsl(orig_fg, h, s);
+            out_fg = mapHueToAnsi(h, s);
+            return;
+        }
+        const double bg_lum =
+            0.2126 * (orig_bg.r / 255.0) + 0.7152 * (orig_bg.g / 255.0) + 0.0722 * (orig_bg.b / 255.0);
+        if (bg_lum <= 0.40) {
+            // Critical alert rules (Bad TCP, TCP RST, ICMP errors, Checksum errors):
+            // Auto uses a filled ansi:red bar; Text keeps clean bg with ansi:red text.
+            if (mode == Wstui::ColorMode::Auto) {
+                out_bg = QStringLiteral("ansi:red");
+                out_fg = QStringLiteral("ansi:brightwhite");
+            } else {
+                out_fg = QStringLiteral("ansi:red");
+            }
+            return;
+        }
+        int h = -1;
+        int s = 0;
+        rgbToHsl(orig_bg, h, s);
+        out_fg = mapHueToAnsi(h, s);
+        return;
+    }
+
+    Wstui::ColorMode effective = mode;
+    if (mode == Wstui::ColorMode::Auto) {
+        effective = (theme == Wstui::ThemeId::WiresharkLight) ? Wstui::ColorMode::Classic : Wstui::ColorMode::Dark;
+    }
+
+    if (effective == Wstui::ColorMode::Classic) {
+        if (orig_bg.valid) {
+            out_bg = orig_bg.toHex();
+        }
+        if (orig_fg.valid) {
+            out_fg = orig_fg.toHex();
+        }
         return;
     }
 
     if (!orig_bg.valid) {
-        out_bg = Rgb{};
-        out_fg = orig_fg;
+        if (orig_fg.valid) {
+            out_fg = orig_fg.toHex();
+        }
         return;
     }
 
@@ -138,8 +208,23 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb
 
     // Preserve dark alert backgrounds (e.g. Bad TCP, ICMP errors, TCP RST)
     if (bg_lum <= 0.40) {
-        out_bg = (mode == Wstui::ColorMode::Text) ? Rgb{} : orig_bg;
-        out_fg = orig_fg;
+        if (effective == Wstui::ColorMode::Text) {
+            if (theme == Wstui::ThemeId::WiresharkLight) {
+                // Darken bright alert foregrounds (e.g. pale yellow/pink) for contrast on white bg.
+                int h = -1;
+                int s = 0;
+                rgbToHsl(orig_fg, h, s);
+                out_fg =
+                    (h < 0 || s < 25) ? QStringLiteral("#b52a2a") : hslToRgb(h, std::clamp(s, 170, 230), 92).toHex();
+            } else if (orig_fg.valid) {
+                out_fg = orig_fg.toHex();
+            }
+        } else {
+            out_bg = orig_bg.toHex();
+            if (orig_fg.valid) {
+                out_fg = orig_fg.toHex();
+            }
+        }
         return;
     }
 
@@ -147,6 +232,15 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb
     int h = -1;
     int s = 0;
     rgbToHsl(orig_bg, h, s);
+
+    if (effective == Wstui::ColorMode::Text && theme == Wstui::ThemeId::WiresharkLight) {
+        if (h < 0 || s < 25) {
+            out_fg = QStringLiteral("#57606a");
+        } else {
+            out_fg = hslToRgb(h, std::clamp(s, 160, 220), 82).toHex();
+        }
+        return;
+    }
 
     Rgb bright_fg;
     Rgb dark_bg;
@@ -165,8 +259,10 @@ void adaptColorsForDarkMode(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Rgb
         dark_bg = Rgb{bg_r, bg_g, bg_b, true};
     }
 
-    out_bg = (mode == Wstui::ColorMode::Text) ? Rgb{} : dark_bg;
-    out_fg = bright_fg;
+    if (effective != Wstui::ColorMode::Text) {
+        out_bg = dark_bg.toHex();
+    }
+    out_fg = bright_fg.toHex();
 }
 
 uint64_t packColorKey(int bgR, int bgG, int bgB, int fgR, int fgG, int fgB)
@@ -178,10 +274,34 @@ uint64_t packColorKey(int bgR, int bgG, int bgB, int fgR, int fgG, int fgB)
 
 } // namespace
 
-TuiPacketColorizer::TuiPacketColorizer(QObject *parent)
-    : QObject(parent), marked_bg_(QStringLiteral("#404040")), marked_fg_(QStringLiteral("#ffffff")),
-      ignored_bg_(QStringLiteral("#202020")), ignored_fg_(QStringLiteral("#888888"))
+TuiPacketColorizer::TuiPacketColorizer(QObject *parent) : QObject(parent)
 {
+    updateThemeRowStyles();
+}
+
+void TuiPacketColorizer::updateThemeRowStyles()
+{
+    switch (theme_) {
+    case Wstui::ThemeId::WiresharkLight:
+        marked_bg_ = QStringLiteral("#d0d7de");
+        marked_fg_ = QStringLiteral("#1f2328");
+        ignored_bg_ = QStringLiteral("#f0f3f6");
+        ignored_fg_ = QStringLiteral("#6e7781");
+        break;
+    case Wstui::ThemeId::Terminal:
+        marked_bg_ = QStringLiteral("ansi:brightblack");
+        marked_fg_ = QStringLiteral("ansi:brightwhite");
+        ignored_bg_ = QVariant();
+        ignored_fg_ = QStringLiteral("ansi:brightblack");
+        break;
+    case Wstui::ThemeId::WiresharkDark:
+    default:
+        marked_bg_ = QStringLiteral("#404040");
+        marked_fg_ = QStringLiteral("#ffffff");
+        ignored_bg_ = QStringLiteral("#202020");
+        ignored_fg_ = QStringLiteral("#888888");
+        break;
+    }
 }
 
 TuiPacketColorizer::~TuiPacketColorizer()
@@ -245,6 +365,19 @@ QString TuiPacketColorizer::colorModeName() const
     return Wstui::colorModeName(color_mode_);
 }
 
+void TuiPacketColorizer::setTheme(Wstui::ThemeId theme)
+{
+    if (theme_ == theme) {
+        return;
+    }
+    theme_ = theme;
+    updateThemeRowStyles();
+    color_cache_.clear();
+    if (model_) {
+        model_->notifyStyleChanged();
+    }
+}
+
 const TuiPacketColorizer::CachedStyle &TuiPacketColorizer::resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB,
                                                                               int fgR, int fgG, int fgB) const
 {
@@ -254,13 +387,8 @@ const TuiPacketColorizer::CachedStyle &TuiPacketColorizer::resolveFilterStyle(ui
     }
     const Rgb orig_bg{bgR, bgG, bgB, true};
     const Rgb orig_fg{fgR, fgG, fgB, true};
-    Rgb out_bg;
-    Rgb out_fg;
-    adaptColorsForDarkMode(orig_bg, orig_fg, color_mode_, out_bg, out_fg);
-    CachedStyle entry = {
-        out_bg.valid ? QVariant(out_bg.toHex()) : QVariant(),
-        out_fg.valid ? QVariant(out_fg.toHex()) : QVariant(),
-    };
+    CachedStyle entry;
+    resolvePacketStyle(orig_bg, orig_fg, color_mode_, theme_, entry.bg, entry.fg);
     return *color_cache_.insert(key, std::move(entry));
 }
 

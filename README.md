@@ -49,13 +49,17 @@ See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
 
 ## Building from Source (Out of Tree)
 
-`wstui` builds against an **unmodified** Wireshark source tree (requiring the `qtcore_models` branch/commit) using a zero-patch CMake hook (`cmake/wireshark-hook.cmake`) — no `QtGui` or `QtWidgets` required.
+`wstui` is a standalone top-level CMake project that builds against an **unmodified** Wireshark source tree (requiring the `qtcore_models` branch/commit) using a zero-patch export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required.
 
 Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent` at the pinned commits in `versions.env`.
 
 ```sh
-# Build headless (auto-fetches Wireshark from versions.env into third_party/wireshark
-# if ../wireshark is not present, or pass your own checkout path as the first argument)
+# Configure & build directly with CMake (auto-discovers ../wireshark or
+# third_party/wireshark, or clones Wireshark from versions.env)
+cmake -S . -B build -G Ninja
+cmake --build build
+
+# Or use the convenience wrapper (also accepts a custom Wireshark path as $1)
 ./scripts/build.sh
 
 # Run
@@ -65,7 +69,7 @@ Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`;
 ### Testing
 
 ```sh
-ctest --test-dir build/wireshark-tui -L "WiresharkTUI|Unit" --output-on-failure
+ctest --test-dir build -L "WiresharkTUI|Unit" --output-on-failure
 ```
 
 - `tst_wstui_units` & `tst_wstui_integration` (`Unit` label): C++ `QTest` suites covering enums, `PacketBytesLayout`/`PacketBytesController`/`PacketBytesView`, `SettingsStore`, `TrafficTelemetry`, `ActivitySparkline`, `FilterSuggestionService`/`FilterSuggestionModel`, `FollowStreamModel` incremental append, `TuiProtoTreeModel` multi-tvb handling, `TuiPacketColorizer` caching, and `CaptureController` workflows with `QAbstractItemModelTester`.
@@ -73,24 +77,24 @@ ctest --test-dir build/wireshark-tui -L "WiresharkTUI|Unit" --output-on-failure
 - `wireshark_tui_*` Runner scenarios (`WiresharkTUI` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream modal, filter autocomplete, settings & `QmlTui.Dock` tiling, and 100k-packet non-blocking stream cancellation.
 - `wstui_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DWSTUI_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
   ```sh
-  ctest --test-dir build/wireshark-tui -L Demo --output-on-failure
+  ctest --test-dir build -L Demo --output-on-failure
   ```
 
-### IDE Setup (Qt Creator & VS Code)
+### IDE Setup (Qt Creator, VS Code & CLion)
 
-Because `CMakeLists.txt` attaches into Wireshark's top-level CMake project via `cmake/wireshark-hook.cmake`, run `./scripts/build.sh` once first — it populates `build/CMakeCache.txt` and `build/compile_commands.json` for `clangd` and `qmlls`.
+Open **`wireshark-tui`** directly — Wireshark is configured into a sub-build (`<build>/wireshark` by default) and imported via `Wireshark::TuiBridge`, so your IDE project tree, Git repository, `compile_commands.json` (`clangd`), `.qt/.qmlls.build.ini` (`qmlls`), targets, and CTest explorer stay focused on `wireshark-tui` only.
 
-- **Qt Creator**: Open `<wireshark-src>/CMakeLists.txt` → click **Import Build From…** → select `<wireshark-tui>/build`. Under **Projects → Build**, select only `wstui` (plus `dumpcap`, `wstui_qmllint`, `tst_wstui_units`, `tst_wstui_integration`) instead of `all`; under **Projects → Run**, check **Run in terminal** so `wstui` gets a TTY.
-- **VS Code**: Open the `wireshark-tui` folder directly and add `.vscode/settings.json` (git-ignored) pointing CMake Tools at Wireshark:
-  ```json
-  {
-    "cmake.sourceDirectory": "${workspaceFolder}/../wireshark",
-    "cmake.buildDirectory": "${workspaceFolder}/build",
-    "cmake.generator": "Ninja",
-    "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"]
-  }
-  ```
-  Select `wstui` as the CMake build target and launch/debug interactive runs inside the integrated terminal (e.g. `"terminal": "integrated"` for CodeLLDB or `"console": "integratedTerminal"` for `cppdbg`).
+- **Qt Creator**: **File → Open File or Project…** → select `<wireshark-tui>/CMakeLists.txt` (or click **Import Build From…** → `<wireshark-tui>/build` if you already ran `./scripts/build.sh`). Under **Projects → Run**, check **Run in terminal** so `wstui` gets a TTY.
+- **VS Code**: Open the `wireshark-tui` folder directly. CMake Tools, `clangd` (via `build/compile_commands.json`), `qmlls`, and Test Explorer work with default settings — no `cmake.sourceDirectory` override needed. Launch/debug interactive runs inside the integrated terminal (e.g. `"terminal": "integrated"` for CodeLLDB or `"console": "integratedTerminal"` for `cppdbg`).
+- **CLion**: Open `<wireshark-tui>/CMakeLists.txt` as a CMake project.
+
+**Useful CMake options for IDE development:**
+
+- **Reuse an existing Wireshark build** (skip compiling Wireshark dissectors across kits/build dirs):
+  `-DWIRESHARK_BUILD_DIR=/path/to/existing/wireshark-build`
+- **Point at a specific Wireshark checkout**:
+  `-DWIRESHARK_SOURCE_DIR=/path/to/wireshark` (defaults to `../wireshark`, `third_party/wireshark`, or auto-cloning from `versions.env`)
+- **Actively editing Wireshark alongside `wstui`**: build the `wstui_wireshark_rebuild` target on demand, or set `-DWSTUI_ALWAYS_BUILD_WIRESHARK=ON`.
 
 ### Packaging a Self-Contained Release Tarball
 

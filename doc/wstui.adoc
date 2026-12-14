@@ -18,7 +18,7 @@ wstui - Interactively capture and analyze network traffic in a terminal
 [ *-f*|*--capture-filter* <capture filter> ]
 [ *-c*|*--count* <capture packet count> ]
 [ *-Y*|*--filter* <display filter> ]
-[ *--color-mode* <dark|text|classic|off> ]
+[ *--color-mode* <auto|dark|text|classic|off> ]
 [ *--no-mouse* ]
 [ *-l*|*--log-file* <logfile> ]
 [ <infile> ]
@@ -69,10 +69,12 @@ Print a numbered list of interfaces on which *wstui* can capture and exit.
 -Y <display filter>, --filter <display filter>::
 Apply __display filter__ when opening the capture.
 
---color-mode <dark|text|classic|off>::
+--color-mode <auto|dark|text|classic|off>::
 Packet coloring mode for the packet list:
-*dark* (default, luminance-adapted dark tints),
-*text* (foreground syntax colors only),
+*auto* (default, matches the active UI theme: dark tints on Wireshark Dark,
+classic pastels on Wireshark Light, and native `ansi:*` palette on Terminal),
+*dark* (luminance-adapted dark tints),
+*text* (theme-aware foreground syntax colors only),
 *classic* (desktop *Wireshark* pastel colors), or
 *off* (monochrome).
 

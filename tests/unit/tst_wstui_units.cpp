@@ -69,6 +69,7 @@ private slots:
         QCOMPARE(Wstui::themeFromKey(QStringLiteral("terminal")), Wstui::ThemeId::Terminal);
         QVERIFY(!Wstui::themeFromKey(QStringLiteral("dracula")).has_value());
 
+        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("auto")), Wstui::ColorMode::Auto);
         QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("dark")), Wstui::ColorMode::Dark);
         QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("TEXT")), Wstui::ColorMode::Text);
         QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("classic")), Wstui::ColorMode::Classic);
@@ -213,7 +214,7 @@ private slots:
         store4.setSettingsPathOverride(iniPath);
         store4.load();
         QCOMPARE(store4.theme(), Wstui::ThemeId::WiresharkDark);
-        QCOMPARE(store4.colorMode(), Wstui::ColorMode::Dark);
+        QCOMPARE(store4.colorMode(), Wstui::ColorMode::Auto);
     }
 
     void testTrafficTelemetryFormatting()

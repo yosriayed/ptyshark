@@ -14,10 +14,11 @@ Q_NAMESPACE
 QML_ELEMENT
 
 enum class ColorMode : uint8_t {
-    Dark = 0,
-    Text = 1,
-    Classic = 2,
-    Off = 3,
+    Auto = 0,
+    Dark = 1,
+    Text = 2,
+    Classic = 3,
+    Off = 4,
 };
 Q_ENUM_NS(ColorMode)
 
@@ -69,7 +70,7 @@ enum class FollowUpdateMode : uint8_t {
     LiveRefresh = 1,
 };
 
-constexpr int kColorModeCount = 4;
+constexpr int kColorModeCount = 5;
 constexpr int kThemeCount = 3;
 constexpr int kFollowDirectionCount = 3;
 constexpr int kFollowFormatCount = 2;

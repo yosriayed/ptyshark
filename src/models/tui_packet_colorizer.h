@@ -31,6 +31,9 @@ public:
     void prevColorMode();
     QString colorModeName() const;
 
+    Wstui::ThemeId theme() const { return theme_; }
+    void setTheme(Wstui::ThemeId theme);
+
     QVariant styleData(const PacketListRecord *record, int column, int role) const;
 
 signals:
@@ -42,13 +45,15 @@ private:
         QVariant fg;
     };
 
+    void updateThemeRowStyles();
     const CachedStyle &resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB, int fgR, int fgG, int fgB) const;
 
     QPointer<PacketListModel> model_;
-    Wstui::ColorMode color_mode_ = Wstui::ColorMode::Dark;
-    QString marked_bg_;
-    QString marked_fg_;
-    QString ignored_bg_;
-    QString ignored_fg_;
+    Wstui::ColorMode color_mode_ = Wstui::ColorMode::Auto;
+    Wstui::ThemeId theme_ = Wstui::ThemeId::WiresharkDark;
+    QVariant marked_bg_;
+    QVariant marked_fg_;
+    QVariant ignored_bg_;
+    QVariant ignored_fg_;
     mutable QHash<uint64_t, CachedStyle> color_cache_;
 };

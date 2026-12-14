@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Out-of-tree headless build helper for wireshark-tui against an unmodified
+# Standalone headless build helper for wireshark-tui against an unmodified
 # Wireshark source tree (with qtcore_models).
 set -euo pipefail
 
@@ -46,18 +46,29 @@ else
     "${SCRIPT_DIR}/checkout_repo.sh" "${WIRESHARK_GIT_URL}" "${WIRESHARK_GIT_REF}" "${WIRESHARK_SRC}"
 fi
 
+# Fail early with a clear message if BUILD_DIR belongs to a different CMake source root.
+if [[ -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
+    cached_src="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "${BUILD_DIR}/CMakeCache.txt" | head -n 1)"
+    if [[ -n "${cached_src}" && "${cached_src}" != "${TUI_DIR}" ]]; then
+        echo "Error: ${BUILD_DIR} was configured for a different CMake source root (${cached_src}, expected ${TUI_DIR})." >&2
+        echo "Remove \"${BUILD_DIR}\" or pass a different build directory." >&2
+        exit 1
+    fi
+fi
+
+CMAKE_USE_SIBLINGS="OFF"
+if [[ "${USE_LOCAL_SIBLINGS}" == "1" ]]; then
+    CMAKE_USE_SIBLINGS="ON"
+fi
+
 EXTRA_CMAKE_ARGS=(
+    "-DWIRESHARK_SOURCE_DIR=${WIRESHARK_SRC}"
+    "-DWSTUI_USE_LOCAL_SIBLINGS=${CMAKE_USE_SIBLINGS}"
     "-DQMLTUI_GIT_REPOSITORY=${QMLTUI_GIT_REPOSITORY}"
     "-DQMLTUI_GIT_TAG=${QMLTUI_GIT_TAG}"
     "-DQMLTUI_DOCK_GIT_REPOSITORY=${QMLTUI_DOCK_GIT_REPOSITORY}"
     "-DQMLTUI_DOCK_GIT_TAG=${QMLTUI_DOCK_GIT_TAG}"
 )
-
-# On macOS, build flat run/wstui, run/dumpcap, run/share/wireshark layout
-# instead of Wireshark.app unless the caller explicitly overrides it.
-if [[ "$(uname -s)" == "Darwin" ]]; then
-    EXTRA_CMAKE_ARGS+=("-DENABLE_APPLICATION_BUNDLE=OFF")
-fi
 
 # If sibling local QmlTui checkouts exist and caller didn't override (and not disabled for release packaging), use them.
 if [[ "${USE_LOCAL_SIBLINGS}" == "1" ]]; then
@@ -72,41 +83,15 @@ fi
 BUILD_TSHARK="${BUILD_TSHARK:-ON}"
 BUILD_TESTS="${BUILD_TESTS:-ON}"
 
-cmake -S "${WIRESHARK_SRC}" -B "${BUILD_DIR}" -G Ninja \
+cmake -S "${TUI_DIR}" -B "${BUILD_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-RelWithDebInfo}" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS="${CMAKE_EXPORT_COMPILE_COMMANDS:-ON}" \
     -DENABLE_WIRESHARK_TUI_TESTS="${BUILD_TESTS}" \
-    -DBUILD_wireshark=OFF \
-    -DBUILD_stratoshark=OFF \
-    -DBUILD_tshark="${BUILD_TSHARK}" \
-    -DBUILD_dumpcap=ON \
-    -DBUILD_rawshark=OFF \
-    -DBUILD_sharkd=OFF \
-    -DBUILD_editcap=OFF \
-    -DBUILD_capinfos=OFF \
-    -DBUILD_captype=OFF \
-    -DBUILD_mergecap=OFF \
-    -DBUILD_reordercap=OFF \
-    -DBUILD_text2pcap=OFF \
-    -DBUILD_dftest=OFF \
-    -DBUILD_randpkt=OFF \
-    -DBUILD_androiddump=OFF \
-    -DBUILD_sshdump=OFF \
-    -DBUILD_ciscodump=OFF \
-    -DBUILD_dpauxmon=OFF \
-    -DBUILD_randpktdump=OFF \
-    -DBUILD_sdjournal=OFF \
-    -DBUILD_udpdump=OFF \
-    -DBUILD_wifidump=OFF \
-    -DBUILD_etwdump=OFF \
-    -DCMAKE_PROJECT_INCLUDE="${TUI_DIR}/cmake/wireshark-hook.cmake" \
+    -DWSTUI_BUILD_TSHARK="${BUILD_TSHARK}" \
     "${EXTRA_CMAKE_ARGS[@]}" \
     ${1+"$@"}
 
-TARGETS=(wstui dumpcap)
-if [[ "${BUILD_TSHARK}" == "ON" ]]; then
-    TARGETS+=(tshark)
-fi
+TARGETS=(wstui)
 if [[ "${BUILD_TESTS}" == "ON" ]]; then
     TARGETS+=(wstui_harness wstui_qmllint tst_wstui_units tst_wstui_integration)
 fi

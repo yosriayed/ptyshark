@@ -27,6 +27,7 @@ SettingsStore::SettingsStore(TuiPacketColorizer *colorizer, QObject *parent) : Q
     connect(&saveTimer_, &QTimer::timeout, this, &SettingsStore::flush);
 
     if (colorizer_) {
+        colorizer_->setTheme(theme_);
         connect(colorizer_, &TuiPacketColorizer::colorModeChanged, this, &SettingsStore::colorModeChanged);
     }
 }
@@ -74,6 +75,9 @@ void SettingsStore::load()
     if (const auto parsedTheme = Wstui::themeFromKey(themeStr)) {
         if (theme_ != *parsedTheme) {
             theme_ = *parsedTheme;
+            if (colorizer_) {
+                colorizer_->setTheme(theme_);
+            }
             emit themeChanged();
         }
     }
@@ -159,6 +163,9 @@ void SettingsStore::setTheme(Wstui::ThemeId theme)
 {
     if (theme_ != theme) {
         theme_ = theme;
+        if (colorizer_) {
+            colorizer_->setTheme(theme_);
+        }
         emit themeChanged();
         scheduleSave();
     }
@@ -166,7 +173,7 @@ void SettingsStore::setTheme(Wstui::ThemeId theme)
 
 Wstui::ColorMode SettingsStore::colorMode() const
 {
-    return colorizer_ ? colorizer_->colorMode() : Wstui::ColorMode::Dark;
+    return colorizer_ ? colorizer_->colorMode() : Wstui::ColorMode::Auto;
 }
 
 void SettingsStore::setColorMode(Wstui::ColorMode mode)
@@ -186,7 +193,7 @@ void SettingsStore::applyCliColorMode(Wstui::ColorMode mode)
 
 QString SettingsStore::colorModeName() const
 {
-    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::ColorMode::Dark);
+    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::ColorMode::Auto);
 }
 
 void SettingsStore::nextColorMode()
