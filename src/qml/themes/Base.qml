@@ -11,7 +11,7 @@ QtObject {
     property string shortName: ""
     property string description: ""
 
-    property color bg: "transparent"
+    property color bg: "default"
     property color divLine: "transparent"
     property color border: "transparent"
     property color borderFocus: "transparent"

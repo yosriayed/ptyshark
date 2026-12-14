@@ -10,7 +10,7 @@ Base {
     shortName: qsTr("Terminal")
     description: qsTr("Adapts seamlessly to your native terminal background and palette.")
 
-    bg: "transparent"
+    bg: "default"
     divLine: "gray"
     border: "gray"
     borderFocus: "cyan"

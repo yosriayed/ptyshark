@@ -5,12 +5,19 @@
 function main(app) {
     app.expectText("Wireshark TUI");
 
-    // Settings popup: verify theme pills, coloring switch, and modal key trap
+    // Settings popup: verify theme pills, Terminal-theme opaque occlusion, coloring switch, and modal key trap
     app.press("O");
     app.expectText("UI Theme:");
     app.expectText("● WS Dark");
     app.expectText("Packet Coloring:");
     app.captureText("settings-popup.txt");
+    app.press("Right"); // WS Light
+    app.press("Right"); // Terminal Default
+    app.expectText("● Terminal");
+    app.expectNoText("DHCP Discover");
+    app.expectNoText("255.255.255.255");
+    app.press("Right"); // back to WS Dark
+    app.expectText("● WS Dark");
     app.press("Down");
     app.press("Right");
     app.expectText("< Text >");
