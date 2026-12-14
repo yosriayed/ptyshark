@@ -48,7 +48,31 @@ function main(app) {
     app.press("Down");
     app.sleep(650);
 
-    // 3. Display filter with live autocomplete & validation
+    // 3. QmlTui.Dock: pane zoom & keyboard split resize
+    app.marker("Pane Zoom & Split Resize");
+    app.press("Z");
+    app.expectText("[ZOOM]");
+    app.sleep(850);
+    app.press("Escape");
+    app.expectNoText("[ZOOM]");
+    app.sleep(400);
+
+    app.press("R", ["Alt"]);
+    app.expectText("Resize Pane");
+    app.sleep(350);
+    app.press("Right");
+    app.sleep(250);
+    app.press("Right");
+    app.sleep(250);
+    app.press("Up");
+    app.sleep(350);
+    app.press("Enter");
+    app.expectNoText("Resize Pane");
+    app.sleep(450);
+    app.press("0", ["Alt"]);
+    app.sleep(450);
+
+    // 4. Display filter with live autocomplete & validation
     app.marker("Display Filter Autocomplete");
     app.press("/");
     app.sleep(350);
@@ -59,7 +83,7 @@ function main(app) {
     app.expectText("2 / 10 packets");
     app.sleep(1000);
 
-    // 4. Follow TCP Stream modal (ASCII -> Hex Dump)
+    // 5. Follow TCP Stream modal (ASCII -> Hex Dump)
     app.marker("Follow TCP Stream");
     app.press("Right", ["Shift"]);
     app.waitForText("Follow TCP Stream");
@@ -78,17 +102,34 @@ function main(app) {
     app.expectText("10 / 10 packets");
     app.sleep(500);
 
-    // 5. Settings modal with live theme preview
-    app.marker("Live Theme Preview");
+    // 6. Settings modal with live theme & pane layout preset preview
+    app.marker("Live Theme & Layout Presets");
     app.press("O");
     app.expectText("UI Theme:");
-    app.sleep(600);
+    app.sleep(550);
     app.press("Right"); // Wireshark Light
-    app.sleep(900);
+    app.sleep(800);
     app.press("Left"); // Back to Wireshark Dark
+    app.sleep(450);
+    app.press("Down"); // Packet Coloring
+    app.sleep(200);
+    app.press("Down"); // Pane Layout
+    app.sleep(350);
+    app.press("Right"); // Stacked
+    app.sleep(650);
+    app.press("Right"); // Columns
+    app.sleep(800);
+    app.press("Right"); // Tabbed
+    app.sleep(800);
+    app.press("Right"); // Back to Auto
     app.sleep(500);
     app.press("Escape");
     app.sleep(900);
+
+    const stats = app.frameStats();
+    if (stats.dirtyDuringPaintTotal !== 0) {
+        app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);
+    }
 
     app.stopRecording();
 }
