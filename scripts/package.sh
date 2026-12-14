@@ -220,27 +220,42 @@ if [[ "${OS}" == "linux" ]]; then
 elif [[ "${OS}" == "darwin" ]]; then
     echo "==> Collecting macOS dylib/framework dependencies..."
     python3 - "${STAGE_DIR}" "${RUN_DIR}" "${BUILD_DIR}" "${QT_QML_DIR}" <<'PYEOF'
-import os, shutil, subprocess, sys
+import os, platform, shutil, subprocess, sys
 
 stage = os.path.abspath(sys.argv[1])
 run_dir = os.path.abspath(sys.argv[2])
 build_dir = os.path.abspath(sys.argv[3])
 qt_qml_dir = os.path.abspath(sys.argv[4])
 lib_dir = os.path.join(stage, "lib")
+host_arch = platform.machine()
+
+def thin_if_fat(path):
+    info = subprocess.check_output(["lipo", "-info", path], text=True)
+    if "Architectures in the fat file:" in info and host_arch in info.split():
+        tmp = path + ".thin"
+        subprocess.run(["lipo", path, "-thin", host_arch, "-output", tmp], check=True)
+        os.replace(tmp, path)
+        os.chmod(path, 0o755)
 
 def otool_deps(path):
     out = subprocess.check_output(["otool", "-L", path], text=True)
     deps = []
-    for line in out.splitlines()[1:]:
+    for line in out.splitlines():
+        if not line.startswith(("\t", " ")):
+            continue
         dep = line.strip().split(" ", 1)[0]
-        if dep:
+        if dep and dep not in deps:
             deps.append(dep)
     return deps
 
-def otool_id(path):
+def otool_ids(path):
     out = subprocess.check_output(["otool", "-D", path], text=True)
-    lines = [line.strip() for line in out.splitlines()[1:] if line.strip()]
-    return lines[0] if lines else None
+    ids = set()
+    for line in out.splitlines():
+        s = line.strip()
+        if s and not s.endswith(":"):
+            ids.add(s)
+    return ids
 
 def otool_rpaths(path, orig_dir):
     if not path or not os.path.exists(path):
@@ -357,16 +372,17 @@ while queue:
         continue
     seen_files.add(target)
     os.chmod(target, 0o755)
+    thin_if_fat(target)
     rel_to_lib = os.path.relpath(lib_dir, os.path.dirname(target))
     loader_prefix = "@loader_path" if rel_to_lib == "." else f"@loader_path/{rel_to_lib}"
-    own_id = otool_id(target)
+    own_ids = otool_ids(target)
     target_orig = orig_path.get(target, target)
     target_rpaths = otool_rpaths(target_orig, os.path.dirname(target_orig))
 
     for dep in otool_deps(target):
         if is_system(dep):
             continue
-        if own_id and dep == own_id:
+        if dep in own_ids:
             continue
         if dep.startswith("@loader_path/"):
             staged_cand = os.path.normpath(os.path.join(os.path.dirname(target), dep[len("@loader_path/"):]))
@@ -381,6 +397,7 @@ while queue:
         if base not in copied:
             shutil.copy2(resolved, dest)
             os.chmod(dest, 0o755)
+            thin_if_fat(dest)
             subprocess.run(["install_name_tool", "-id", f"@loader_path/{base}", dest], check=True)
             copied[base] = dest
             orig_path[dest] = resolved
@@ -398,9 +415,9 @@ if unresolved:
 # Verify no non-system external dependencies remain
 bad_refs = []
 for path in sorted(seen_files):
-    own_id = otool_id(path)
+    own_ids = otool_ids(path)
     for dep in otool_deps(path):
-        if is_system(dep) or (own_id and dep == own_id):
+        if is_system(dep) or dep in own_ids:
             continue
         if dep.startswith("@loader_path/"):
             resolved_staged = os.path.normpath(os.path.join(os.path.dirname(path), dep[len("@loader_path/"):]))
