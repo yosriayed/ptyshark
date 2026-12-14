@@ -9,10 +9,7 @@ Item {
     id: root
 
     enum Mode {
-        Picker,
         Filter,
-        Settings,
-        FollowStream,
         Resize,
         Normal
     }
@@ -21,28 +18,14 @@ Item {
     property string selectedStream: ""
     property bool hasFilter: false
     property bool isFilterActive: false
-    property bool isPickerActive: false
-    property bool isSettingsActive: false
-    property bool isFollowStreamActive: false
     property bool isResizeModeActive: false
     property bool isZoomed: false
-    property bool followStreamHasMultiSelection: false
-    property int followStreamMultiCount: 0
-    property bool followStreamNativeMouse: false
     property bool following: true
+    property bool modalActive: false
 
     readonly property int mode: {
-        if (root.isPickerActive) {
-            return BottomBar.Mode.Picker;
-        }
         if (root.isFilterActive) {
             return BottomBar.Mode.Filter;
-        }
-        if (root.isSettingsActive) {
-            return BottomBar.Mode.Settings;
-        }
-        if (root.isFollowStreamActive) {
-            return BottomBar.Mode.FollowStream;
         }
         if (root.isResizeModeActive) {
             return BottomBar.Mode.Resize;
@@ -52,24 +35,6 @@ Item {
 
     readonly property var actions: {
         switch (root.mode) {
-        case BottomBar.Mode.Picker:
-            return [
-                {
-                    key: "↑↓",
-                    label: qsTr("Select"),
-                    action: ""
-                },
-                {
-                    key: qsTr("Enter"),
-                    label: qsTr("Start Capture"),
-                    action: "pickerStart"
-                },
-                {
-                    key: qsTr("Esc"),
-                    label: qsTr("Cancel"),
-                    action: "pickerCancel"
-                }
-            ];
         case BottomBar.Mode.Filter:
             return [
                 {
@@ -98,87 +63,6 @@ Item {
                     action: ""
                 }
             ];
-        case BottomBar.Mode.Settings:
-            return [
-                {
-                    key: "↑↓",
-                    label: qsTr("Navigate"),
-                    action: ""
-                },
-                {
-                    key: "← →",
-                    label: qsTr("Pane"),
-                    action: ""
-                },
-                {
-                    key: qsTr("Space"),
-                    label: qsTr("Cycle"),
-                    action: ""
-                },
-                {
-                    key: "R",
-                    label: qsTr("Reset"),
-                    action: "settingsReset"
-                },
-                {
-                    key: qsTr("Enter/Esc"),
-                    label: qsTr("Close"),
-                    action: "settingsClose"
-                }
-            ];
-        case BottomBar.Mode.FollowStream:
-            {
-                const list = [
-                    {
-                        key: "Y",
-                        label: root.followStreamHasMultiSelection ? qsTr("Copy Sel (%1L)").arg(root.followStreamMultiCount) : qsTr("Copy Stream"),
-                        action: "followCopy"
-                    },
-                    {
-                        key: "⇧Y",
-                        label: qsTr("Copy Line"),
-                        action: "followCopyLine"
-                    },
-                    {
-                        key: "M",
-                        label: root.followStreamNativeMouse ? qsTr("Mouse: Native") : qsTr("Mouse: App"),
-                        action: "followMouse"
-                    },
-                    {
-                        key: qsTr("D/Tab"),
-                        label: qsTr("Direction"),
-                        action: "followDirection"
-                    },
-                    {
-                        key: "H",
-                        label: qsTr("Format"),
-                        action: "followFormat"
-                    },
-                    {
-                        key: "← →",
-                        label: qsTr("Stream"),
-                        action: "followNext"
-                    }
-                ];
-                if (root.liveCapture.capturing || (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0)) {
-                    list.push({
-                        key: "S",
-                        label: root.liveCapture.capturing ? qsTr("Stop") : qsTr("Capture"),
-                        action: "followCapture"
-                    });
-                }
-                list.push({
-                    key: qsTr("Enter"),
-                    label: qsTr("Apply Filter"),
-                    action: "followApply"
-                });
-                list.push({
-                    key: qsTr("Esc"),
-                    label: root.followStreamHasMultiSelection ? qsTr("Clear Sel") : qsTr("Close"),
-                    action: "followClose"
-                });
-                return list;
-            }
         case BottomBar.Mode.Resize:
             return [
                 {
@@ -333,6 +217,7 @@ Item {
     }
 
     Row {
+        visible: !root.modalActive
         anchors {
             left: parent.left
             right: parent.right

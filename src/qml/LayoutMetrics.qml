@@ -25,7 +25,6 @@ QtObject {
 
     readonly property int followHeaderClientWidth: 55
     readonly property int followHeaderServerWidth: 70
-    readonly property int followHeaderMouseWidth: 75
     readonly property int followHeaderTotalWidth: 85
 
     function buildPresetLayoutJson(preset: int, wide: bool, collapsedIds: var, activeId: string): string {

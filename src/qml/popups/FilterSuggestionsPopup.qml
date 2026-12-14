@@ -95,8 +95,6 @@ Item {
         headingColor: Theme.accentCyan
         badge: root.suggestionModel.count > 0 ? qsTr("[%1 matches]").arg(root.suggestionModel.count) : ""
         badgeColor: Theme.accentGreen
-        trailingTitle: qsTr("[Tab] Complete  [↑↓] Select  [Esc] Close")
-        trailingTitleColor: Theme.accentAmber
 
         ListView {
             id: suggestionList

@@ -177,12 +177,6 @@ Terminal {
 
     function dispatchBottomBarAction(actionId: string): void {
         switch (actionId) {
-        case "pickerStart":
-            interfacePicker.selectCurrent();
-            break;
-        case "pickerCancel":
-            root.interfaces.pickerOpen = false;
-            break;
         case "filterApply":
             filterBar.applyCurrentFilter();
             break;
@@ -192,47 +186,6 @@ Terminal {
         case "filterCancel":
             filterBar.closeFilter();
             root.focusFirstVisiblePane();
-            break;
-        case "settingsReset":
-            settingsPopup.resetDefaults();
-            break;
-        case "settingsClose":
-            settingsPopup.close();
-            break;
-        case "followCopy":
-            if (followStreamPopup.hasMultiSelection) {
-                followStreamPopup.copySelection();
-            } else {
-                followStreamPopup.copyStream();
-            }
-            break;
-        case "followCopyLine":
-            followStreamPopup.copyCurrentLine();
-            break;
-        case "followMouse":
-            followStreamPopup.toggleMouseMode();
-            break;
-        case "followDirection":
-            followStreamPopup.toggleDirection();
-            break;
-        case "followFormat":
-            followStreamPopup.toggleFormat();
-            break;
-        case "followNext":
-            followStreamPopup.nextStream();
-            break;
-        case "followCapture":
-            followStreamPopup.toggleCapture();
-            break;
-        case "followApply":
-            followStreamPopup.applyFilterAndClose();
-            break;
-        case "followClose":
-            if (followStreamPopup.hasMultiSelection) {
-                followStreamPopup.clearMultiSelection();
-            } else {
-                followStreamPopup.closeStream();
-            }
             break;
         case "balance":
             workspace.balanceSplits();
@@ -716,20 +669,14 @@ Terminal {
             right: parent.right
             bottom: parent.bottom
         }
-        z: 100
         liveCapture: root.liveCapture
         selectedStream: root.controller.selectedStream
         hasFilter: root.controller.filter.length > 0
         isFilterActive: filterBar.isFilterActive
-        isPickerActive: root.interfaces.pickerOpen
-        isSettingsActive: settingsPopup.visible
-        isFollowStreamActive: followStreamPopup.visible
         isResizeModeActive: workspace.resizeMode
         isZoomed: workspace.zoomedPane !== null
-        followStreamHasMultiSelection: followStreamPopup.hasMultiSelection
-        followStreamMultiCount: followStreamPopup.selectionCount
-        followStreamNativeMouse: followStreamPopup.nativeMouseMode
         following: packetsPaneContent.following
+        modalActive: root.anyModalOpen()
 
         onActionTriggered: actionId => root.dispatchBottomBarAction(actionId)
     }

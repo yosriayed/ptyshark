@@ -150,9 +150,15 @@ function main(app) {
     app.press("Escape");
     app.expectText("Frame 1:");
     app.clickText("Shift+→ Follow");
-    app.expectText("Follow UDP Stream");
-    app.press("Escape");
+    app.waitForText("Follow UDP Stream");
+    app.waitForCondition(text => !text.includes("Loading stream"));
+    app.clickText("Close");
     app.expectNoText("Follow UDP Stream");
+    app.clickText("I Iface");
+    app.expectText("Select Capture Interface");
+    app.expectText("Start Capture");
+    app.clickText("Close");
+    app.expectNoText("Select Capture Interface");
 
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {

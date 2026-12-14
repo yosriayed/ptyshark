@@ -21,7 +21,7 @@ Popup {
 
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
     anchors.bottom: parent ? parent.bottom : undefined
-    anchors.bottomMargin: 2
+    anchors.bottomMargin: root.owner ? 5 : 2
     width: Math.min((parent ? parent.width : 80) - 4, toastRow.implicitWidth + 4)
     height: 3
     modal: false

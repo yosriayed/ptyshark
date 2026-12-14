@@ -158,10 +158,7 @@ Box {
             }
             return "[✗ " + err + "]";
         }
-        if (root.suggestionsPopup && root.suggestionsPopup.visible && root.suggestionModel.count > 0) {
-            return qsTr("[Tab] Complete  [↑↓] Select  [Enter] Apply");
-        }
-        return qsTr("[Enter] Apply  [Esc] Cancel");
+        return "";
     }
     trailingTitleColor: {
         if (!root.isFilterActive) {

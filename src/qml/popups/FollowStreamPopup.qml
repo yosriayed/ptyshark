@@ -22,6 +22,8 @@ Popup {
     property bool isSelecting: false
     property bool nativeMouseMode: false
 
+    readonly property bool showCaptureToggle: !root.followModel.loading && (root.liveCapture.capturing || (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0))
+
     signal filterApplied(string filter)
     signal reportMessage(string message)
 
@@ -118,7 +120,7 @@ Popup {
 
     function toggleMouseMode(): void {
         root.nativeMouseMode = !root.nativeMouseMode;
-        root.followModel.statusMessage = root.nativeMouseMode ? qsTr("Native terminal mouse active (Shift+drag free selection)") : qsTr("App mouse active (line drag selection)");
+        root.followModel.statusMessage = root.nativeMouseMode ? qsTr("Native mouse (Shift+drag)") : qsTr("App mouse (drag select)");
     }
 
     function applyFilterAndClose(): void {
@@ -159,10 +161,47 @@ Popup {
         copyTextOrReport(root.followModel.textForRow(idx), qsTr("Selected line is empty"));
     }
 
-    x: 2
-    y: 1
+    component ActionPill: Item {
+        id: pill
+        property string keyText: ""
+        property string labelText: ""
+        property color labelColor: Theme.textDim
+        property bool labelBold: false
+
+        signal activated
+
+        implicitWidth: pillRow.implicitWidth
+        implicitHeight: 1
+        width: pillRow.implicitWidth
+        height: 1
+
+        Row {
+            id: pillRow
+            spacing: 1
+
+            Text {
+                text: pill.keyText
+                textFormat: Text.PlainText
+                color: Theme.accentAmber
+                bold: true
+            }
+            Text {
+                text: pill.labelText
+                textFormat: Text.PlainText
+                color: pill.labelColor
+                bold: pill.labelBold
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: pill.activated()
+        }
+    }
+
+    anchors.centerIn: parent
     width: parent ? Math.max(20, parent.width - 4) : 76
-    height: parent ? Math.max(10, parent.height - 3) : 20
+    height: parent ? Math.max(10, parent.height - 4) : 20
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnOutsideClick
@@ -293,222 +332,388 @@ Popup {
         }
     }
 
-    Box {
-        id: dialogBox
+    Rectangle {
+        id: dialogFrame
         anchors.fill: parent
-        active: true
         color: Theme.bg
-        heading: (root.followModel.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.followModel.proto) : qsTr("Follow Stream")) + (root.followModel.filter.length > 0 ? (" (" + root.followModel.filter + ")") : "")
-        headingColor: Theme.accentCyan
-        trailingTitle: root.followModel.loading ? qsTr("[Esc] Cancel") : (root.liveCapture.capturing ? qsTr("[S] Stop  [Esc] Close  [Enter] Apply") : (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0 ? qsTr("[S] Capture  [Esc] Close  [Enter] Apply") : qsTr("[Esc] Close  [Enter] Apply")))
-        trailingTitleColor: Theme.accentAmber
-        footerLeft: root.hasMultiSelection ? qsTr("←→: Stream  Y: Copy Sel (%1L)  ⇧Y: Line  Esc: Clear Sel  M: %2").arg(root.selectionCount).arg(root.nativeMouseMode ? qsTr("Native Mouse") : qsTr("App Mouse")) : qsTr("←→: Stream  Y: Copy Stream  ⇧Y: Line  ⇧↑↓: Select Lines  M: %1").arg(root.nativeMouseMode ? qsTr("Native Mouse") : qsTr("App Mouse"))
-        footerLeftColor: Theme.textDim
-        footerRight: root.followModel.loading ? qsTr("Loading stream…") : (root.followModel.statusMessage.length > 0 ? root.followModel.statusMessage : (root.hasMultiSelection ? qsTr("Selected %1 lines").arg(root.selectionCount) : (root.followModel.count > 0 ? qsTr("Line %1/%2").arg(streamListView.currentIndex + 1).arg(root.followModel.count) : "")))
-        footerRightColor: root.followModel.statusMessage.length > 0 ? Theme.accentGreen : (root.hasMultiSelection ? Theme.accentAmber : Theme.hiFg)
+        border.style: Border.Rounded
+        border.color: Theme.borderFocus
 
-        Column {
-            id: headerArea
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                leftMargin: 1
-                rightMargin: 1
-            }
+        Item {
+            id: innerArea
+            anchors.fill: parent
 
-            Row {
-                width: parent.width
-                clip: true
-                spacing: 2
-
-                Text {
-                    text: (root.followModel.clientEndpoint.length > 0 ? root.followModel.clientEndpoint : qsTr("Client")) + " ⇄ " + (root.followModel.serverEndpoint.length > 0 ? root.followModel.serverEndpoint : qsTr("Server"))
-                    textFormat: Text.PlainText
-                    color: Theme.textPrimary
-                    bold: true
+            // Interior title bar
+            RowLayout {
+                id: titleBar
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                    leftMargin: 2
+                    rightMargin: 2
                 }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
-                    text: "|"
-                    textFormat: Text.PlainText
-                    color: Theme.divLine
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
-                    text: qsTr("Client: %1 B").arg(root.followModel.clientBytes)
-                    textFormat: Text.PlainText
-                    color: Theme.accentCyan
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
-                    text: qsTr("Server: %1 B").arg(root.followModel.serverBytes)
-                    textFormat: Text.PlainText
-                    color: Theme.accentAmber
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
-                    text: qsTr("Total: %1 B").arg(root.followModel.totalBytes)
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
-                }
-            }
-
-            Row {
-                width: parent.width
-                clip: true
-                spacing: 2
-
-                Text {
-                    text: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
-                    textFormat: Text.PlainText
-                    color: Theme.hiFg
-                    bold: true
-                }
-
-                Text {
-                    text: "|"
-                    textFormat: Text.PlainText
-                    color: Theme.divLine
-                }
-
-                Text {
-                    text: root.followModel.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
-                    textFormat: Text.PlainText
-                    color: Theme.hiFg
-                    bold: true
-                }
-
-                Text {
-                    text: "|"
-                    textFormat: Text.PlainText
-                    color: Theme.divLine
-                }
-
-                Text {
-                    text: root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId)
-                    textFormat: Text.PlainText
-                    color: Theme.accentCyan
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth && root.liveCapture.capturing
-                    text: qsTr("|  ● LIVE")
-                    textFormat: Text.PlainText
-                    color: Theme.accentGreen
-                    bold: true
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderMouseWidth
-                    text: "|"
-                    textFormat: Text.PlainText
-                    color: Theme.divLine
-                }
-
-                Text {
-                    visible: headerArea.width >= LayoutMetrics.followHeaderMouseWidth
-                    text: qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
-                    textFormat: Text.PlainText
-                    color: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
-                    bold: true
-                }
-            }
-        }
-
-        Rectangle {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: headerArea.bottom
-            }
-            height: 1
-            color: Theme.divLine
-        }
-
-        ListView {
-            id: streamListView
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: headerArea.bottom
-                topMargin: 1
-                bottom: parent.bottom
-            }
-            rightPadding: 1
-            clip: true
-            reuseItems: true
-            focusPolicy: Qt.NoFocus
-            model: root.followModel
-            currentIndex: 0
-
-            delegate: Item {
-                id: lineDelegate
-                required property int index
-                required property string text
-                required property bool isServer
-
-                readonly property bool isCurrent: lineDelegate.index === streamListView.currentIndex
-                readonly property bool isInMultiSelection: root.hasMultiSelection && lineDelegate.index >= root.minSelection && lineDelegate.index <= root.maxSelection
-
-                width: Math.max(1, streamListView.width - streamListView.rightPadding)
                 height: 1
+                spacing: 2
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: (lineDelegate.isInMultiSelection || lineDelegate.isCurrent) ? Theme.selectedBg : "transparent"
+                Row {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    spacing: 0
+                    clip: true
+
+                    Text {
+                        text: root.followModel.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.followModel.proto) : qsTr("Follow Stream")
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
+
+                    Text {
+                        visible: root.followModel.filter.length > 0
+                        text: " (" + root.followModel.filter + ")"
+                        textFormat: Text.PlainText
+                        color: Theme.accentCyan
+                    }
+
+                    Text {
+                        visible: root.liveCapture.capturing
+                        text: qsTr("  ● LIVE")
+                        textFormat: Text.PlainText
+                        color: Theme.accentGreen
+                        bold: true
+                    }
+                }
+
+                ActionPill {
+                    visible: root.showCaptureToggle
+                    keyText: "[S]"
+                    labelText: root.liveCapture.capturing ? qsTr("Stop") : qsTr("Capture")
+                    onActivated: root.toggleCapture()
+                }
+
+                ActionPill {
+                    keyText: qsTr("[Esc]")
+                    labelText: root.followModel.loading ? qsTr("Cancel") : (root.hasMultiSelection ? qsTr("Clear Sel") : qsTr("Close"))
+                    onActivated: {
+                        if (root.hasMultiSelection) {
+                            root.clearMultiSelection();
+                        } else {
+                            root.closeStream();
+                        }
+                    }
+                }
+            }
+
+            // Header hairline divider
+            Text {
+                id: topDivider
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: titleBar.bottom
+                }
+                height: 1
+                text: "─".repeat(Math.max(1, width))
+                textFormat: Text.PlainText
+                color: Theme.divLine
+                clip: true
+            }
+
+            // Stream metadata & interactive controls strip
+            Column {
+                id: headerArea
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: topDivider.bottom
+                    leftMargin: 2
+                    rightMargin: 2
+                }
+                spacing: 0
+
+                RowLayout {
+                    width: parent.width
+                    height: 1
+                    spacing: 2
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        text: (root.followModel.clientEndpoint.length > 0 ? root.followModel.clientEndpoint : qsTr("Client")) + " ⇄ " + (root.followModel.serverEndpoint.length > 0 ? root.followModel.serverEndpoint : qsTr("Server"))
+                        textFormat: Text.PlainText
+                        color: Theme.textPrimary
+                        bold: true
+                        clip: true
+                    }
+
+                    Row {
+                        spacing: 1
+
+                        Text {
+                            visible: headerArea.width >= LayoutMetrics.followHeaderClientWidth
+                            text: qsTr("Client: %1 B").arg(root.followModel.clientBytes)
+                            textFormat: Text.PlainText
+                            color: Theme.accentCyan
+                        }
+
+                        Text {
+                            visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
+                            text: "·"
+                            textFormat: Text.PlainText
+                            color: Theme.divLine
+                        }
+
+                        Text {
+                            visible: headerArea.width >= LayoutMetrics.followHeaderServerWidth
+                            text: qsTr("Server: %1 B").arg(root.followModel.serverBytes)
+                            textFormat: Text.PlainText
+                            color: Theme.accentAmber
+                        }
+
+                        Text {
+                            visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
+                            text: "·"
+                            textFormat: Text.PlainText
+                            color: Theme.divLine
+                        }
+
+                        Text {
+                            visible: headerArea.width >= LayoutMetrics.followHeaderTotalWidth
+                            text: qsTr("Total: %1 B").arg(root.followModel.totalBytes)
+                            textFormat: Text.PlainText
+                            color: Theme.textDim
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: 1
+                    clip: true
+                    spacing: headerArea.width >= 82 ? 2 : 1
+
+                    ActionPill {
+                        keyText: "[D]"
+                        labelText: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
+                        labelColor: Theme.hiFg
+                        labelBold: true
+                        onActivated: root.toggleDirection()
+                    }
+
+                    ActionPill {
+                        keyText: "[H]"
+                        labelText: root.followModel.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
+                        labelColor: Theme.hiFg
+                        labelBold: true
+                        onActivated: root.toggleFormat()
+                    }
+
+                    ActionPill {
+                        keyText: "[←→]"
+                        labelText: root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId)
+                        labelColor: Theme.accentCyan
+                        onActivated: root.nextStream()
+                    }
+
+                    ActionPill {
+                        keyText: "[M]"
+                        labelText: qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
+                        labelColor: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
+                        labelBold: true
+                        onActivated: root.toggleMouseMode()
+                    }
+                }
+            }
+
+            // Hairline divider separating controls from stream body
+            Text {
+                id: bodyDivider
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: headerArea.bottom
+                }
+                height: 1
+                text: "─".repeat(Math.max(1, width))
+                textFormat: Text.PlainText
+                color: Theme.divLine
+                clip: true
+            }
+
+            // Interior footer bar
+            RowLayout {
+                id: footerBar
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    leftMargin: 2
+                    rightMargin: 2
+                }
+                height: 1
+                spacing: 2
+
+                Row {
+                    id: footerActionsRow
+                    Layout.minimumWidth: footerActionsRow.implicitWidth
+                    Layout.preferredHeight: 1
+                    spacing: innerArea.width >= 88 ? 2 : 1
+
+                    ActionPill {
+                        visible: !root.followModel.loading
+                        keyText: qsTr("[Enter]")
+                        labelText: innerArea.width >= 96 ? qsTr("Apply Filter") : qsTr("Apply")
+                        onActivated: root.applyFilterAndClose()
+                    }
+
+                    ActionPill {
+                        visible: !root.followModel.loading
+                        keyText: "[Y]"
+                        labelText: root.hasMultiSelection ? qsTr("Copy Sel (%1L)").arg(root.selectionCount) : qsTr("Copy Stream")
+                        onActivated: {
+                            if (root.hasMultiSelection) {
+                                root.copySelection();
+                            } else {
+                                root.copyStream();
+                            }
+                        }
+                    }
+
+                    ActionPill {
+                        visible: !root.followModel.loading && (!root.hasMultiSelection || innerArea.width >= 86) && innerArea.width >= 76
+                        keyText: "[⇧Y]"
+                        labelText: qsTr("Line")
+                        onActivated: root.copyCurrentLine()
+                    }
+
+                    Text {
+                        visible: !root.followModel.loading && !root.hasMultiSelection && innerArea.width >= 96
+                        text: qsTr("⇧↑↓ Select")
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                    }
                 }
 
                 Text {
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        leftMargin: 1
-                    }
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    horizontalAlignment: Qt.AlignRight
+                    clip: true
+                    text: root.followModel.loading ? qsTr("Loading stream…") : (root.followModel.statusMessage.length > 0 ? root.followModel.statusMessage : (root.hasMultiSelection ? qsTr("Selected %1 lines").arg(root.selectionCount) : (root.followModel.count > 0 ? qsTr("Line %1/%2").arg(streamListView.currentIndex + 1).arg(root.followModel.count) : "")))
                     textFormat: Text.PlainText
-                    text: lineDelegate.text
-                    color: lineDelegate.isInMultiSelection ? Theme.selectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan)
-                    bold: lineDelegate.isInMultiSelection || lineDelegate.isCurrent
+                    color: root.followModel.statusMessage.length > 0 ? Theme.accentGreen : ((root.hasMultiSelection || root.followModel.loading) ? Theme.accentAmber : Theme.hiFg)
                 }
+            }
 
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton
-                    onPressed: mouse => {
-                        if (mouse.modifiers & Qt.ShiftModifier) {
-                            root.extendSelection(lineDelegate.index);
-                        } else {
-                            root.startSelection(lineDelegate.index);
+            // Footer hairline divider
+            Text {
+                id: bottomDivider
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: footerBar.top
+                }
+                height: 1
+                text: "─".repeat(Math.max(1, width))
+                textFormat: Text.PlainText
+                color: Theme.divLine
+                clip: true
+            }
+
+            ListView {
+                id: streamListView
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: bodyDivider.bottom
+                    bottom: bottomDivider.top
+                }
+                rightPadding: 1
+                clip: true
+                reuseItems: true
+                focusPolicy: Qt.NoFocus
+                model: root.followModel
+                currentIndex: 0
+
+                delegate: Item {
+                    id: lineDelegate
+                    required property int index
+                    required property string text
+                    required property bool isServer
+
+                    readonly property bool isCurrent: lineDelegate.index === streamListView.currentIndex
+                    readonly property bool isInMultiSelection: root.hasMultiSelection && lineDelegate.index >= root.minSelection && lineDelegate.index <= root.maxSelection
+
+                    width: Math.max(1, streamListView.width - streamListView.rightPadding)
+                    height: 1
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: (lineDelegate.isInMultiSelection || lineDelegate.isCurrent) ? Theme.selectedBg : "transparent"
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 0
+
+                        Text {
+                            Layout.preferredWidth: 2
+                            Layout.minimumWidth: 2
+                            Layout.preferredHeight: 1
+                            text: lineDelegate.isCurrent ? "▸ " : (lineDelegate.isInMultiSelection ? "▌ " : "  ")
+                            textFormat: Text.PlainText
+                            color: Theme.selectedFg
+                            bold: true
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            Layout.preferredHeight: 1
+                            clip: true
+                            textFormat: Text.PlainText
+                            text: lineDelegate.text
+                            color: lineDelegate.isInMultiSelection ? Theme.selectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan)
+                            bold: lineDelegate.isInMultiSelection || lineDelegate.isCurrent
                         }
                     }
-                    onReleased: mouse => {
-                        root.isSelecting = false;
-                    }
-                    onMouseYChanged: {
-                        if (root.isSelecting && pressed) {
-                            const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, lineDelegate.index + mouseY));
-                            root.extendSelection(targetIdx);
+
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        onPressed: mouse => {
+                            if (mouse.modifiers & Qt.ShiftModifier) {
+                                root.extendSelection(lineDelegate.index);
+                            } else {
+                                root.startSelection(lineDelegate.index);
+                            }
+                        }
+                        onReleased: mouse => {
+                            root.isSelecting = false;
+                        }
+                        onMouseYChanged: {
+                            if (root.isSelecting && pressed) {
+                                const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, lineDelegate.index + mouseY));
+                                root.extendSelection(targetIdx);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Text {
-            anchors {
-                left: parent.left
-                top: headerArea.bottom
-                leftMargin: 3
-                topMargin: 2
+            Text {
+                anchors {
+                    left: parent.left
+                    top: bodyDivider.bottom
+                    leftMargin: 2
+                    topMargin: 1
+                }
+                visible: root.followModel.loading
+                text: qsTr("Loading stream… Press Esc to cancel.")
+                textFormat: Text.PlainText
+                color: Theme.accentAmber
             }
-            visible: root.followModel.loading
-            text: qsTr("Loading stream… Press Esc to cancel.")
-            textFormat: Text.PlainText
-            color: Theme.accentAmber
         }
     }
 }
