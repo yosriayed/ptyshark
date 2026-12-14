@@ -102,13 +102,23 @@ Item {
             return [
                 {
                     key: "↑↓",
-                    label: qsTr("Section"),
+                    label: qsTr("Navigate"),
                     action: ""
                 },
                 {
                     key: "← →",
-                    label: qsTr("Change"),
+                    label: qsTr("Pane"),
                     action: ""
+                },
+                {
+                    key: qsTr("Space"),
+                    label: qsTr("Cycle"),
+                    action: ""
+                },
+                {
+                    key: "R",
+                    label: qsTr("Reset"),
+                    action: "settingsReset"
                 },
                 {
                     key: qsTr("Enter/Esc"),

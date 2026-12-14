@@ -193,6 +193,9 @@ Terminal {
             filterBar.closeFilter();
             root.focusFirstVisiblePane();
             break;
+        case "settingsReset":
+            settingsPopup.resetDefaults();
+            break;
         case "settingsClose":
             settingsPopup.close();
             break;

@@ -10,46 +10,59 @@ Popup {
 
     required property SettingsStore settings
     property int activeSection: 0 // 0 = Theme, 1 = Packet Coloring, 2 = Pane Layout
+    property int focusPane: 0 // 0 = Categories rail, 1 = Options list
 
     readonly property var layoutPresets: [
         {
             id: Wstui.LayoutPreset.Auto,
             name: qsTr("Auto"),
-            description: qsTr("Auto: Responsive default (wide side-by-side, narrow stacked).")
+            tagline: qsTr("Responsive split"),
+            description: qsTr("Wide side-by-side bottom panes; narrow stacked.")
         },
         {
             id: Wstui.LayoutPreset.Stacked,
             name: qsTr("Stacked"),
-            description: qsTr("Stacked: Three horizontal rows (Packet List, Details, Bytes).")
+            tagline: qsTr("3 horizontal rows"),
+            description: qsTr("Packet List, Details, and Bytes in 3 rows.")
         },
         {
             id: Wstui.LayoutPreset.Columns,
             name: qsTr("Columns"),
-            description: qsTr("Columns: Three vertical columns side-by-side (great for ultrawide).")
+            tagline: qsTr("3 vertical columns"),
+            description: qsTr("Three vertical panes for ultrawide terminals.")
         },
         {
             id: Wstui.LayoutPreset.Tabbed,
             name: qsTr("Tabbed"),
-            description: qsTr("Tabbed: Packet List on top with Details & Bytes tabbed below.")
+            tagline: qsTr("List + tabbed bottom"),
+            description: qsTr("Packet List on top; Details & Bytes tabbed.")
         }
     ]
 
     readonly property var colorModes: [
         {
             id: Wstui.ColorMode.Dark,
-            name: qsTr("Dark (Adapted)")
+            name: qsTr("Dark (Adapted)"),
+            tagline: qsTr("Tinted rows + pastel text"),
+            description: qsTr("Dark row tints with pastel text; alerts kept.")
         },
         {
             id: Wstui.ColorMode.Text,
-            name: qsTr("Text (Syntax)")
+            name: qsTr("Text (Syntax)"),
+            tagline: qsTr("Colored text, clean bg"),
+            description: qsTr("Protocol syntax colors on a clean background.")
         },
         {
             id: Wstui.ColorMode.Classic,
-            name: qsTr("Classic (GUI)")
+            name: qsTr("Classic (GUI)"),
+            tagline: qsTr("1:1 desktop pastel fills"),
+            description: qsTr("Original 1:1 desktop Wireshark pastel fills.")
         },
         {
             id: Wstui.ColorMode.Off,
-            name: qsTr("Off (Plain)")
+            name: qsTr("Off (Plain)"),
+            tagline: qsTr("Monochrome rows"),
+            description: qsTr("Clean monochrome rows without protocol colors.")
         }
     ]
 
@@ -62,35 +75,53 @@ Popup {
         return qsTr("Custom");
     }
 
-    readonly property string layoutPresetDescription: {
+    readonly property string activeDescription: {
+        if (root.activeSection === 0) {
+            if (Theme.activeThemeId === Wstui.ThemeId.WiresharkDark) {
+                return qsTr("Deep navy dark theme with crisp blue accents.");
+            }
+            if (Theme.activeThemeId === Wstui.ThemeId.WiresharkLight) {
+                return qsTr("High-contrast light theme for bright terminals.");
+            }
+            return qsTr("Adapts to your native terminal bg and palette.");
+        }
+        if (root.activeSection === 1) {
+            for (let i = 0; i < colorModes.length; ++i) {
+                if (colorModes[i].id === root.settings.colorMode) {
+                    return colorModes[i].description;
+                }
+            }
+            return "";
+        }
         for (let i = 0; i < layoutPresets.length; ++i) {
             if (layoutPresets[i].id === root.settings.layoutPreset) {
                 return layoutPresets[i].description;
             }
         }
-        return qsTr("Custom: Saved user layout (select Auto or press Alt+0 to reset).");
+        return qsTr("Custom layout saved. Pick a preset or press R.");
     }
 
-    readonly property string colorModeDescription: {
-        switch (root.settings.colorMode) {
-        case Wstui.ColorMode.Dark:
-            return qsTr("Dark: Subtle dark background tint + pastel text; alerts kept.");
-        case Wstui.ColorMode.Text:
-            return qsTr("Text: Protocol syntax highlighting; uncolored background.");
-        case Wstui.ColorMode.Classic:
-            return qsTr("Classic: Original 1:1 desktop Wireshark pastel fills.");
-        case Wstui.ColorMode.Off:
-            return qsTr("Off: Clean monochrome rows without protocol colors.");
-        default:
-            return "";
+    readonly property string activeThemeShortName: {
+        for (let i = 0; i < Theme.themes.length; ++i) {
+            if (Theme.themes[i].themeId === Theme.activeThemeId) {
+                return Theme.themes[i].shortName;
+            }
         }
+        return Theme.currentThemeName;
     }
 
     signal layoutPresetSelected(int preset)
 
     function openPopup(): void {
         root.activeSection = 0;
+        root.focusPane = 0;
         root.open();
+    }
+
+    function resetDefaults(): void {
+        root.settings.theme = Wstui.ThemeId.WiresharkDark;
+        root.settings.colorMode = Wstui.ColorMode.Dark;
+        root.layoutPresetSelected(Wstui.LayoutPreset.Auto);
     }
 
     function nextOption(): void {
@@ -129,75 +160,136 @@ Popup {
         }
     }
 
-    component SectionHeader: Row {
-        id: headerRow
-        property bool active: false
+    component CategoryItem: Item {
+        id: catItem
         property string title: ""
-        property string currentLabel: ""
-        property color accentColor: Theme.accentCyan
+        property string valueText: ""
+        property bool selected: false
+        property bool focused: false
 
-        spacing: 1
+        signal activated
 
-        Text {
-            text: headerRow.active ? "▶ " : "  "
-            textFormat: Text.PlainText
-            color: headerRow.active ? Theme.hiFg : Theme.textDim
-            bold: true
+        implicitWidth: 19
+        implicitHeight: 2
+        width: parent ? parent.width : 19
+        height: 2
+
+        Rectangle {
+            anchors.fill: parent
+            color: (catItem.selected && catItem.focused) ? Theme.selectedBg : "transparent"
         }
-        Text {
-            text: headerRow.title
-            textFormat: Text.PlainText
-            color: headerRow.active ? Theme.hiFg : Theme.title
-            bold: headerRow.active
+
+        Column {
+            anchors.fill: parent
+            spacing: 0
+
+            Row {
+                width: parent.width
+                height: 1
+                spacing: 0
+
+                Text {
+                    text: catItem.selected ? "▌" : " "
+                    textFormat: Text.PlainText
+                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.accentCyan : Theme.divLine)
+                }
+                Text {
+                    text: (catItem.selected && catItem.focused) ? "▸ " : "  "
+                    textFormat: Text.PlainText
+                    color: Theme.selectedFg
+                    bold: true
+                }
+                Text {
+                    text: catItem.title
+                    textFormat: Text.PlainText
+                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.title : Theme.textSecondary)
+                    bold: catItem.selected
+                }
+            }
+
+            Row {
+                width: parent.width
+                height: 1
+                spacing: 0
+
+                Text {
+                    text: catItem.selected ? "▌" : " "
+                    textFormat: Text.PlainText
+                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : (catItem.selected ? Theme.accentCyan : Theme.divLine)
+                }
+                Text {
+                    text: "  " + catItem.valueText
+                    textFormat: Text.PlainText
+                    color: (catItem.selected && catItem.focused) ? Theme.selectedFg : Theme.textDim
+                    clip: true
+                }
+            }
         }
-        Text {
-            text: "  < " + headerRow.currentLabel + " >"
-            textFormat: Text.PlainText
-            color: headerRow.accentColor
-            bold: true
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: catItem.activated()
         }
     }
 
-    component OptionPill: Item {
-        id: pill
+    component OptionRow: Item {
+        id: optRow
         property string label: ""
+        property string detail: ""
         property bool selected: false
-        property int horizontalPad: 4
+        property bool paneFocused: false
+
+        readonly property bool isHighlighted: optRow.selected && optRow.paneFocused
 
         signal chosen
 
-        implicitWidth: pill.label.length + pill.horizontalPad
-        implicitHeight: 1
-        width: implicitWidth
+        width: parent ? parent.width : 46
         height: 1
 
         Rectangle {
             anchors.fill: parent
-            color: pill.selected ? Theme.selectedBg : "transparent"
+            color: optRow.isHighlighted ? Theme.selectedBg : "transparent"
         }
-        Text {
-            anchors.centerIn: parent
-            text: (pill.selected ? "● " : "○ ") + pill.label
-            textFormat: Text.PlainText
-            color: pill.selected ? Theme.selectedFg : Theme.textDim
-            bold: pill.selected
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 1
+
+            Text {
+                text: optRow.isHighlighted ? "▸ ●" : (optRow.selected ? "  ●" : "  ○")
+                textFormat: Text.PlainText
+                color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.accentCyan : Theme.textDim)
+                bold: optRow.selected
+            }
+
+            Text {
+                text: optRow.label
+                textFormat: Text.PlainText
+                color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.title : Theme.textPrimary)
+                bold: optRow.selected
+                Layout.preferredWidth: 16
+                clip: true
+            }
+
+            Text {
+                visible: optRow.detail.length > 0
+                text: optRow.detail
+                textFormat: Text.PlainText
+                color: optRow.isHighlighted ? Theme.selectedFg : Theme.textDim
+                Layout.fillWidth: true
+                clip: true
+            }
         }
+
         MouseArea {
             anchors.fill: parent
-            onClicked: pill.chosen()
+            onClicked: optRow.chosen()
         }
-    }
-
-    component SectionDivider: Text {
-        width: parent ? parent.width : 1
-        text: "─".repeat(Math.max(1, width))
-        textFormat: Text.PlainText
-        color: Theme.divLine
     }
 
     anchors.centerIn: parent
-    width: Math.min(parent ? parent.width - 4 : 76, 76)
-    height: Math.min(parent ? parent.height - 4 : 17, 17)
+    width: Math.min(parent ? parent.width - 4 : 72, 72)
+    height: Math.min(parent ? parent.height - 4 : 15, 15)
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnOutsideClick
@@ -211,17 +303,40 @@ Popup {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_O || event.key === Qt.Key_F2) {
             root.close();
             event.accepted = true;
-        } else if (event.key === Qt.Key_Up) {
-            root.activeSection = (root.activeSection + 2) % 3;
+        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            root.focusPane = root.focusPane === 0 ? 1 : 0;
             event.accepted = true;
-        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
-            root.activeSection = (root.activeSection + 1) % 3;
+        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
+            if (root.focusPane === 0) {
+                root.focusPane = 1;
+            } else {
+                root.nextOption();
+            }
             event.accepted = true;
-        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Space) {
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_H) {
+            if (root.focusPane === 1) {
+                root.focusPane = 0;
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+            if (root.focusPane === 0) {
+                root.activeSection = (root.activeSection + 2) % 3;
+            } else {
+                root.prevOption();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+            if (root.focusPane === 0) {
+                root.activeSection = (root.activeSection + 1) % 3;
+            } else {
+                root.nextOption();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Space) {
             root.nextOption();
             event.accepted = true;
-        } else if (event.key === Qt.Key_Left) {
-            root.prevOption();
+        } else if (event.key === Qt.Key_R) {
+            root.resetDefaults();
             event.accepted = true;
         } else {
             // Modal key trap: consume all unhandled keys so nothing leaks to background panes
@@ -229,128 +344,446 @@ Popup {
         }
     }
 
-    Box {
-        id: dialogBox
+    Rectangle {
+        id: dialogFrame
         anchors.fill: parent
-        active: true
         color: Theme.bg
-        heading: qsTr("Settings")
-        headingColor: Theme.accentCyan
-        badge: qsTr("[Live Preview]")
-        badgeColor: Theme.accentGreen
-        trailingTitle: qsTr("[Enter/Esc] Close")
-        trailingTitleColor: Theme.accentAmber
-        footerLeft: root.activeSection === 0 ? Theme.currentThemeDescription : (root.activeSection === 1 ? root.colorModeDescription : root.layoutPresetDescription)
-        footerLeftColor: Theme.accentGreen
+        border.style: Border.Rounded
+        border.color: Theme.borderFocus
 
-        Column {
-            anchors {
-                fill: parent
-                leftMargin: 1
-                rightMargin: 1
-            }
-            spacing: 1
+        Item {
+            id: innerArea
+            anchors.fill: parent
 
-            // Section 1: UI Theme
-            Column {
-                width: parent.width
-                spacing: 1
+            // Interior title bar
+            Item {
+                id: titleBar
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                }
+                height: 1
 
-                SectionHeader {
-                    active: root.activeSection === 0
-                    title: qsTr("UI Theme:")
-                    currentLabel: Theme.currentThemeName
-                    accentColor: Theme.accentCyan
+                Text {
+                    anchors {
+                        left: parent.left
+                        leftMargin: 2
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: qsTr("Settings")
+                    textFormat: Text.PlainText
+                    color: Theme.title
+                    bold: true
                 }
 
-                Row {
-                    leftPadding: 2
-                    spacing: 2
-                    Repeater {
-                        model: Theme.themes.length
-                        delegate: OptionPill {
-                            id: themeDelegate
-                            required property int index
-                            readonly property Base themeItem: Theme.themes[themeDelegate.index]
+                Item {
+                    id: closeButton
+                    anchors {
+                        right: parent.right
+                        rightMargin: 2
+                        top: parent.top
+                        bottom: parent.bottom
+                    }
+                    width: closeRow.implicitWidth
 
-                            label: themeDelegate.themeItem.shortName
-                            selected: Theme.activeThemeId === themeDelegate.themeItem.themeId
-                            horizontalPad: 4
-                            onChosen: {
+                    Row {
+                        id: closeRow
+                        spacing: 1
+
+                        Text {
+                            text: qsTr("[Esc]")
+                            textFormat: Text.PlainText
+                            color: Theme.accentAmber
+                            bold: true
+                        }
+                        Text {
+                            text: qsTr("Close")
+                            textFormat: Text.PlainText
+                            color: Theme.textDim
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.close()
+                    }
+                }
+            }
+
+            // Header hairline divider with T-junction into vertical rail seam
+            Text {
+                id: topDivider
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: titleBar.bottom
+                }
+                height: 1
+                text: "─".repeat(leftRail.width) + "┬" + "─".repeat(Math.max(1, width - leftRail.width - 1))
+                textFormat: Text.PlainText
+                color: Theme.divLine
+                clip: true
+            }
+
+            // Interior footer bar
+            Item {
+                id: footerBar
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                }
+                height: 1
+
+                Item {
+                    id: resetButton
+                    anchors {
+                        left: parent.left
+                        leftMargin: 2
+                        top: parent.top
+                        bottom: parent.bottom
+                    }
+                    width: resetRow.implicitWidth
+
+                    Row {
+                        id: resetRow
+                        spacing: 1
+
+                        Text {
+                            text: "[R]"
+                            textFormat: Text.PlainText
+                            color: Theme.accentAmber
+                            bold: true
+                        }
+                        Text {
+                            text: qsTr("Reset All")
+                            textFormat: Text.PlainText
+                            color: Theme.textDim
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.resetDefaults()
+                    }
+                }
+
+                Text {
+                    anchors {
+                        right: parent.right
+                        rightMargin: 2
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: root.focusPane === 0 ? qsTr("↑↓ Category  → Options  Space Cycle  Enter Done") : qsTr("↑↓ Select  ← Categories  Enter Done")
+                    textFormat: Text.PlainText
+                    color: Theme.textDim
+                    clip: true
+                }
+            }
+
+            // Footer hairline divider with inverted T-junction
+            Text {
+                id: bottomDivider
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: footerBar.top
+                }
+                height: 1
+                text: "─".repeat(leftRail.width) + "┴" + "─".repeat(Math.max(1, width - leftRail.width - 1))
+                textFormat: Text.PlainText
+                color: Theme.divLine
+                clip: true
+            }
+
+            // Two-column split body (9 rows tall)
+            Item {
+                id: bodyArea
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: topDivider.bottom
+                    bottom: bottomDivider.top
+                }
+
+                // Left rail: fixed 19-column Categories list
+                Item {
+                    id: leftRail
+                    anchors {
+                        left: parent.left
+                        top: parent.top
+                        bottom: parent.bottom
+                    }
+                    width: 19
+
+                    Column {
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            top: parent.top
+                        }
+                        spacing: 0
+
+                        CategoryItem {
+                            title: qsTr("Theme")
+                            valueText: root.activeThemeShortName
+                            selected: root.activeSection === 0
+                            focused: root.focusPane === 0
+                            onActivated: {
                                 root.activeSection = 0;
-                                root.settings.theme = themeDelegate.themeItem.themeId;
+                                root.focusPane = 1;
                             }
                         }
-                    }
-                }
-            }
 
-            SectionDivider {}
+                        Item {
+                            width: parent.width
+                            height: 1
+                        }
 
-            // Section 2: Packet List Color Scheme
-            Column {
-                width: parent.width
-                spacing: 1
-
-                SectionHeader {
-                    active: root.activeSection === 1
-                    title: qsTr("Packet Coloring:")
-                    currentLabel: root.settings.colorModeName
-                    accentColor: Theme.accentGreen
-                }
-
-                Row {
-                    leftPadding: 2
-                    spacing: 1
-                    Repeater {
-                        model: root.colorModes
-                        delegate: OptionPill {
-                            id: colorModeDelegate
-                            required property var modelData
-
-                            label: colorModeDelegate.modelData.name
-                            selected: root.settings.colorMode === colorModeDelegate.modelData.id
-                            horizontalPad: 3
-                            onChosen: {
+                        CategoryItem {
+                            title: qsTr("Coloring")
+                            valueText: root.settings.colorModeName
+                            selected: root.activeSection === 1
+                            focused: root.focusPane === 0
+                            onActivated: {
                                 root.activeSection = 1;
-                                root.settings.colorMode = colorModeDelegate.modelData.id;
+                                root.focusPane = 1;
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 1
+                        }
+
+                        CategoryItem {
+                            title: qsTr("Layout")
+                            valueText: root.layoutPresetName
+                            selected: root.activeSection === 2
+                            focused: root.focusPane === 0
+                            onActivated: {
+                                root.activeSection = 2;
+                                root.focusPane = 1;
                             }
                         }
                     }
                 }
-            }
 
-            SectionDivider {}
+                // Vertical 1-cell divider connecting topDivider (┬) to bottomDivider (┴)
+                Item {
+                    id: railDivider
+                    anchors {
+                        left: leftRail.right
+                        top: parent.top
+                        bottom: parent.bottom
+                    }
+                    width: 1
+                    clip: true
 
-            // Section 3: Pane Layout Preset
-            Column {
-                width: parent.width
-                spacing: 1
+                    Column {
+                        anchors.fill: parent
+                        spacing: 0
 
-                SectionHeader {
-                    active: root.activeSection === 2
-                    title: qsTr("Pane Layout:")
-                    currentLabel: root.layoutPresetName
-                    accentColor: Theme.accentAmber
-                }
-
-                Row {
-                    leftPadding: 2
-                    spacing: 2
-                    Repeater {
-                        model: root.layoutPresets
-                        delegate: OptionPill {
-                            id: layoutPresetDelegate
-                            required property var modelData
-
-                            label: layoutPresetDelegate.modelData.name
-                            selected: root.settings.layoutPreset === layoutPresetDelegate.modelData.id
-                            horizontalPad: 4
-                            onChosen: {
-                                root.activeSection = 2;
-                                root.layoutPresetSelected(layoutPresetDelegate.modelData.id);
+                        Repeater {
+                            model: 12
+                            delegate: Text {
+                                text: "│"
+                                textFormat: Text.PlainText
+                                color: Theme.divLine
                             }
                         }
+                    }
+                }
+
+                // Right content pane: Heading + Subtitle + Options + Description
+                ColumnLayout {
+                    anchors {
+                        left: railDivider.right
+                        right: parent.right
+                        top: parent.top
+                        bottom: parent.bottom
+                    }
+                    leftPadding: 2
+                    rightPadding: 2
+                    spacing: 0
+
+                    // Section heading
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        text: root.activeSection === 0 ? qsTr("UI Theme") : (root.activeSection === 1 ? qsTr("Packet Coloring") : qsTr("Pane Layout"))
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
+
+                    // Category subtitle
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        text: root.activeSection === 0 ? qsTr("Controls surfaces, borders, and accents.") : (root.activeSection === 1 ? qsTr("How dissector rules color packet list rows.") : qsTr("Arrange Packet List, Details, and Bytes panes."))
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                        clip: true
+                    }
+
+                    Item {
+                        Layout.preferredHeight: 1
+                        Layout.fillWidth: true
+                    }
+
+                    // Options list (4-row slot)
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 4
+                        clip: true
+
+                        // Category 0: UI Themes with inline palette swatches
+                        Column {
+                            visible: root.activeSection === 0
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Repeater {
+                                model: Theme.themes.length
+                                delegate: Item {
+                                    id: themeRow
+                                    required property int index
+                                    readonly property Base themeItem: Theme.themes[themeRow.index]
+                                    readonly property bool selected: Theme.activeThemeId === themeRow.themeItem.themeId
+                                    readonly property bool highlighted: themeRow.selected && root.focusPane === 1
+
+                                    width: parent ? parent.width : 46
+                                    height: 1
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: themeRow.highlighted ? Theme.selectedBg : "transparent"
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        spacing: 1
+
+                                        Text {
+                                            text: themeRow.highlighted ? "▸ ●" : (themeRow.selected ? "  ●" : "  ○")
+                                            textFormat: Text.PlainText
+                                            color: themeRow.highlighted ? Theme.selectedFg : (themeRow.selected ? Theme.accentCyan : Theme.textDim)
+                                            bold: themeRow.selected
+                                        }
+
+                                        Text {
+                                            text: themeRow.themeItem.name
+                                            textFormat: Text.PlainText
+                                            color: themeRow.highlighted ? Theme.selectedFg : (themeRow.selected ? Theme.title : Theme.textPrimary)
+                                            bold: themeRow.selected
+                                            Layout.fillWidth: true
+                                            clip: true
+                                        }
+
+                                        Row {
+                                            spacing: 1
+
+                                            Text {
+                                                text: "██"
+                                                textFormat: Text.PlainText
+                                                color: themeRow.themeItem.selectedBg
+                                            }
+                                            Text {
+                                                text: "██"
+                                                textFormat: Text.PlainText
+                                                color: themeRow.themeItem.accentCyan
+                                            }
+                                            Text {
+                                                text: "██"
+                                                textFormat: Text.PlainText
+                                                color: themeRow.themeItem.accentGreen
+                                            }
+                                            Text {
+                                                text: "██"
+                                                textFormat: Text.PlainText
+                                                color: themeRow.themeItem.accentAmber
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            root.activeSection = 0;
+                                            root.focusPane = 1;
+                                            root.settings.theme = themeRow.themeItem.themeId;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Category 1: Packet Coloring modes
+                        Column {
+                            visible: root.activeSection === 1
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Repeater {
+                                model: root.colorModes
+                                delegate: OptionRow {
+                                    id: colorRow
+                                    required property var modelData
+
+                                    label: colorRow.modelData.name
+                                    detail: colorRow.modelData.tagline
+                                    selected: root.settings.colorMode === colorRow.modelData.id
+                                    paneFocused: root.focusPane === 1
+                                    onChosen: {
+                                        root.activeSection = 1;
+                                        root.focusPane = 1;
+                                        root.settings.colorMode = colorRow.modelData.id;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Category 2: Pane Layout presets
+                        Column {
+                            visible: root.activeSection === 2
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Repeater {
+                                model: root.layoutPresets
+                                delegate: OptionRow {
+                                    id: layoutRow
+                                    required property var modelData
+
+                                    label: layoutRow.modelData.name
+                                    detail: layoutRow.modelData.tagline
+                                    selected: root.settings.layoutPreset === layoutRow.modelData.id
+                                    paneFocused: root.focusPane === 1
+                                    onChosen: {
+                                        root.activeSection = 2;
+                                        root.focusPane = 1;
+                                        root.layoutPresetSelected(layoutRow.modelData.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        Layout.fillHeight: true
+                        Layout.fillWidth: true
+                    }
+
+                    // Active option description
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        text: root.activeDescription
+                        textFormat: Text.PlainText
+                        color: Theme.textSecondary
+                        clip: true
                     }
                 }
             }

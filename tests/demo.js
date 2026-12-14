@@ -105,23 +105,26 @@ function main(app) {
     // 6. Settings modal with live theme & pane layout preset preview
     app.marker("Live Theme & Layout Presets");
     app.press("O");
-    app.expectText("UI Theme:");
+    app.expectText("UI Theme");
     app.sleep(550);
-    app.press("Right"); // Wireshark Light
+    app.press("Right"); // Enter Theme options
+    app.press("Down"); // Wireshark Light
     app.sleep(800);
-    app.press("Left"); // Back to Wireshark Dark
+    app.press("Up"); // Back to Wireshark Dark
     app.sleep(450);
+    app.press("Left"); // Back to Categories
     app.press("Down"); // Packet Coloring
-    app.sleep(200);
+    app.sleep(350);
     app.press("Down"); // Pane Layout
     app.sleep(350);
-    app.press("Right"); // Stacked
+    app.press("Right"); // Enter Layout options
+    app.press("Down"); // Stacked
     app.sleep(650);
-    app.press("Right"); // Columns
+    app.press("Down"); // Columns
     app.sleep(800);
-    app.press("Right"); // Tabbed
+    app.press("Down"); // Tabbed
     app.sleep(800);
-    app.press("Right"); // Back to Auto
+    app.press("Down"); // Back to Auto
     app.sleep(500);
     app.press("Escape");
     app.sleep(900);

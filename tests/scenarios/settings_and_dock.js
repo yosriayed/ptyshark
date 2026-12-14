@@ -5,26 +5,35 @@
 function main(app) {
     app.expectText("Wireshark TUI");
 
-    // Settings popup: verify theme pills, Terminal-theme opaque occlusion, coloring switch, and modal key trap
+    // Settings popup: two-column Categories/Options navigation, Terminal-theme opaque occlusion,
+    // Reset All, and modal key trap.
     app.press("O");
-    app.expectText("UI Theme:");
-    app.expectText("● WS Dark");
-    app.expectText("Packet Coloring:");
-    app.captureText("settings-popup.txt");
-    app.press("Right"); // WS Light
-    app.press("Right"); // Terminal Default
-    app.expectText("● Terminal");
+    app.expectText("Settings");
+    app.expectText("UI Theme");
+    app.expectText("● Wireshark Dark");
+    app.captureText("settings-theme.txt");
+    app.press("Right"); // enter Theme options
+    app.press("Down");  // Wireshark Light
+    app.expectText("● Wireshark Light");
+    app.press("Down");  // Terminal Default
+    app.expectText("● Terminal Default");
     app.expectNoText("DHCP Discover");
-    app.expectNoText("255.255.255.255");
-    app.press("Right"); // back to WS Dark
-    app.expectText("● WS Dark");
-    app.press("Down");
-    app.press("Right");
-    app.expectText("< Text >");
+    app.captureText("settings-terminal.txt");
+    app.press("Down");  // back to Wireshark Dark
+    app.expectText("● Wireshark Dark");
+    app.press("Left");  // back to Categories
+    app.press("Down");  // Packet Coloring
+    app.expectText("Packet Coloring");
+    app.press("Right"); // enter Coloring options
+    app.press("Down");  // Text (Syntax)
+    app.expectText("● Text (Syntax)");
+    app.captureText("settings-coloring.txt");
     app.press("1");
     app.press("2");
     app.press("S");
-    app.expectText("UI Theme:");
+    app.expectText("Packet Coloring");
+    app.press("R");     // Reset All -> Dark
+    app.expectText("● Dark (Adapted)");
     app.press("Escape");
     app.expectText("Frame 1:");
 
@@ -95,13 +104,16 @@ function main(app) {
 
     // DockWorkspace: Settings layout preset (Tabbed -> tab switch with 2/3) & reset (Alt+0)
     app.press("O");
-    app.press("Down");
-    app.press("Down");
-    app.press("Right"); // Auto
-    app.press("Right"); // Stacked
-    app.press("Right"); // Columns
-    app.press("Right"); // Tabbed
-    app.expectText("< Tabbed >");
+    app.press("Down");  // Coloring
+    app.press("Down");  // Layout
+    app.expectText("Pane Layout");
+    app.press("Right"); // enter Layout options
+    app.press("Down");  // Auto (from Custom after swap)
+    app.press("Down");  // Stacked
+    app.press("Down");  // Columns
+    app.press("Down");  // Tabbed
+    app.expectText("● Tabbed");
+    app.captureText("settings-layout.txt");
     app.press("Escape");
     app.captureText("dock-tabbed.txt");
     app.press("2");
@@ -122,7 +134,13 @@ function main(app) {
     app.clickText("Z Unzoom");
     app.expectText("Z Zoom");
     app.clickText("O Settings");
-    app.expectText("UI Theme:");
+    app.expectText("UI Theme");
+    app.clickText("Coloring");
+    app.expectText("Packet Coloring");
+    app.clickText("Text (Syntax)");
+    app.expectText("● Text (Syntax)");
+    app.clickText("Reset All");
+    app.expectText("● Dark (Adapted)");
     app.press("Escape");
     app.expectText("Frame 1:");
     app.clickText("Shift+→ Follow");
