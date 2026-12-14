@@ -19,6 +19,12 @@ endif()
 # ("Qt6") and Qt6::qmltyperegistrar even when BUILD_wireshark=OFF.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Qml)
 
+# Mirror Wireshark's /usr/local/opt/gettext check for Apple Silicon Homebrew.
+if(APPLE AND EXISTS /opt/homebrew/opt/gettext/include)
+    include_directories(SYSTEM /opt/homebrew/opt/gettext/include)
+    link_directories(/opt/homebrew/opt/gettext/lib)
+endif()
+
 set(WIRESHARK_TUI_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.."
     CACHE PATH "Path to the out-of-tree wireshark-tui source directory")
 
@@ -33,6 +39,13 @@ function(_wireshark_tui_on_cpack _var _access _value _list_file _stack)
         return()
     endif()
     set_property(GLOBAL PROPERTY _WIRESHARK_TUI_ATTACHED TRUE)
+
+    # Upstream wsutil/CMakeLists.txt links GCrypt::GCrypt to wsutil (not
+    # wsutil-objs), which misses <gcrypt.h> on Apple Silicon Homebrew where
+    # /opt/homebrew/include is not a default compiler system include path.
+    if(TARGET wsutil-objs AND TARGET GCrypt::GCrypt)
+        target_link_libraries(wsutil-objs PRIVATE GCrypt::GCrypt)
+    endif()
 
     # In headless builds (-DBUILD_wireshark=OFF -DBUILD_stratoshark=OFF),
     # Wireshark's top-level CMakeLists.txt skips ui/qt/models. Add it here;
