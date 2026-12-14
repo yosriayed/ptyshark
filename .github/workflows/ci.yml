@@ -82,7 +82,7 @@ jobs:
 
       - name: Run Unit and WiresharkTUI CTest suites
         run: |
-          ctest --test-dir "${RUNNER_TEMP}/build/wireshark-tui" \
+          ctest --test-dir "${RUNNER_TEMP}/build" \
             -L "Unit|WiresharkTUI" --output-on-failure
 
       - name: Verify zero forbidden linkage on production wstui
@@ -126,7 +126,7 @@ jobs:
 
       - name: Run Unit and WiresharkTUI CTest suites
         run: |
-          ctest --test-dir "${RUNNER_TEMP}/build/wireshark-tui" \
+          ctest --test-dir "${RUNNER_TEMP}/build" \
             -L "Unit|WiresharkTUI" --output-on-failure
 
       - name: Verify zero forbidden linkage on production wstui

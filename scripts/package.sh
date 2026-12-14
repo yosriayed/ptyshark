@@ -179,8 +179,13 @@ if [[ "${OS}" == "linux" ]]; then
     MISSING_LIBS=()
     collect_linux_deps() {
         local bin="$1"
+        local ws_run_dir="${BUILD_DIR}/wireshark/run"
+        local search_path="${RUN_DIR}:${STAGE_DIR}/lib"
+        if [[ -d "${ws_run_dir}" ]]; then
+            search_path="${search_path}:${ws_run_dir}"
+        fi
         local ldd_out
-        if ! ldd_out="$(LD_LIBRARY_PATH="${RUN_DIR}:${STAGE_DIR}/lib:${LD_LIBRARY_PATH:-}" ldd "${bin}")"; then
+        if ! ldd_out="$(LD_LIBRARY_PATH="${search_path}:${LD_LIBRARY_PATH:-}" ldd "${bin}")"; then
             echo "Error: ldd failed on ${bin}" >&2
             exit 1
         fi
