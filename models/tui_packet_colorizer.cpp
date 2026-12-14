@@ -186,18 +186,40 @@ TuiPacketColorizer::TuiPacketColorizer(QObject *parent)
 {
 }
 
+TuiPacketColorizer::~TuiPacketColorizer()
+{
+    detach();
+}
+
+void TuiPacketColorizer::detach()
+{
+    if (model_) {
+        model_->setStyleCallback({});
+        model_.clear();
+    }
+}
+
 void TuiPacketColorizer::attach(PacketListModel *model)
 {
+    if (model_ == model) {
+        return;
+    }
+    detach();
     model_ = model;
     if (model_) {
-        model_->setStyleCallback([this](const PacketListRecord *record, int column, int role) -> QVariant {
-            return styleData(record, column, role);
+        QPointer<const TuiPacketColorizer> self(this);
+        model_->setStyleCallback([self](const PacketListRecord *record, int column, int role) -> QVariant {
+            return self ? self->styleData(record, column, role) : QVariant();
         });
     }
 }
 
 void TuiPacketColorizer::setColorMode(ColorMode mode)
 {
+    const int raw = static_cast<int>(mode);
+    if (raw < ColorDark || raw > ColorOff) {
+        return;
+    }
     if (color_mode_ == mode) {
         return;
     }

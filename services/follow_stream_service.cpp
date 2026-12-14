@@ -198,6 +198,16 @@ QString FollowStreamService::selectedStreamProto(const capture_file *capture, in
     return QString();
 }
 
+QVariantMap FollowStreamService::makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate)
+{
+    return {
+        {QStringLiteral("valid"), false},
+        {QStringLiteral("error"), error},
+        {QStringLiteral("streamId"), streamId},
+        {QStringLiteral("isLiveUpdate"), isLiveUpdate},
+    };
+}
+
 void FollowStreamService::stopFollowWorker()
 {
     ++followRequest_;
@@ -215,7 +225,10 @@ void FollowStreamService::stopFollowWorker()
             process->kill();
         }
     }
+    followWorkerPath_.clear();
+    pendingWorkerCommand_.clear();
     followWorkerOutput_.clear();
+    followWorkerError_.clear();
     followRefreshing_ = false;
     if (followLoading_) {
         followLoading_ = false;
@@ -238,26 +251,44 @@ void FollowStreamService::requestFollowStream(capture_file *capture, int selecte
                                              int streamIndex, int direction, int format,
                                              bool isLiveUpdate)
 {
-    if (isLiveUpdate && (followLoading_ || followRefreshing_)) return;
-    if (!isLiveUpdate && followLoading_) stopFollowWorker();
-    if (!initialized || busy || !capture || capture->state == FILE_CLOSED || !capture->filename) {
+    if (direction < 0 || direction > 2 || format < 0 || format > 1) {
         if (!isLiveUpdate) {
-            finishFollowRequest({{"valid", false}, {"error", tr("No capture is open")}});
+            finishFollowRequest(makeErrorPayload(tr("Invalid stream direction or format"), streamIndex, false));
         }
         return;
+    }
+    if (isLiveUpdate && (followLoading_ || followRefreshing_)) return;
+    if (!isLiveUpdate && (followLoading_ || followRefreshing_)) stopFollowWorker();
+    if (!initialized || busy || !capture || capture->state == FILE_CLOSED || !capture->filename) {
+        if (!isLiveUpdate) {
+            finishFollowRequest(makeErrorPayload(tr("No capture is open"), streamIndex, false));
+        }
+        return;
+    }
+    if (capture->count == 0) {
+        if (!isLiveUpdate) {
+            finishFollowRequest(makeErrorPayload(tr("No packets captured yet"), streamIndex, false));
+        }
+        return;
+    }
+    const QString capturePath = QFileInfo(QString::fromUtf8(capture->filename)).absoluteFilePath();
+    if (followWorker_ && followWorkerPath_ != capturePath) {
+        stopFollowWorker();
     }
     unsigned stream = 0;
     QString filter;
     if (streamIndex < 0 || followProtocol_.isEmpty()) {
         if (!getStreamInfo(capture, selectedRow, rowCount, followProtocol_, stream, filter)) {
             if (!isLiveUpdate) {
-                finishFollowRequest({{"valid", false}, {"error", tr("No stream is available for this packet")}});
+                finishFollowRequest(makeErrorPayload(tr("No stream is available for this packet"), streamIndex, false));
             }
             return;
         }
     }
     if (streamIndex >= 0) stream = static_cast<unsigned>(streamIndex);
     const int request = ++followRequest_;
+    activeRequestStreamId_ = static_cast<int>(stream);
+    activeRequestIsLive_ = isLiveUpdate;
     const QByteArray command = QJsonDocument(QJsonObject{
         {"request", request}, {"proto", followProtocol_}, {"stream", static_cast<int>(stream)},
         {"direction", direction}, {"format", format},
@@ -271,28 +302,76 @@ void FollowStreamService::requestFollowStream(capture_file *capture, int selecte
     }
 
     if (followWorker_) {
-        followWorker_->write(command);
-        return;
+        if (followWorker_->state() == QProcess::Starting) {
+            pendingWorkerCommand_ = command;
+            return;
+        }
+        if (followWorker_->state() == QProcess::Running) {
+            if (followWorker_->write(command) != command.size()) {
+                const QString message = followWorker_->errorString();
+                const bool notify = followLoading_;
+                const int errStreamId = activeRequestStreamId_;
+                stopFollowWorker();
+                if (notify) {
+                    finishFollowRequest(makeErrorPayload(
+                        tr("Failed to send stream request: %1").arg(message), errStreamId, false));
+                }
+            }
+            return;
+        }
+        stopFollowWorker();
+        if (isLiveUpdate) {
+            followRefreshing_ = true;
+        } else {
+            followLoading_ = true;
+            emit followLoadingChanged();
+        }
     }
 
+    followWorkerOutput_.clear();
+    followWorkerError_.clear();
     auto *process = new QProcess(this);
     process->setObjectName(QStringLiteral("followWorker"));
     followWorker_ = process;
+    followWorkerPath_ = capturePath;
+    pendingWorkerCommand_ = command;
     auto environment = QProcessEnvironment::systemEnvironment();
     for (const auto &key : environment.keys()) {
         if (key.startsWith(QStringLiteral("QMLTUI_RUNNER_")) || key == QStringLiteral("WIRESHARK_TUI_LOG"))
             environment.remove(key);
     }
     process->setProcessEnvironment(environment);
-    connect(process, &QProcess::started, this, [process, command] { process->write(command); });
+    connect(process, &QProcess::started, this, [this, process] {
+        if (process != followWorker_ || pendingWorkerCommand_.isEmpty()) return;
+        const QByteArray cmd = std::move(pendingWorkerCommand_);
+        pendingWorkerCommand_.clear();
+        if (process->write(cmd) != cmd.size()) {
+            const QString message = process->errorString();
+            const bool notify = followLoading_;
+            const int errStreamId = activeRequestStreamId_;
+            stopFollowWorker();
+            if (notify) {
+                finishFollowRequest(makeErrorPayload(
+                    tr("Failed to send stream request: %1").arg(message), errStreamId, false));
+            }
+        }
+    });
     connect(process, &QProcess::readyReadStandardError, this, [this, process] {
+        if (process != followWorker_) return;
         followWorkerError_ = (followWorkerError_ + process->readAllStandardError()).right(4096);
     });
     connect(process, &QProcess::readyReadStandardOutput, this, [this, process] {
+        if (process != followWorker_) return;
         followWorkerOutput_ += process->readAllStandardOutput();
         if (followWorkerOutput_.size() > 8 * 1024 * 1024) {
+            const bool notify = followLoading_;
+            const int errStreamId = activeRequestStreamId_;
             stopFollowWorker();
-            finishFollowRequest({{"valid", false}, {"error", tr("Stream response is too large")}});
+            if (notify) {
+                finishFollowRequest(makeErrorPayload(tr("Stream response is too large"), errStreamId, false));
+            } else {
+                emit reportMessage(tr("Stream response is too large"));
+            }
             return;
         }
         qsizetype newline;
@@ -301,32 +380,74 @@ void FollowStreamService::requestFollowStream(capture_file *capture, int selecte
             followWorkerOutput_.remove(0, newline + 1);
             const auto document = QJsonDocument::fromJson(message);
             if (!document.isObject()) {
+                const bool notify = followLoading_;
+                const int errStreamId = activeRequestStreamId_;
                 stopFollowWorker();
-                finishFollowRequest({{"valid", false}, {"error", tr("Invalid stream response")}});
+                if (notify) {
+                    finishFollowRequest(makeErrorPayload(tr("Invalid stream response"), errStreamId, false));
+                } else {
+                    emit reportMessage(tr("Invalid stream response"));
+                }
                 return;
             }
             const auto response = document.object();
-            if (response.value("request").toInt() == followRequest_)
-                finishFollowRequest(response.value("data").toObject().toVariantMap());
+            const QJsonValue reqVal = response.value(QStringLiteral("request"));
+            const QJsonValue dataVal = response.value(QStringLiteral("data"));
+            if (!reqVal.isDouble() || !dataVal.isObject()) {
+                const bool notify = followLoading_;
+                const int errStreamId = activeRequestStreamId_;
+                stopFollowWorker();
+                if (notify) {
+                    finishFollowRequest(makeErrorPayload(tr("Malformed stream response"), errStreamId, false));
+                } else {
+                    emit reportMessage(tr("Malformed stream response"));
+                }
+                return;
+            }
+            if (reqVal.toInt(-1) == followRequest_) {
+                QVariantMap payload = dataVal.toObject().toVariantMap();
+                if (!payload.contains(QStringLiteral("streamId"))) {
+                    payload[QStringLiteral("streamId")] = activeRequestStreamId_;
+                }
+                payload[QStringLiteral("isLiveUpdate")] = activeRequestIsLive_;
+                finishFollowRequest(payload);
+            }
         }
     });
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart) return;
+        if (process != followWorker_) return;
+        if (error != QProcess::FailedToStart && error != QProcess::WriteError &&
+            error != QProcess::ReadError && error != QProcess::Timedout) {
+            return;
+        }
         const QString message = process->errorString();
+        const bool notify = followLoading_;
+        const int errStreamId = activeRequestStreamId_;
         stopFollowWorker();
-        finishFollowRequest({{"valid", false}, {"error", tr("Unable to start stream loader: %1").arg(message)}});
+        const QString errText = (error == QProcess::FailedToStart)
+            ? tr("Unable to start stream loader: %1").arg(message)
+            : tr("Stream loader I/O error: %1").arg(message);
+        if (notify) {
+            finishFollowRequest(makeErrorPayload(errText, errStreamId, false));
+        } else {
+            emit reportMessage(errText);
+        }
     });
-    connect(process, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+    connect(process, &QProcess::finished, this, [this, process](int, QProcess::ExitStatus) {
+        if (process != followWorker_) return;
         const bool pending = followLoading_;
+        const int errStreamId = activeRequestStreamId_;
         const QString error = QString::fromUtf8(followWorkerError_).trimmed();
         stopFollowWorker();
         if (pending) {
-            finishFollowRequest({{"valid", false}, {"error", error.isEmpty()
-                ? tr("Stream loader exited before completing the request") : error}});
+            finishFollowRequest(makeErrorPayload(error.isEmpty()
+                ? tr("Stream loader exited before completing the request") : error, errStreamId, false));
+        } else if (!error.isEmpty()) {
+            emit reportMessage(error);
         }
     });
     const QByteArray source = QJsonDocument(QJsonObject{
-        {"path", QFileInfo(QString::fromUtf8(capture->filename)).absoluteFilePath()},
+        {"path", capturePath},
         {"frames", static_cast<qint64>(capture->count)}
     }).toJson(QJsonDocument::Compact);
     process->start(QCoreApplication::applicationFilePath(),
@@ -343,6 +464,11 @@ QVariantMap FollowStreamService::getFollowStreamData(capture_file *capture, int 
 
     if (!initialized || busy || !capture || capture->state == FILE_CLOSED)
         return result;
+
+    if (direction < 0 || direction > 2 || format < 0 || format > 1) {
+        result[QStringLiteral("error")] = tr("Invalid stream direction or format");
+        return result;
+    }
 
     if (!protocol.isEmpty()) activeFollowProto_ = protocol;
 
@@ -438,8 +564,10 @@ QVariantMap FollowStreamService::getFollowStreamData(capture_file *capture, int 
         );
 
         if (err_str != nullptr) {
-            emit reportMessage(QStringLiteral("Tap error: ") + QString::fromUtf8(err_str->str));
+            const QString errMsg = QStringLiteral("Tap error: ") + QString::fromUtf8(err_str->str);
             g_string_free(err_str, TRUE);
+            result[QStringLiteral("error")] = errMsg;
+            emit reportMessage(errMsg);
             return result;
         }
 
@@ -448,7 +576,9 @@ QVariantMap FollowStreamService::getFollowStreamData(capture_file *capture, int 
         if (retapStatus != CF_READ_OK) {
             follow_reset_stream(&follow_info_);
             followCachedResult_.clear();
-            emit reportMessage(QStringLiteral("Unable to finish following stream"));
+            const QString errMsg = QStringLiteral("Unable to finish following stream");
+            result[QStringLiteral("error")] = errMsg;
+            emit reportMessage(errMsg);
             return result;
         }
         followInfoValid_ = true;

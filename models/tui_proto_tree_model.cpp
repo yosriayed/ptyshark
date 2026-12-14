@@ -16,6 +16,11 @@
 TuiProtoTreeModel::TuiProtoTreeModel(QObject *parent)
     : ProtoTreeModel(parent)
 {
+    connect(this, &QAbstractItemModel::modelReset, this, [this]() {
+        primary_tvb_ = has_pending_primary_tvb_ ? pending_primary_tvb_ : nullptr;
+        pending_primary_tvb_ = nullptr;
+        has_pending_primary_tvb_ = false;
+    });
 }
 
 QHash<int, QByteArray> TuiProtoTreeModel::roleNames() const
@@ -41,12 +46,12 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
             return role == FieldStartRole ? -1 : 0;
         }
         FieldInformation finfo(index_node);
-        if (!finfo.isValid()) {
+        if (!finfo.isValid() || !finfo.fieldInfo() || !finfo.fieldInfo()->ds_tvb) {
             return role == FieldStartRole ? -1 : 0;
         }
-        if (primary_tvb_ && finfo.fieldInfo()) {
+        if (primary_tvb_) {
             tvbuff_t *primary_ds = tvb_get_ds_tvb(primary_tvb_);
-            if (!finfo.fieldInfo()->ds_tvb || (primary_ds && finfo.fieldInfo()->ds_tvb != primary_ds)) {
+            if (primary_ds && finfo.fieldInfo()->ds_tvb != primary_ds) {
                 return role == FieldStartRole ? -1 : 0;
             }
         }
@@ -60,6 +65,7 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
 
 void TuiProtoTreeModel::setRootNode(proto_node *root_node, tvbuff_t *primary_tvb)
 {
-    primary_tvb_ = primary_tvb;
+    pending_primary_tvb_ = primary_tvb;
+    has_pending_primary_tvb_ = true;
     ProtoTreeModel::setRootNode(root_node);
 }

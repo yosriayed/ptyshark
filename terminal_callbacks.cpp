@@ -11,14 +11,14 @@
 #include "fileset.h"
 #include <ui/recent_utils.h>
 #include <ui/capture_info.h>
-#include <ui/iface_toolbar.h>
+#include <ui/qt/models/packet_list_record.h>
 #include <wsutil/cmdarg_err.h>
-#include <QCoreApplication>
-#include <QEventLoop>
 
 struct progdlg {
     QString task;
 };
+
+static int g_packetListFreezeDepth = 0;
 
 static void report(const char *format, va_list args)
 {
@@ -27,9 +27,33 @@ static void report(const char *format, va_list args)
     g_free(message);
 }
 
+static void terminal_cmdarg_err(const char *format, va_list args)
+{
+    if (terminalController) {
+        report(format, args);
+    } else {
+        stderr_cmdarg_err(format, args);
+    }
+}
+
+static void terminal_cmdarg_err_cont(const char *format, va_list args)
+{
+    if (terminalController) {
+        char *message = g_strdup_vprintf(format, args);
+        const QString text = QString::fromUtf8(message).trimmed();
+        g_free(message);
+        if (!text.isEmpty()) {
+            const QString current = terminalController->status();
+            terminalController->report(current.isEmpty() ? text : (current + QStringLiteral(" ") + text));
+        }
+    } else {
+        stderr_cmdarg_err_cont(format, args);
+    }
+}
+
 void init_terminal_callbacks()
 {
-    cmdarg_err_init(stderr_cmdarg_err, stderr_cmdarg_err_cont);
+    cmdarg_err_init(terminal_cmdarg_err, terminal_cmdarg_err_cont);
 }
 
 extern "C" {
@@ -49,10 +73,17 @@ void packet_list_clear() {
         terminalController->packetSource().clear();
     }
 }
-void packet_list_freeze() { }
+void packet_list_freeze() {
+    if (g_packetListFreezeDepth++ == 0) {
+        PacketListRecord::setDissectionPaused(true);
+    }
+}
 void packet_list_thaw() {
-    if (terminalController) {
-        terminalController->packetProxy().flushVisibleRows();
+    if (g_packetListFreezeDepth > 0 && --g_packetListFreezeDepth == 0) {
+        PacketListRecord::setDissectionPaused(false);
+        if (terminalController) {
+            terminalController->packetProxy().flushVisibleRows();
+        }
     }
 }
 void packet_list_queue_draw() { }
@@ -73,9 +104,6 @@ progdlg_t *delayed_create_progress_dlg(void *w, const char *t, const char *i, bo
 void update_progress_dlg(progdlg_t *dlg, float, const char *status) {
     if (!dlg) return;
     if (terminalController) terminalController->report(dlg->task + QStringLiteral(": ") + QString::fromUtf8(status ? status : ""));
-    // Paint progress without dispatching terminal input or capture pipe activity
-    // while the capture file is being read or retapped.
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::ExcludeSocketNotifiers);
 }
 void destroy_progress_dlg(progdlg_t *dlg) { delete dlg; }
 void *simple_dialog(ESD_TYPE_E, int, const char *format, ...) {

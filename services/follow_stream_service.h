@@ -46,12 +46,17 @@ signals:
     void reportMessage(const QString &message);
 
 private:
+    static QVariantMap makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate);
     void finishFollowRequest(const QVariantMap &data);
 
     QProcess *followWorker_ = nullptr;
+    QString followWorkerPath_;
+    QByteArray pendingWorkerCommand_;
     QByteArray followWorkerOutput_;
     QByteArray followWorkerError_;
     int followRequest_ = 0;
+    int activeRequestStreamId_ = -1;
+    bool activeRequestIsLive_ = false;
     bool followLoading_ = false;
     bool followRefreshing_ = false;
     QString followProtocol_;

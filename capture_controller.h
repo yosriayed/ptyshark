@@ -165,6 +165,7 @@ public:
     Q_INVOKABLE void toggleCapture();
     Q_INVOKABLE void restartCapture();
     Q_INVOKABLE QVariantList refreshInterfaces();
+    QString lastInterfaceError() const { return lastInterfaceError_; }
 
     bool noMouse() const { return noMouse_; }
     void setNoMouse(bool value) {
@@ -221,6 +222,8 @@ private:
     void updateSparklineFromDistribution();
     void onInterfaceStatsUpdated();
     void executePendingAction();
+    void syncVisibleCount();
+    void teardownLiveCapture();
     void invalidateBytesCache();
     QString formatBytesAnsi() const;
 
@@ -235,9 +238,9 @@ private:
     capture_session cap_session_{};
     info_data_t info_data_{};
 
+    TuiPacketColorizer colorizer_;
     PacketListModel packet_source_;
     PacketListProxyModel packets_;
-    TuiPacketColorizer colorizer_;
     TuiProtoTreeModel protocol_;
     QByteArray bytes_;
     QString status_, filter_, filename_;
@@ -264,7 +267,11 @@ private:
     QString captureInterface_;
     QString captureFilter_;
     QVariantList interfaceList_;
+    QString lastInterfaceError_;
     int maxPackets_ = 0;
+    int lastVisibleCount_ = 0;
+    quint64 reportSerial_ = 0;
+    quint64 captureStatusSerial_ = 0;
 
     QTimer rateTimer_;
     int pps_ = 0;

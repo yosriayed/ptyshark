@@ -233,7 +233,15 @@ FocusScope {
                 streamListView.contentY = 0
             }
         } else {
-            if (!root.valid || root.streamIndex !== (data ? data.streamId : -1)) {
+            const isLive = Boolean(data && data.isLiveUpdate)
+            if (isLive && root.valid) {
+                if (data && data.error) {
+                    root.statusMessage = data.error
+                }
+                return
+            }
+            const errStreamId = (data && data.streamId !== undefined) ? data.streamId : -1
+            if (!root.valid || errStreamId < 0 || root.streamIndex === errStreamId) {
                 root.valid = false
                 root.proto = ""
                 root.currentFilter = ""

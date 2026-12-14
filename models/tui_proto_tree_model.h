@@ -38,6 +38,8 @@ public:
 
 private:
     tvbuff_t *primary_tvb_ = nullptr;
+    tvbuff_t *pending_primary_tvb_ = nullptr;
+    bool has_pending_primary_tvb_ = false;
 };
 
 #endif // TUI_PROTO_TREE_MODEL_H

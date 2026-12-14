@@ -15,6 +15,7 @@
 #define TUI_PACKET_COLORIZER_H
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariant>
 
@@ -36,8 +37,10 @@ public:
     Q_ENUM(ColorMode)
 
     explicit TuiPacketColorizer(QObject *parent = nullptr);
+    ~TuiPacketColorizer() override;
 
     void attach(PacketListModel *model);
+    void detach();
 
     ColorMode colorMode() const { return color_mode_; }
     void setColorMode(ColorMode mode);
@@ -50,7 +53,7 @@ signals:
     void colorModeChanged();
 
 private:
-    PacketListModel *model_ = nullptr;
+    QPointer<PacketListModel> model_;
     ColorMode color_mode_ = ColorDark;
     QString marked_bg_;
     QString marked_fg_;
