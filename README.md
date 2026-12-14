@@ -76,6 +76,22 @@ ctest --test-dir build/wireshark-tui -L "WiresharkTUI|Unit" --output-on-failure
   ctest --test-dir build/wireshark-tui -L Demo --output-on-failure
   ```
 
+### IDE Setup (Qt Creator & VS Code)
+
+Because `CMakeLists.txt` attaches into Wireshark's top-level CMake project via `cmake/wireshark-hook.cmake`, run `./scripts/build.sh` once first — it populates `build/CMakeCache.txt` and `build/compile_commands.json` for `clangd` and `qmlls`.
+
+- **Qt Creator**: Open `<wireshark-src>/CMakeLists.txt` → click **Import Build From…** → select `<wireshark-tui>/build`. Under **Projects → Build**, select only `wstui` (plus `dumpcap`, `wstui_qmllint`, `tst_wstui_units`, `tst_wstui_integration`) instead of `all`; under **Projects → Run**, check **Run in terminal** so `wstui` gets a TTY.
+- **VS Code**: Open the `wireshark-tui` folder directly and add `.vscode/settings.json` (git-ignored) pointing CMake Tools at Wireshark:
+  ```json
+  {
+    "cmake.sourceDirectory": "${workspaceFolder}/../wireshark",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.generator": "Ninja",
+    "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"]
+  }
+  ```
+  Select `wstui` as the CMake build target and launch/debug interactive runs inside the integrated terminal (e.g. `"terminal": "integrated"` for CodeLLDB or `"console": "integratedTerminal"` for `cppdbg`).
+
 ### Packaging a Self-Contained Release Tarball
 
 ```sh
