@@ -39,6 +39,15 @@ runs:
         brew install cmake ninja pkg-config glib libgcrypt pcre2 c-ares \
           gnutls zstd lz4 brotli nghttp2 speexdsp lua
 
+    - name: Install Windows build dependencies
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        choco install -y --no-progress ninja winflexbison3 strawberryperl
+        $perlBin = 'C:\Strawberry\perl\bin'
+        if (Test-Path $perlBin) { Add-Content -Path $env:GITHUB_PATH -Value $perlBin }
+
     - name: Install Qt 6 (Core + Qml)
       uses: jurplel/install-qt-action@v4
       with:

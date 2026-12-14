@@ -137,6 +137,76 @@ jobs:
             exit 1
           fi
 
+  windows-test:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout wireshark-tui
+        uses: actions/checkout@v4
+
+      - name: Load dependency versions
+        id: versions
+        uses: ./.github/actions/load-versions
+        with:
+          use-drift-branches: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-deps
+        with:
+          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-dir: ${{ runner.temp }}/wireshark
+          qt-version: ${{ steps.versions.outputs.qt_version }}
+          qt-arch: win64_msvc2022_64
+
+      - name: Cache Wireshark Windows third-party libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ws-libs
+          key: ws-win-libs-${{ steps.versions.outputs.wireshark_ref }}
+          restore-keys: ws-win-libs-
+
+      - name: Configure and build wstui, wstui_harness, unit tests, tshark, and dumpcap
+        shell: pwsh
+        env:
+          WIRESHARK_BASE_DIR: ${{ runner.temp }}\ws-libs
+          WSTUI_USE_LOCAL_SIBLINGS: "0"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:WIRESHARK_BASE_DIR | Out-Null
+          cmake -S . -B "$env:RUNNER_TEMP\build" -G Ninja `
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DENABLE_WERROR=OFF `
+            -DENABLE_WIRESHARK_TUI_TESTS=ON `
+            -DWSTUI_BUILD_TSHARK=ON `
+            -DWSTUI_USE_LOCAL_SIBLINGS=OFF `
+            -DWIRESHARK_SOURCE_DIR="$env:RUNNER_TEMP\wireshark" `
+            -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" `
+            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" `
+            -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" `
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+          cmake --build "$env:RUNNER_TEMP\build" --target wstui wstui_harness wstui_qmllint tst_wstui_units tst_wstui_integration
+
+      - name: Run Unit and WiresharkTUI CTest suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ctest --test-dir "$env:RUNNER_TEMP\build" -L "Unit|WiresharkTUI" --output-on-failure
+
+      - name: Verify zero forbidden linkage on production wstui.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $deps = dumpbin /dependents "$env:RUNNER_TEMP\build\run\wstui.exe"
+          $deps | Write-Host
+          if ($deps -match 'Qt6Gui|Qt6Widgets|Qt6Test|QmlTuiRunner') {
+            throw 'ERROR: production wstui.exe unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner'
+          }
+
   coverage:
     name: coverage (linux / clang / llvm-cov)
     runs-on: ubuntu-24.04
