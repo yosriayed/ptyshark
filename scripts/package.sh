@@ -9,7 +9,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TUI_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WIRESHARK_SRC="${1:-${WIRESHARK_SRC:-${TUI_DIR}/../wireshark}}"
+WIRESHARK_SRC="${1:-${WIRESHARK_SRC:-}}"
 BUILD_DIR="${2:-${BUILD_DIR:-${TUI_DIR}/build-release}}"
 DIST_DIR="${3:-${DIST_DIR:-${TUI_DIR}/dist}}"
 VERSION="${4:-${VERSION:-dev}}"

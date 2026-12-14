@@ -58,14 +58,12 @@ See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
 Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent`.
 
 ```sh
-# 1. Clone Wireshark (qt-core-models branch until merged upstream)
-git clone --depth 1 -b qt-core-models https://gitlab.com/yosri.hadjayed/wireshark.git ../wireshark
+# Build headless (auto-fetches Wireshark from versions.env into third_party/wireshark
+# if ../wireshark is not present, or pass your own checkout path as the first argument)
+./scripts/build.sh
 
-# 2. Build headless (wstui, tshark, dumpcap)
-./scripts/build.sh ../wireshark ./build
-
-# 3. Run
-./build/run/wstui ../wireshark/test/captures/dhcp.pcap
+# Run
+./build/run/wstui capture.pcapng
 ```
 
 ### Testing
