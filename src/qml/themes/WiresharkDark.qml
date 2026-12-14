@@ -31,4 +31,9 @@ Base {
     bytesFieldFg: "#e6edf5"
     bytesSelectedBg: "#5b9ee6"
     bytesSelectedFg: "#0a1828"
+    sparkLow: "#3fb950"
+    sparkMedium: "#58a6ff"
+    sparkElevated: "#f0b429"
+    sparkHigh: "#ff9e64"
+    sparkCritical: "#f85149"
 }

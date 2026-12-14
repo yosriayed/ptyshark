@@ -31,4 +31,9 @@ Base {
     bytesFieldFg: "ansi:cyan"
     bytesSelectedBg: "transparent"
     bytesSelectedFg: "ansi:yellow"
+    sparkLow: "ansi:green"
+    sparkMedium: "ansi:cyan"
+    sparkElevated: "ansi:yellow"
+    sparkHigh: "ansi:brightyellow"
+    sparkCritical: "ansi:red"
 }

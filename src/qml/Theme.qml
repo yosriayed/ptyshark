@@ -52,6 +52,11 @@ QtObject {
     readonly property color bytesFieldBg: root.activePalette.bytesFieldBg
     readonly property color bytesSelectedFg: root.activePalette.bytesSelectedFg
     readonly property color bytesSelectedBg: root.activePalette.bytesSelectedBg
+    readonly property color sparkLow: root.activePalette.sparkLow
+    readonly property color sparkMedium: root.activePalette.sparkMedium
+    readonly property color sparkElevated: root.activePalette.sparkElevated
+    readonly property color sparkHigh: root.activePalette.sparkHigh
+    readonly property color sparkCritical: root.activePalette.sparkCritical
 
     function nextThemeId(): int {
         let idx = 0;

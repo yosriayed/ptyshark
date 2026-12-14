@@ -69,6 +69,51 @@ void ActivitySparkline::setSelectedColor(const qmltui::Color &col)
     }
 }
 
+void ActivitySparkline::setLowColor(const qmltui::Color &col)
+{
+    if (lowColor_ != col) {
+        lowColor_ = col;
+        markDirty();
+        emit paletteChanged();
+    }
+}
+
+void ActivitySparkline::setMediumColor(const qmltui::Color &col)
+{
+    if (mediumColor_ != col) {
+        mediumColor_ = col;
+        markDirty();
+        emit paletteChanged();
+    }
+}
+
+void ActivitySparkline::setElevatedColor(const qmltui::Color &col)
+{
+    if (elevatedColor_ != col) {
+        elevatedColor_ = col;
+        markDirty();
+        emit paletteChanged();
+    }
+}
+
+void ActivitySparkline::setHighColor(const qmltui::Color &col)
+{
+    if (highColor_ != col) {
+        highColor_ = col;
+        markDirty();
+        emit paletteChanged();
+    }
+}
+
+void ActivitySparkline::setCriticalColor(const qmltui::Color &col)
+{
+    if (criticalColor_ != col) {
+        criticalColor_ = col;
+        markDirty();
+        emit paletteChanged();
+    }
+}
+
 void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY,
                               const qmltui::ClipRect &clipRect) const
 {
@@ -81,6 +126,21 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
     if (w <= 0 || h <= 0) {
         return;
     }
+
+    constexpr uint32_t kDefaultColor = qmltui::Color::DefaultTag;
+
+    auto resolveTier = [](const qmltui::Color &configured, int fallbackAnsi) -> uint32_t {
+        if (configured.isValid() && !configured.isTransparent() && !configured.isDefault()) {
+            return configured.paintedArgb32();
+        }
+        return qmltui::Color::fromAnsiIndex(fallbackAnsi).argb32();
+    };
+
+    const uint32_t lowFg = resolveTier(lowColor_, kAnsiGreen);
+    const uint32_t medFg = resolveTier(mediumColor_, kAnsiCyan);
+    const uint32_t elevFg = resolveTier(elevatedColor_, kAnsiYellow);
+    const uint32_t highFg = resolveTier(highColor_, kAnsiBrightYellow);
+    const uint32_t critFg = resolveTier(criticalColor_, kAnsiRed);
 
     const int targetY = absY;
     const int count = static_cast<int>(points_.size());
@@ -103,7 +163,8 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
             if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) {
                 continue;
             }
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
+            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                               qmltui::TextAttribute::None);
         }
         return;
     }
@@ -118,33 +179,36 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
         }
 
         if (col >= visibleCount) {
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
+            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                               qmltui::TextAttribute::None);
             continue;
         }
 
         const int v = points_[startIdx + col];
         if (v <= 0) {
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, 0, 0, qmltui::TextAttribute::None);
+            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                               qmltui::TextAttribute::None);
             continue;
         }
 
         const int barIdx = static_cast<int>(std::clamp<qint64>((static_cast<qint64>(v) * 8) / maxVal, 1, 8));
 
-        uint32_t fg = 0;
+        uint32_t fg = kDefaultColor;
         if (selected_ && selectedColor_.isValid()) {
             fg = selectedColor_.paintedArgb32();
         } else if (v < kRateLowThreshold) {
-            fg = qmltui::Color::fromAnsiIndex(kAnsiGreen).argb32();
+            fg = lowFg;
         } else if (v < kRateMediumThreshold) {
-            fg = qmltui::Color::fromAnsiIndex(kAnsiCyan).argb32();
+            fg = medFg;
         } else if (v < kRateElevatedThreshold) {
-            fg = qmltui::Color::fromAnsiIndex(kAnsiYellow).argb32();
+            fg = elevFg;
         } else if (v < kRateHighThreshold) {
-            fg = qmltui::Color::fromAnsiIndex(kAnsiBrightYellow).argb32();
+            fg = highFg;
         } else {
-            fg = qmltui::Color::fromAnsiIndex(kAnsiRed).argb32();
+            fg = critFg;
         }
 
-        buffer.setGrapheme(cx, targetY, kBarGlyphs[static_cast<size_t>(barIdx)], 1, fg, 0, qmltui::TextAttribute::Bold);
+        buffer.setGrapheme(cx, targetY, kBarGlyphs[static_cast<size_t>(barIdx)], 1, fg, kDefaultColor,
+                           qmltui::TextAttribute::Bold);
     }
 }

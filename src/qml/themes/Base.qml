@@ -32,4 +32,9 @@ QtObject {
     property color bytesFieldBg: "transparent"
     property color bytesSelectedFg: "transparent"
     property color bytesSelectedBg: "transparent"
+    property color sparkLow: "transparent"
+    property color sparkMedium: "transparent"
+    property color sparkElevated: "transparent"
+    property color sparkHigh: "transparent"
+    property color sparkCritical: "transparent"
 }
