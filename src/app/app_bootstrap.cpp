@@ -242,10 +242,8 @@ int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const
         if (engine.rootObjects().isEmpty()) {
             return log.reportStartupError(1, QStringLiteral("Failed to load QML root object"));
         }
-        qInfo("Wireshark Terminal UI started");
         ret = app.exec();
     }
-    qInfo("Wireshark Terminal UI stopped");
     return ret;
 }
 

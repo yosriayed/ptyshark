@@ -60,6 +60,8 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
     )
     os.close(slave)
 
+    output = bytearray()
+
     def drain(timeout: float = 0.05) -> int:
         got = 0
         while select.select([master], [], [], timeout)[0]:
@@ -67,6 +69,7 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
                 chunk = os.read(master, 4096)
                 if not chunk:
                     break
+                output.extend(chunk)
                 got += len(chunk)
             except OSError:
                 break
@@ -74,15 +77,13 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
         return got
 
     started = False
-    out_bytes = 0
     try:
         deadline = time.time() + 10.0
         while time.time() < deadline:
-            out_bytes += drain(0.05)
-            if log.exists() and "Wireshark Terminal UI started" in log.read_text(errors="replace"):
+            drain(0.05)
+            if b"\x1b[?1049h" in output and b"Wireshark TUI" in output:
                 started = True
-                if out_bytes > 0:
-                    break
+                break
             if proc.poll() is not None:
                 break
         if started and proc.poll() is None:
@@ -90,6 +91,7 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
             exit_deadline = time.time() + 5.0
             while time.time() < exit_deadline and proc.poll() is None:
                 drain(0.05)
+            drain(0.05)
         if proc.poll() is None:
             proc.terminate()
             proc.wait(timeout=5)
@@ -97,10 +99,14 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
         os.close(master)
 
     log_text = log.read_text(errors="replace") if log.exists() else "no log"
-    assert started and proc.returncode == 0 and out_bytes > 0, (
-        f"started={started} rc={proc.returncode} out={out_bytes}\n{log_text}"
+    assert started and proc.returncode == 0 and len(output) > 0, (
+        f"started={started} rc={proc.returncode} out={len(output)}\n{log_text}"
     )
-    assert "Wireshark Terminal UI stopped" in log_text, log_text
+    assert b"\x1b[?1049l" in output, f"Missing alt-screen exit sequence\n{log_text}"
+    assert "=== wstui session started at " in log_text, log_text
+    for message in ("Wireshark Terminal UI started", "Wireshark Terminal UI stopped"):
+        assert message not in log_text, log_text
+        assert message.encode("utf-8") not in output, output
 
 
 def main() -> int:
