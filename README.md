@@ -55,7 +55,7 @@ See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
 
 `wstui` builds against an **unmodified** Wireshark source tree (requiring the `qtcore_models` branch/commit) using a zero-patch CMake hook (`cmake/wireshark-hook.cmake`) — no `QtGui` or `QtWidgets` required.
 
-Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 is auto-discovered via `find_package` or fetched via `FetchContent`.
+Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent`.
 
 ```sh
 # 1. Clone Wireshark (qt-core-models branch until merged upstream)
@@ -92,7 +92,7 @@ ctest --test-dir build/wireshark-tui --output-on-failure
 - **Direct Wireshark core reuse, zero `QtGui`/`QtWidgets`**: Links `epan`, `wiretap`, `wsutil`, `capchild`/`dumpcap`, `file.c`, and Wireshark's pure-`Qt6::Core` `qtcore_models` (`PacketListModel`, `PacketListProxyModel`, `PacketListRecord`, `ProtoTreeModel`, `ProtoNode`, `FieldInformation`), paired with thin TUI adapters (`TuiPacketColorizer` and `TuiProtoTreeModel`).
 - **Process-isolated Follow Stream**: `FollowStreamService` spawns a cancellable `--follow-worker` subprocess with bounded line previews so retapping large captures never blocks interactive UI.
 - **Terminal-adapted coloring**: Converts Wireshark coloring rules into `dark` (luminance-adapted), `text`, `classic`, or `off` modes.
-- **QML scene graph (`qml/`)**: 3-pane layout (`Packet List`, `Packet Details`, `Packet Bytes`) with responsive wide/stacked layout (`>= 148` columns), display filter autocomplete, interface picker with live sparklines, and Follow Stream / Settings modals.
+- **QML scene graph (`qml/`)**: Resizable, dockable 3-pane `QmlTui.Dock` workspace (`Packet List`, `Packet Details`, `Packet Bytes`) with shared 1-cell junction borders, pane zoom, keyboard/mouse split resizing, drag-and-drop docking/tabbing, layout presets & persistence (`tui_settings.ini`), display filter autocomplete, interface picker with live sparklines, and Follow Stream / Settings modals.
 
 ## License
 

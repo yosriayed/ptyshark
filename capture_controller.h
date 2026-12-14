@@ -66,6 +66,7 @@ class CaptureController : public QObject
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
     Q_PROPERTY(int colorMode READ colorMode WRITE setColorMode NOTIFY colorModeChanged)
     Q_PROPERTY(QString colorModeName READ colorModeName NOTIFY colorModeChanged)
+    Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged)
     Q_PROPERTY(bool noMouse READ noMouse WRITE setNoMouse NOTIFY noMouseChanged)
     Q_PROPERTY(bool followLoading READ followLoading NOTIFY followLoadingChanged)
 public:
@@ -153,6 +154,9 @@ public:
     Q_INVOKABLE void setColorMode(int mode, bool persist = true);
     QString colorModeName() const { return colorizer_.colorModeName(); }
     Q_INVOKABLE void nextColorMode();
+    QString layout() const { return layout_; }
+    Q_INVOKABLE void setLayout(const QString &layout, bool persist = true);
+    Q_INVOKABLE void resetLayout();
     void loadSettings();
     void saveSettings();
 
@@ -201,6 +205,7 @@ signals:
     void trafficRateChanged();
     void themeChanged();
     void colorModeChanged();
+    void layoutChanged();
     void noMouseChanged();
     void followLoadingChanged();
     void followStreamReady(const QVariantMap &data);
@@ -237,6 +242,7 @@ private:
     QByteArray bytes_;
     QString status_, filter_, filename_;
     QString theme_ = QStringLiteral("ws-dark");
+    QString layout_;
     QString logPath_;
     qint64 loadMs_ = 0, filterMs_ = 0;
     int selectedRow_ = -1;

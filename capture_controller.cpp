@@ -272,6 +272,13 @@ void CaptureController::loadSettings()
     if (ok && mode >= 0 && mode <= 3) {
         colorizer_.setColorMode(static_cast<TuiPacketColorizer::ColorMode>(mode));
     }
+    const QByteArray layoutB64 = settings.value(QStringLiteral("layout_b64")).toByteArray();
+    if (!layoutB64.isEmpty()) {
+        const QString decoded = QString::fromUtf8(QByteArray::fromBase64(layoutB64));
+        if (!decoded.isEmpty()) {
+            layout_ = decoded;
+        }
+    }
 }
 
 void CaptureController::saveSettings()
@@ -285,6 +292,11 @@ void CaptureController::saveSettings()
     QSettings settings(path, QSettings::IniFormat);
     settings.setValue(QStringLiteral("theme"), theme_);
     settings.setValue(QStringLiteral("color_mode"), static_cast<int>(colorizer_.colorMode()));
+    if (layout_.isEmpty()) {
+        settings.remove(QStringLiteral("layout_b64"));
+    } else {
+        settings.setValue(QStringLiteral("layout_b64"), QString::fromLatin1(layout_.toUtf8().toBase64()));
+    }
     settings.sync();
 }
 
@@ -314,6 +326,22 @@ void CaptureController::nextColorMode()
 {
     colorizer_.nextColorMode();
     saveSettings();
+}
+
+void CaptureController::setLayout(const QString &layout, bool persist)
+{
+    if (layout_ != layout) {
+        layout_ = layout;
+        emit layoutChanged();
+        if (persist) {
+            saveSettings();
+        }
+    }
+}
+
+void CaptureController::resetLayout()
+{
+    setLayout(QString(), true);
 }
 
 CaptureController::~CaptureController()

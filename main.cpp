@@ -617,6 +617,11 @@ int main(int argc, char **argv)
             engine.addImportPath(QStringLiteral(WIRESHARK_TUI_QML_IMPORT_PATH));
         }
 #endif
+#ifdef WIRESHARK_TUI_DOCK_QML_IMPORT_PATH
+        if (!addedLocalQmlPath && QDir(QStringLiteral(WIRESHARK_TUI_DOCK_QML_IMPORT_PATH)).exists()) {
+            engine.addImportPath(QStringLiteral(WIRESHARK_TUI_DOCK_QML_IMPORT_PATH));
+        }
+#endif
         engine.setInitialProperties({{"controller", QVariant::fromValue(&controller)}});
         engine.loadFromModule("WiresharkTerminal", "Main");
         if (engine.rootObjects().isEmpty()) {

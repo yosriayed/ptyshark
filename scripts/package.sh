@@ -39,6 +39,12 @@ fi
 if [[ -n "${QMLTUI_GIT_TAG:-}" ]]; then
     EXTRA_ARGS+=("-DQMLTUI_GIT_TAG=${QMLTUI_GIT_TAG}")
 fi
+if [[ -n "${QMLTUI_DOCK_GIT_REPOSITORY:-}" ]]; then
+    EXTRA_ARGS+=("-DQMLTUI_DOCK_GIT_REPOSITORY=${QMLTUI_DOCK_GIT_REPOSITORY}")
+fi
+if [[ -n "${QMLTUI_DOCK_GIT_TAG:-}" ]]; then
+    EXTRA_ARGS+=("-DQMLTUI_DOCK_GIT_TAG=${QMLTUI_DOCK_GIT_TAG}")
+fi
 
 CMAKE_BUILD_TYPE=Release \
 BUILD_TSHARK=OFF \
@@ -120,6 +126,7 @@ This bundle dynamically links and redistributes libraries from:
 - Wireshark (GPL-2.0-or-later): https://www.wireshark.org/
 - Qt 6 Core / Qml / Network (LGPL-3.0 / GPL-3.0): https://www.qt.io/
 - QmlTui (MIT / BSD / LGPL): https://github.com/qmltui/qmltui
+- QmlTui.Dock (BSD-3-Clause): https://github.com/qmltui/dock
 
 Combined distribution is provided under GPL-3.0-or-later (compatible with
 Wireshark's GPL-2.0-or-later and Qt's LGPL-3.0/GPL-3.0).

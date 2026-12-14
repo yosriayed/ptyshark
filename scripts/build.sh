@@ -12,9 +12,12 @@ BUILD_DIR="${2:-${BUILD_DIR:-${TUI_DIR}/build}}"
 shift $(( $# >= 2 ? 2 : $# ))
 
 EXTRA_CMAKE_ARGS=()
-# If a sibling local QmlTui checkout exists and caller didn't override, use it.
+# If sibling local QmlTui checkouts exist and caller didn't override, use them.
 if [[ -z "${QMLTUI_DIR:-}" && -d "${TUI_DIR}/../qmltui/qmltui" ]]; then
     EXTRA_CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QMLTUI=${TUI_DIR}/../qmltui/qmltui")
+fi
+if [[ -z "${QmlTuiDock_DIR:-}" && -d "${TUI_DIR}/../qmltui/dock" ]]; then
+    EXTRA_CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QMLTUI_DOCK=${TUI_DIR}/../qmltui/dock")
 fi
 
 BUILD_TSHARK="${BUILD_TSHARK:-ON}"
