@@ -35,6 +35,7 @@ struct FollowStreamRequest {
     Wstui::FollowFormat format = Wstui::FollowFormat::Ascii;
     Wstui::FollowUpdateMode updateMode = Wstui::FollowUpdateMode::Initial;
     QString protocol;
+    int maxLines = 5000;
 };
 
 class FollowStreamService : public QObject
@@ -43,6 +44,10 @@ class FollowStreamService : public QObject
     Q_DISABLE_COPY_MOVE(FollowStreamService)
 
 public:
+    static constexpr int kDefaultPreviewLines = 5000;
+    static constexpr int kPreviewLinesStep = 5000;
+    static constexpr int kMaxPreviewLinesCap = 50000;
+
     explicit FollowStreamService(QObject *parent = nullptr);
     ~FollowStreamService() override;
 
@@ -60,18 +65,29 @@ public:
     void shutdown();
 
     void requestFollowStream(const FollowStreamRequest &request);
+    void requestExportStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
     QVariantMap followStreamData(const FollowStreamRequest &request);
+    QVariantMap exportFollowStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
 
     bool followLoading() const { return followLoading_; }
+    bool exporting() const { return exporting_; }
 
 signals:
     void followLoadingChanged();
+    void exportingChanged();
     void followStreamReady(const QVariantMap &data);
+    void followExportReady(const QVariantMap &result);
     void reportMessage(const QString &message);
 
 private:
     static QVariantMap makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate);
+    static QVariantMap makeExportError(const QString &error, bool exists = false);
+    bool ensureStreamTapped(const FollowStreamRequest &req, QString &outProto, unsigned &outStreamNum,
+                            unsigned &outStreamCount, QString &outFilter, QString &outError);
+    void dispatchWorkerCommand(const FollowStreamRequest &req, const QString &capturePath, const QByteArray &command,
+                               bool isLiveUpdate, bool isExport);
     void finishFollowRequest(const QVariantMap &data);
+    void finishExportRequest(const QVariantMap &result);
 
     QProcess *followWorker_ = nullptr;
     QString followWorkerPath_;
@@ -81,8 +97,10 @@ private:
     int followRequest_ = 0;
     int activeRequestStreamId_ = -1;
     bool activeRequestIsLive_ = false;
+    bool activeRequestIsExport_ = false;
     bool followLoading_ = false;
     bool followRefreshing_ = false;
+    bool exporting_ = false;
     QString followProtocol_;
 
     mutable bool streamInfoCached_ = false;
@@ -95,6 +113,7 @@ private:
     unsigned followCachedStreamNum_ = 0;
     Wstui::FollowDirection followCachedDirection_ = Wstui::FollowDirection::Both;
     Wstui::FollowFormat followCachedFormat_ = Wstui::FollowFormat::Ascii;
+    int followCachedMaxLines_ = kDefaultPreviewLines;
     bool followCacheHasFormat_ = false;
     QVariantMap followCachedResult_;
 };

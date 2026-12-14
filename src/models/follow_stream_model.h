@@ -41,7 +41,11 @@ class FollowStreamModel : public QAbstractListModel
 
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged FINAL)
+    Q_PROPERTY(bool exporting READ exporting NOTIFY exportingChanged FINAL)
     Q_PROPERTY(bool valid READ valid NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(bool truncated READ truncated NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(bool canLoadMore READ canLoadMore NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(int maxLines READ maxLines NOTIFY metadataChanged FINAL)
     Q_PROPERTY(QString proto READ proto NOTIFY metadataChanged FINAL)
     Q_PROPERTY(int streamId READ streamId NOTIFY metadataChanged FINAL)
     Q_PROPERTY(int streamCount READ streamCount NOTIFY metadataChanged FINAL)
@@ -82,7 +86,11 @@ public:
 
     int count() const { return static_cast<int>(lines_.size()); }
     bool loading() const { return service_.followLoading(); }
+    bool exporting() const { return service_.exporting(); }
     bool valid() const { return valid_; }
+    bool truncated() const { return truncated_; }
+    bool canLoadMore() const { return truncated_ && maxLines_ < FollowStreamService::kMaxPreviewLinesCap; }
+    int maxLines() const { return maxLines_; }
     QString proto() const { return proto_; }
     int streamId() const { return streamId_; }
     int streamCount() const { return streamCount_; }
@@ -109,6 +117,7 @@ public:
     int selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
     QVariantMap followStreamData(const FollowStreamRequest &request);
+    QVariantMap exportFollowStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
 
     void invalidateStreamInfoCache();
     void clearCache();
@@ -126,6 +135,9 @@ public:
     Q_INVOKABLE void selectProtocol(const QString &proto);
     Q_INVOKABLE void toggleDirection();
     Q_INVOKABLE void toggleFormat();
+    Q_INVOKABLE void loadMoreLines();
+    Q_INVOKABLE QString defaultExportFilename() const;
+    Q_INVOKABLE void exportStream(const QString &path, bool allowOverwrite = false);
     Q_INVOKABLE void close();
 
     // In-stream search & packet navigation
@@ -145,15 +157,18 @@ public:
 signals:
     void countChanged();
     void loadingChanged();
+    void exportingChanged();
     void metadataChanged();
     void statusMessageChanged();
     void searchChanged();
     void streamUpdated(bool isSameStream, int previousCount, int newCount);
+    void exportFinished(bool ok, bool exists, const QString &path, const QString &message);
     void reportMessage(const QString &message);
 
 private:
     void setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend);
     void dispatchRequest(Wstui::FollowUpdateMode mode);
+    void applyExportResult(const QVariantMap &result);
     void recomputeSearchMatches(bool emitRowChange);
 
     FollowStreamService service_;
@@ -168,6 +183,8 @@ private:
     Wstui::FollowFormat loadedFormat_ = Wstui::FollowFormat::Ascii;
 
     bool valid_ = false;
+    bool truncated_ = false;
+    int maxLines_ = FollowStreamService::kDefaultPreviewLines;
     QString proto_;
     QStringList availableProtocols_;
     QVector<StreamInfo> packetStreams_;

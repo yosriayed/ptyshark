@@ -3,6 +3,8 @@
 
 #include "models/follow_stream_model.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QStringList>
 #include <QVariantList>
 #include <algorithm>
@@ -10,7 +12,9 @@
 FollowStreamModel::FollowStreamModel(QObject *parent) : QAbstractListModel(parent)
 {
     connect(&service_, &FollowStreamService::followLoadingChanged, this, &FollowStreamModel::loadingChanged);
+    connect(&service_, &FollowStreamService::exportingChanged, this, &FollowStreamModel::exportingChanged);
     connect(&service_, &FollowStreamService::followStreamReady, this, &FollowStreamModel::applyPayload);
+    connect(&service_, &FollowStreamService::followExportReady, this, &FollowStreamModel::applyExportResult);
     connect(&service_, &FollowStreamService::reportMessage, this, &FollowStreamModel::reportMessage);
 }
 
@@ -107,6 +111,12 @@ QVariantMap FollowStreamModel::followStreamData(const FollowStreamRequest &reque
     return service_.followStreamData(request);
 }
 
+QVariantMap FollowStreamModel::exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
+                                                  bool allowOverwrite)
+{
+    return service_.exportFollowStream(request, savePath, allowOverwrite);
+}
+
 void FollowStreamModel::invalidateStreamInfoCache()
 {
     service_.invalidateStreamInfoCache();
@@ -133,6 +143,8 @@ void FollowStreamModel::openForCurrentPacket()
     requestedProtocol_.clear();
     direction_ = Wstui::FollowDirection::Both;
     format_ = Wstui::FollowFormat::Ascii;
+    maxLines_ = FollowStreamService::kDefaultPreviewLines;
+    truncated_ = false;
     setStatusMessage(QString());
     valid_ = false;
     filter_.clear();
@@ -209,6 +221,8 @@ void FollowStreamModel::request(int streamIndex, Wstui::FollowDirection directio
     requestedStreamIndex_ = streamIndex;
     direction_ = direction;
     format_ = format;
+    maxLines_ = FollowStreamService::kDefaultPreviewLines;
+    truncated_ = false;
     setStatusMessage(QString());
     valid_ = false;
     filter_.clear();
@@ -270,6 +284,79 @@ void FollowStreamModel::toggleFormat()
     request(requestedStreamIndex_, direction_, next);
 }
 
+void FollowStreamModel::loadMoreLines()
+{
+    if (loading() || exporting() || !canLoadMore()) {
+        return;
+    }
+    maxLines_ =
+        (std::min)(maxLines_ + FollowStreamService::kPreviewLinesStep, FollowStreamService::kMaxPreviewLinesCap);
+    setStatusMessage(QString());
+    emit metadataChanged();
+    dispatchRequest(Wstui::FollowUpdateMode::Initial);
+}
+
+QString FollowStreamModel::defaultExportFilename() const
+{
+    const QString protoPart =
+        proto_.isEmpty() ? QStringLiteral("stream") : proto_.toLower().replace(QLatin1Char('/'), QLatin1Char('-'));
+    const QString ext = (format_ == Wstui::FollowFormat::HexDump) ? QStringLiteral("hex") : QStringLiteral("txt");
+    return QStringLiteral("%1-stream-%2.%3").arg(protoPart).arg(streamId_).arg(ext);
+}
+
+void FollowStreamModel::exportStream(const QString &path, bool allowOverwrite)
+{
+    if (loading() || exporting() || !valid_) {
+        return;
+    }
+    QString targetPath = path.trimmed();
+    if (targetPath.isEmpty()) {
+        emit exportFinished(false, false, QString(), tr("Enter a destination file path"));
+        return;
+    }
+    if (targetPath == QLatin1String("~")) {
+        targetPath = QDir::homePath();
+    } else if (targetPath.startsWith(QLatin1String("~/")) || targetPath.startsWith(QLatin1String("~\\"))) {
+        targetPath = QDir::homePath() + targetPath.mid(1);
+    }
+    QFileInfo fi(targetPath);
+    if (fi.isRelative()) {
+        targetPath = QDir::cleanPath(QDir::current().filePath(targetPath));
+    }
+
+    FollowStreamRequest req;
+    if (contextProvider_) {
+        const FollowStreamContext ctx = contextProvider_();
+        req.capture = ctx.capture;
+        req.selectedRow = ctx.selectedRow;
+        req.rowCount = ctx.rowCount;
+        req.busy = ctx.busy;
+        req.initialized = ctx.initialized;
+    }
+    req.streamIndex = streamId_;
+    req.protocol = proto_;
+    req.direction = direction_;
+    req.format = format_;
+    req.maxLines = maxLines_;
+    service_.requestExportStream(req, targetPath, allowOverwrite);
+}
+
+void FollowStreamModel::applyExportResult(const QVariantMap &result)
+{
+    const bool ok = result.value(QStringLiteral("ok")).toBool();
+    const bool exists = result.value(QStringLiteral("exists")).toBool();
+    const QString path = result.value(QStringLiteral("path")).toString();
+    const QString message =
+        ok ? result.value(QStringLiteral("message")).toString() : result.value(QStringLiteral("error")).toString();
+    if (ok && !message.isEmpty()) {
+        setStatusMessage(message);
+        emit reportMessage(message);
+    } else if (!exists && !message.isEmpty()) {
+        setStatusMessage(message);
+    }
+    emit exportFinished(ok, exists, path, message);
+}
+
 void FollowStreamModel::close()
 {
     if (contextProvider_) {
@@ -287,6 +374,8 @@ void FollowStreamModel::close()
     packetStreams_.clear();
     requestedProtocol_.clear();
     valid_ = false;
+    truncated_ = false;
+    maxLines_ = FollowStreamService::kDefaultPreviewLines;
     emit metadataChanged();
 }
 
@@ -305,6 +394,7 @@ void FollowStreamModel::dispatchRequest(Wstui::FollowUpdateMode mode)
     req.protocol = requestedProtocol_;
     req.direction = direction_;
     req.format = format_;
+    req.maxLines = maxLines_;
     req.updateMode = mode;
     service_.requestFollowStream(req);
 }
@@ -493,6 +583,13 @@ void FollowStreamModel::applyPayload(const QVariantMap &data)
         clientBytes_ = data.value(QStringLiteral("clientBytes")).toLongLong();
         serverBytes_ = data.value(QStringLiteral("serverBytes")).toLongLong();
         totalBytes_ = data.value(QStringLiteral("totalBytes")).toLongLong();
+        truncated_ = data.value(QStringLiteral("truncated")).toBool();
+        if (data.contains(QStringLiteral("maxLines"))) {
+            const int reportedMax = data.value(QStringLiteral("maxLines")).toInt();
+            if (reportedMax > 0) {
+                maxLines_ = reportedMax;
+            }
+        }
         loadedDirection_ = direction_;
         loadedFormat_ = format_;
 
@@ -526,6 +623,7 @@ void FollowStreamModel::applyPayload(const QVariantMap &data)
         data.contains(QStringLiteral("streamId")) ? data.value(QStringLiteral("streamId")).toInt() : -1;
     if (!valid_ || errStreamId < 0 || requestedStreamIndex_ == errStreamId) {
         valid_ = false;
+        truncated_ = false;
         proto_.clear();
         filter_.clear();
         clientEndpoint_.clear();

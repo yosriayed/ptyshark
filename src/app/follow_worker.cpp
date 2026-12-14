@@ -198,32 +198,70 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
                     return 2;
                 }
             }
+            qint64 maxLines = FollowStreamService::kDefaultPreviewLines;
+            if (command.contains(QStringLiteral("maxLines"))) {
+                if (!extractExactInt64(command, QLatin1StringView("maxLines"), maxLines) || maxLines <= 0 ||
+                    maxLines > FollowStreamService::kMaxPreviewLinesCap) {
+                    std::fprintf(stderr, "Invalid maxLines parameter in stream request\n");
+                    return 2;
+                }
+            }
+            const QString action = command.value(QStringLiteral("action")).toString();
+            const bool isExport = (action == QLatin1String("export"));
+            QString savePath;
+            bool allowOverwrite = false;
+            if (isExport) {
+                savePath = command.value(QStringLiteral("savePath")).toString();
+                allowOverwrite = command.value(QStringLiteral("allowOverwrite")).toBool(false);
+                if (savePath.isEmpty()) {
+                    std::fprintf(stderr, "Missing savePath parameter in export request\n");
+                    return 2;
+                }
+            }
+
             QVariantMap data;
+            bool tailFailed = false;
             if (targetFrames > static_cast<qint64>(cf->count)) {
                 controller.followStream()->clearCache();
                 if (!tailToFrames(targetFrames)) {
-                    data = {
-                        {QStringLiteral("valid"), false},
-                        {QStringLiteral("error"), controller.status().isEmpty()
-                                                      ? QStringLiteral("Unable to reload capture frames")
-                                                      : controller.status()},
-                        {QStringLiteral("streamId"), static_cast<int>(stream)},
-                    };
-                } else {
-                    data = controller.followStreamData(static_cast<int>(stream),
-                                                       static_cast<Wstui::FollowDirection>(direction),
-                                                       static_cast<Wstui::FollowFormat>(format), proto);
+                    tailFailed = true;
+                    const QString errText = controller.status().isEmpty()
+                                                ? QStringLiteral("Unable to reload capture frames")
+                                                : controller.status();
+                    if (isExport) {
+                        data = {
+                            {QStringLiteral("ok"), false},
+                            {QStringLiteral("exists"), false},
+                            {QStringLiteral("error"), errText},
+                        };
+                    } else {
+                        data = {
+                            {QStringLiteral("valid"), false},
+                            {QStringLiteral("error"), errText},
+                            {QStringLiteral("streamId"), static_cast<int>(stream)},
+                        };
+                    }
                 }
-            } else {
-                data = controller.followStreamData(static_cast<int>(stream),
-                                                   static_cast<Wstui::FollowDirection>(direction),
-                                                   static_cast<Wstui::FollowFormat>(format), proto);
             }
-            const QByteArray response =
-                QJsonDocument(QJsonObject{{QStringLiteral("request"), requestId},
-                                          {QStringLiteral("data"), QJsonObject::fromVariantMap(data)}})
-                    .toJson(QJsonDocument::Compact) +
-                '\n';
+            if (!tailFailed) {
+                if (isExport) {
+                    data = controller.exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
+                                                         static_cast<Wstui::FollowDirection>(direction),
+                                                         static_cast<Wstui::FollowFormat>(format), proto);
+                } else {
+                    data = controller.followStreamData(
+                        static_cast<int>(stream), static_cast<Wstui::FollowDirection>(direction),
+                        static_cast<Wstui::FollowFormat>(format), proto, static_cast<int>(maxLines));
+                }
+            }
+            QJsonObject replyObj{
+                {QStringLiteral("request"), requestId},
+                {QStringLiteral("data"), QJsonObject::fromVariantMap(data)},
+            };
+            if (isExport) {
+                replyObj[QStringLiteral("action")] = QStringLiteral("export");
+            }
+            const QByteArray response = QJsonDocument(replyObj).toJson(QJsonDocument::Compact) + '\n';
             if (std::fwrite(response.constData(), 1, static_cast<size_t>(response.size()), stdout) !=
                     static_cast<size_t>(response.size()) ||
                 std::fflush(stdout)) {
