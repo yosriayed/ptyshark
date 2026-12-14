@@ -10,7 +10,7 @@
 #include <QtTest/QtTest>
 #include <memory>
 
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #ifndef WSTUI_TEST_CAPTURES_DIR
 #error "WSTUI_TEST_CAPTURES_DIR must be defined for tst_wstui_integration"

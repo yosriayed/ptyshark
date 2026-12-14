@@ -39,10 +39,7 @@ jobs:
 
       - name: Verify C++ formatting (clang-format)
         run: |
-          clang-format --dry-run --Werror \
-            *.h *.cpp app/*.h app/*.cpp runtime/*.h runtime/*.cpp \
-            models/*.h models/*.cpp services/*.h services/*.cpp \
-            qml/*.h qml/*.cpp tests/*.h tests/*.cpp tests/unit/*.cpp
+          find src tests \( -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 clang-format --dry-run --Werror
 
   linux-test:
     runs-on: ubuntu-24.04
@@ -68,9 +65,9 @@ jobs:
         run: |
           QMLFORMAT="${QT_ROOT_DIR}/bin/qmlformat"
           if [[ -x "${QMLFORMAT}" ]]; then
-            for f in qml/*.qml qml/themes/*.qml; do
+            while IFS= read -r -d '' f; do
               diff -u "$f" <("${QMLFORMAT}" "$f")
-            done
+            done < <(find src/qml -name '*.qml' -print0)
           fi
 
       - name: Build wstui, wstui_harness, unit tests, tshark, and dumpcap

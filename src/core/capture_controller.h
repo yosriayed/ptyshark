@@ -25,8 +25,8 @@
 #include "services/live_capture_controller.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
-#include "terminal_callbacks.h"
-#include "wstui_types.h"
+#include "runtime/terminal_callbacks.h"
+#include "core/wstui_types.h"
 
 class CaptureController : public QObject, private TerminalCallbackSink
 {

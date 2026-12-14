@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "follow_stream_service.h"
+#include "services/follow_stream_service.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>

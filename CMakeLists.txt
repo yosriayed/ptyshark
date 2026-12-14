@@ -89,47 +89,47 @@ else()
 endif()
 
 set(WIRESHARK_TUI_CORE_SRC
-    wstui_types.cpp
-    app/app_bootstrap.cpp
-    app/follow_worker.cpp
-    app/log_redirection.cpp
-    capture_controller.cpp
-    runtime/wireshark_runtime.cpp
-    services/filter_suggestion_service.cpp
-    services/follow_stream_service.cpp
-    services/live_capture_controller.cpp
-    services/settings_store.cpp
-    services/traffic_telemetry.cpp
-    terminal_callbacks.cpp
-    models/filter_suggestion_model.cpp
-    models/follow_stream_model.cpp
-    models/interface_list_model.cpp
-    models/packet_bytes_controller.cpp
-    models/tui_packet_colorizer.cpp
-    models/tui_proto_tree_model.cpp
+    src/core/wstui_types.cpp
+    src/core/capture_controller.cpp
+    src/app/app_bootstrap.cpp
+    src/app/follow_worker.cpp
+    src/app/log_redirection.cpp
+    src/runtime/terminal_callbacks.cpp
+    src/runtime/wireshark_runtime.cpp
+    src/services/filter_suggestion_service.cpp
+    src/services/follow_stream_service.cpp
+    src/services/live_capture_controller.cpp
+    src/services/settings_store.cpp
+    src/services/traffic_telemetry.cpp
+    src/models/filter_suggestion_model.cpp
+    src/models/follow_stream_model.cpp
+    src/models/interface_list_model.cpp
+    src/models/packet_bytes_controller.cpp
+    src/models/tui_packet_colorizer.cpp
+    src/models/tui_proto_tree_model.cpp
     "${CMAKE_SOURCE_DIR}/file.c"
     "${CMAKE_SOURCE_DIR}/fileset.c"
     "${CMAKE_SOURCE_DIR}/app/wireshark_flavor.c"
 )
 set(WIRESHARK_TUI_CORE_HEADERS
-    wstui_types.h
-    app/app_bootstrap.h
-    app/follow_worker.h
-    app/log_redirection.h
-    capture_controller.h
-    runtime/wireshark_runtime.h
-    terminal_callbacks.h
-    services/filter_suggestion_service.h
-    services/follow_stream_service.h
-    services/live_capture_controller.h
-    services/settings_store.h
-    services/traffic_telemetry.h
-    models/filter_suggestion_model.h
-    models/follow_stream_model.h
-    models/interface_list_model.h
-    models/packet_bytes_controller.h
-    models/tui_packet_colorizer.h
-    models/tui_proto_tree_model.h
+    src/core/wstui_types.h
+    src/core/capture_controller.h
+    src/app/app_bootstrap.h
+    src/app/follow_worker.h
+    src/app/log_redirection.h
+    src/runtime/terminal_callbacks.h
+    src/runtime/wireshark_runtime.h
+    src/services/filter_suggestion_service.h
+    src/services/follow_stream_service.h
+    src/services/live_capture_controller.h
+    src/services/settings_store.h
+    src/services/traffic_telemetry.h
+    src/models/filter_suggestion_model.h
+    src/models/follow_stream_model.h
+    src/models/interface_list_model.h
+    src/models/packet_bytes_controller.h
+    src/models/tui_packet_colorizer.h
+    src/models/tui_proto_tree_model.h
 )
 
 # Attach pure-QtCore helpers from Wireshark's ui/qt/ if qtcore_models does not
@@ -164,9 +164,9 @@ endif()
 
 set_source_files_properties(
     ${WIRESHARK_TUI_CORE_SRC}
-    main.cpp
-    qml/activity_sparkline.cpp
-    qml/packet_bytes_view.cpp
+    src/main.cpp
+    src/views/activity_sparkline.cpp
+    src/views/packet_bytes_view.cpp
     PROPERTIES
     COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
 )
@@ -176,14 +176,18 @@ add_library(wstui_core STATIC
     ${WIRESHARK_TUI_CORE_SRC}
     ${WIRESHARK_TUI_CORE_HEADERS}
 )
-target_include_directories(wstui_core PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/qml"
-    "${CMAKE_CURRENT_SOURCE_DIR}/models"
-    "${CMAKE_CURRENT_SOURCE_DIR}/services"
-    "${CMAKE_SOURCE_DIR}"
-    "${CMAKE_BINARY_DIR}"
-    "${CMAKE_SOURCE_DIR}/ui/qt"
+target_include_directories(wstui_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}"
+        "${CMAKE_BINARY_DIR}"
+        "${CMAKE_SOURCE_DIR}/ui/qt"
+    PRIVATE
+        # qmltyperegistrar emits #if __has_include(<basename.h>) for QML-registered headers.
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/models"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/services"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/views"
 )
 target_link_libraries(wstui_core PUBLIC
     Qt6::Core Qt6::Qml QmlTui::Core QmlTui::Controls QmlTui::Dock qtcore_models
@@ -253,42 +257,42 @@ file(WRITE "${CMAKE_BINARY_DIR}/wstui_qml_import_paths.txt" "${_wstui_export_qml
 
 list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
-set_source_files_properties(qml/Theme.qml qml/LayoutMetrics.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-set_source_files_properties(qml/themes/Base.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(src/qml/themes/Base.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(wstui_core
     URI WiresharkTerminal
     SOURCES
-        wstui_types.h
-        qml/activity_sparkline.cpp qml/activity_sparkline.h
-        qml/packet_bytes_view.cpp qml/packet_bytes_view.h
-        capture_controller.h
-        models/filter_suggestion_model.h
-        models/follow_stream_model.h
-        models/interface_list_model.h
-        models/packet_bytes_controller.h
-        services/live_capture_controller.h
-        services/settings_store.h
-        services/traffic_telemetry.h
+        src/core/wstui_types.h
+        src/core/capture_controller.h
+        src/views/activity_sparkline.cpp src/views/activity_sparkline.h
+        src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
+        src/models/filter_suggestion_model.h
+        src/models/follow_stream_model.h
+        src/models/interface_list_model.h
+        src/models/packet_bytes_controller.h
+        src/services/live_capture_controller.h
+        src/services/settings_store.h
+        src/services/traffic_telemetry.h
     QML_FILES
-        qml/Main.qml
-        qml/Box.qml
-        qml/CopyToast.qml
-        qml/HeaderBar.qml
-        qml/FilterBar.qml
-        qml/BottomBar.qml
-        qml/InterfacePicker.qml
-        qml/SettingsPopup.qml
-        qml/FilterSuggestionsPopup.qml
-        qml/FollowStreamPopup.qml
-        qml/PacketListPane.qml
-        qml/PacketDetailsPane.qml
-        qml/PacketBytesPane.qml
-        qml/LayoutMetrics.qml
-        qml/Theme.qml
-        qml/themes/Base.qml
-        qml/themes/WiresharkDark.qml
-        qml/themes/WiresharkLight.qml
-        qml/themes/TerminalDefault.qml
+        src/qml/Main.qml
+        src/qml/LayoutMetrics.qml
+        src/qml/Theme.qml
+        src/qml/components/Box.qml
+        src/qml/components/BottomBar.qml
+        src/qml/components/CopyToast.qml
+        src/qml/components/FilterBar.qml
+        src/qml/components/HeaderBar.qml
+        src/qml/components/InterfacePicker.qml
+        src/qml/panes/PacketListPane.qml
+        src/qml/panes/PacketDetailsPane.qml
+        src/qml/panes/PacketBytesPane.qml
+        src/qml/popups/FilterSuggestionsPopup.qml
+        src/qml/popups/FollowStreamPopup.qml
+        src/qml/popups/SettingsPopup.qml
+        src/qml/themes/Base.qml
+        src/qml/themes/WiresharkDark.qml
+        src/qml/themes/WiresharkLight.qml
+        src/qml/themes/TerminalDefault.qml
     ${wireshark_tui_qml_args}
 )
 
@@ -383,7 +387,7 @@ endfunction()
 
 # Production executable: runtime CLI + interactive QML + --follow-worker only
 # (zero Qt6::Test and zero QmlTui::Runner linkage).
-set(wstui_FILES main.cpp)
+set(wstui_FILES src/main.cpp)
 set_executable_resources(wstui "Wireshark TUI")
 # Use add_executable rather than qt_add_executable: set_executable_resources already embeds
 # Wireshark's Win32 manifest via .rc, and Qt 6.12's qt_add_executable finalizer injects a
@@ -429,7 +433,7 @@ if(WIN32)
                 --no-opengl-sw
                 --verbose 0
                 $<$<BOOL:${MSVC}>:--pdb>
-                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/src/qml"
                 "$<TARGET_FILE:wstui>"
             COMMENT "Deploying Qt QML runtime for wstui"
         )
@@ -444,7 +448,7 @@ if(WIN32)
             --no-compiler-runtime
             --no-translations
             --no-opengl-sw
-            --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/qml\"
+            --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/src/qml\"
             \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/wstui.exe\")"
         )
     endif()

@@ -5,7 +5,7 @@
 #include <QString>
 #include <QVector>
 
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 struct FilterSuggestion {
     QString text;

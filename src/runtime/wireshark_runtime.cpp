@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include "runtime/wireshark_runtime.h"
-#include "terminal_callbacks.h"
+#include "runtime/terminal_callbacks.h"
 
 #include <QScopeGuard>
 

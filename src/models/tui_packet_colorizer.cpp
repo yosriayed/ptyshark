@@ -11,7 +11,7 @@
 
 #include "config.h"
 
-#include "tui_packet_colorizer.h"
+#include "models/tui_packet_colorizer.h"
 
 #include <algorithm>
 #include <cmath>

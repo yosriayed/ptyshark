@@ -9,7 +9,7 @@
 #include <functional>
 
 #include "services/follow_stream_service.h"
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 struct FollowStreamLine {
     QString text;

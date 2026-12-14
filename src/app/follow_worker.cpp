@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include "app/follow_worker.h"
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #include <QByteArray>
 #include <QFileInfo>

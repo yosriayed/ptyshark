@@ -13,11 +13,11 @@
 #include "models/follow_stream_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
-#include "qml/activity_sparkline.h"
-#include "qml/packet_bytes_view.h"
+#include "views/activity_sparkline.h"
+#include "views/packet_bytes_view.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 namespace
 {

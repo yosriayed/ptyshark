@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "qml/packet_bytes_view.h"
+#include "views/packet_bytes_view.h"
 
 #include <QByteArrayView>
 #include <algorithm>

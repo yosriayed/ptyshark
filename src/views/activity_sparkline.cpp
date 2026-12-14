@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "qml/activity_sparkline.h"
+#include "views/activity_sparkline.h"
 
 #include <QByteArrayView>
 #include <algorithm>

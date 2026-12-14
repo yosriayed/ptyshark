@@ -12,8 +12,8 @@
 #include "app/app_bootstrap.h"
 #include "app/follow_worker.h"
 #include "app/log_redirection.h"
-#include "capture_controller.h"
-#include "tests/inspect_harness.h"
+#include "core/capture_controller.h"
+#include "inspect_harness.h"
 
 #include <wsutil/socket.h>
 #include <wsutil/version_info.h>

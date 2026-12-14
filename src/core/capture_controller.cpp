@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #include <QElapsedTimer>
 #include <QFileInfo>

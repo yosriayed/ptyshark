@@ -11,7 +11,7 @@
 
 #include "config.h"
 
-#include "tui_proto_tree_model.h"
+#include "models/tui_proto_tree_model.h"
 
 #include <ui/qt/utils/proto_node.h>
 

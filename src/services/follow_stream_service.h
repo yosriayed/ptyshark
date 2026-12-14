@@ -12,7 +12,7 @@
 #include <epan/cfile.h>
 #include <epan/follow.h>
 
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 class QProcess;
 

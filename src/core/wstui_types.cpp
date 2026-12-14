@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 namespace Wstui
 {

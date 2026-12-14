@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "tests/inspect_harness.h"
+#include "inspect_harness.h"
 
 #include "app/log_redirection.h"
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>

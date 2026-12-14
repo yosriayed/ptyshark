@@ -8,7 +8,7 @@
 #include <QVariant>
 #include <cstdint>
 
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 class PacketListModel;
 class PacketListRecord;

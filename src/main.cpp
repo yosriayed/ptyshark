@@ -11,7 +11,7 @@
 #include "app/app_bootstrap.h"
 #include "app/follow_worker.h"
 #include "app/log_redirection.h"
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #include <wsutil/socket.h>
 #include <wsutil/version_info.h>

@@ -3,7 +3,7 @@
 
 #include "app/app_bootstrap.h"
 #include "app/log_redirection.h"
-#include "capture_controller.h"
+#include "core/capture_controller.h"
 
 #include <QDir>
 #include <QFileInfo>

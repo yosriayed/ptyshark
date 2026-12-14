@@ -7,7 +7,7 @@
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
-#include "wstui_types.h"
+#include "core/wstui_types.h"
 
 class TuiPacketColorizer;
 
