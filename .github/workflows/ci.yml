@@ -31,7 +31,7 @@ jobs:
           bash -n scripts/checkout_repo.sh
           bash -n scripts/build.sh
           bash -n scripts/package.sh
-          shellcheck -x install.sh scripts/checkout_repo.sh scripts/build.sh scripts/package.sh
+          shellcheck -x -P SCRIPTDIR install.sh scripts/checkout_repo.sh scripts/build.sh scripts/package.sh
 
       - name: Python syntax checks
         run: |

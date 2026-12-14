@@ -238,10 +238,14 @@ if [[ "${OS}" == "linux" ]]; then
     fi
 
     echo "==> Patching RUNPATH with patchelf..."
-    patchelf --force-rpath --set-rpath '$ORIGIN/../lib' "${STAGE_DIR}/bin/wstui"
-    [[ -x "${STAGE_DIR}/bin/dumpcap" ]] && patchelf --force-rpath --set-rpath '$ORIGIN/../lib' "${STAGE_DIR}/bin/dumpcap"
+    patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/wstui"
+    if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
+        patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/dumpcap"
+    fi
     for libfile in "${STAGE_DIR}/lib/"*; do
-        [[ -f "${libfile}" ]] && patchelf --force-rpath --set-rpath '$ORIGIN' "${libfile}"
+        if [[ -f "${libfile}" ]]; then
+            patchelf --force-rpath --set-rpath "\$ORIGIN" "${libfile}"
+        fi
     done
     while IFS= read -r -d '' plugin; do
         rel="$(python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], os.path.dirname(sys.argv[2])))' "${STAGE_DIR}/lib" "${plugin}")"
@@ -251,7 +255,9 @@ if [[ "${OS}" == "linux" ]]; then
     if command -v strip >/dev/null 2>&1; then
         echo "==> Stripping binaries and shared libraries..."
         strip --strip-unneeded "${STAGE_DIR}/bin/wstui" 2>/dev/null || true
-        [[ -x "${STAGE_DIR}/bin/dumpcap" ]] && strip --strip-unneeded "${STAGE_DIR}/bin/dumpcap" 2>/dev/null || true
+        if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
+            strip --strip-unneeded "${STAGE_DIR}/bin/dumpcap" 2>/dev/null || true
+        fi
         find "${STAGE_DIR}/lib" "${STAGE_DIR}/qml" -type f -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
     fi
 elif [[ "${OS}" == "darwin" ]]; then
