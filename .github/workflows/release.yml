@@ -93,35 +93,57 @@ jobs:
           mkdir -p "${TEST_HOME}"
           env -u XDG_DATA_HOME HOME="${TEST_HOME}" sh ./install.sh \
             --from-file "${RUNNER_TEMP}/dist/wstui-${{ steps.ver.outputs.tag }}-linux-${{ matrix.arch }}.tar.gz"
-          env -u XDG_DATA_HOME HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --version
-          env -u XDG_DATA_HOME HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --inspect -r "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" >/dev/null
+          env -u XDG_DATA_HOME -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u LD_LIBRARY_PATH \
+            HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --version
+          env -u XDG_DATA_HOME -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u LD_LIBRARY_PATH \
+            HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --inspect -r "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" >/dev/null
           python3 - "${TEST_HOME}" "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" <<'PYEOF'
-          import os, pty, subprocess, sys, time
+          import fcntl, os, pty, select, struct, subprocess, sys, termios, time
           home, cap = sys.argv[1], sys.argv[2]
           log = os.path.join(home, "tui.log")
-          env = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
+          drop = {"XDG_DATA_HOME", "QT_ROOT_DIR", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"}
+          env = {k: v for k, v in os.environ.items() if k not in drop}
           env["HOME"] = home
           env["TERM"] = "xterm-256color"
           m, s = pty.openpty()
+          fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
           p = subprocess.Popen([os.path.join(home, ".local/bin/wstui"), "-l", log, "-r", cap],
                                stdin=s, stdout=s, stderr=s, env=env, close_fds=True)
           os.close(s)
-          ok = False
+          def drain(timeout=0.05):
+              got = 0
+              while select.select([m], [], [], timeout)[0]:
+                  try:
+                      chunk = os.read(m, 4096)
+                      if not chunk:
+                          break
+                      got += len(chunk)
+                  except OSError:
+                      break
+                  timeout = 0.0
+              return got
+          started = False
+          out_bytes = 0
           deadline = time.time() + 10.0
           while time.time() < deadline:
+              out_bytes += drain(0.05)
               if os.path.exists(log) and "Wireshark Terminal UI started" in open(log, errors="replace").read():
-                  ok = True
-                  break
+                  started = True
+                  if out_bytes > 0:
+                      break
               if p.poll() is not None:
                   break
-              time.sleep(0.1)
-          if ok:
+          if started and p.poll() is None:
               os.write(m, b"q")
-          else:
+              exit_deadline = time.time() + 5.0
+              while time.time() < exit_deadline and p.poll() is None:
+                  drain(0.05)
+          if p.poll() is None:
               p.terminate()
-          p.wait(timeout=5)
+              p.wait(timeout=5)
           os.close(m)
-          assert ok and p.returncode == 0, open(log, errors="replace").read() if os.path.exists(log) else "no log"
+          log_text = open(log, errors="replace").read() if os.path.exists(log) else "no log"
+          assert started and p.returncode == 0, f"started={started} rc={p.returncode} out={out_bytes}\n{log_text}"
           PYEOF
 
       - name: Upload bundle artifact
@@ -195,35 +217,57 @@ jobs:
           mkdir -p "${TEST_HOME}"
           env -u XDG_DATA_HOME HOME="${TEST_HOME}" sh ./install.sh \
             --from-file "${RUNNER_TEMP}/dist/wstui-${{ steps.ver.outputs.tag }}-darwin-arm64.tar.gz"
-          env -u XDG_DATA_HOME HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --version
-          env -u XDG_DATA_HOME HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --inspect -r "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" >/dev/null
+          env -u XDG_DATA_HOME -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u DYLD_LIBRARY_PATH \
+            HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --version
+          env -u XDG_DATA_HOME -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH -u DYLD_LIBRARY_PATH \
+            HOME="${TEST_HOME}" "${TEST_HOME}/.local/bin/wstui" --inspect -r "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" >/dev/null
           python3 - "${TEST_HOME}" "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" <<'PYEOF'
-          import os, pty, subprocess, sys, time
+          import fcntl, os, pty, select, struct, subprocess, sys, termios, time
           home, cap = sys.argv[1], sys.argv[2]
           log = os.path.join(home, "tui.log")
-          env = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
+          drop = {"XDG_DATA_HOME", "QT_ROOT_DIR", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"}
+          env = {k: v for k, v in os.environ.items() if k not in drop}
           env["HOME"] = home
           env["TERM"] = "xterm-256color"
           m, s = pty.openpty()
+          fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
           p = subprocess.Popen([os.path.join(home, ".local/bin/wstui"), "-l", log, "-r", cap],
                                stdin=s, stdout=s, stderr=s, env=env, close_fds=True)
           os.close(s)
-          ok = False
+          def drain(timeout=0.05):
+              got = 0
+              while select.select([m], [], [], timeout)[0]:
+                  try:
+                      chunk = os.read(m, 4096)
+                      if not chunk:
+                          break
+                      got += len(chunk)
+                  except OSError:
+                      break
+                  timeout = 0.0
+              return got
+          started = False
+          out_bytes = 0
           deadline = time.time() + 10.0
           while time.time() < deadline:
+              out_bytes += drain(0.05)
               if os.path.exists(log) and "Wireshark Terminal UI started" in open(log, errors="replace").read():
-                  ok = True
-                  break
+                  started = True
+                  if out_bytes > 0:
+                      break
               if p.poll() is not None:
                   break
-              time.sleep(0.1)
-          if ok:
+          if started and p.poll() is None:
               os.write(m, b"q")
-          else:
+              exit_deadline = time.time() + 5.0
+              while time.time() < exit_deadline and p.poll() is None:
+                  drain(0.05)
+          if p.poll() is None:
               p.terminate()
-          p.wait(timeout=5)
+              p.wait(timeout=5)
           os.close(m)
-          assert ok and p.returncode == 0, open(log, errors="replace").read() if os.path.exists(log) else "no log"
+          log_text = open(log, errors="replace").read() if os.path.exists(log) else "no log"
+          assert started and p.returncode == 0, f"started={started} rc={p.returncode} out={out_bytes}\n{log_text}"
           PYEOF
 
       - name: Upload bundle artifact
