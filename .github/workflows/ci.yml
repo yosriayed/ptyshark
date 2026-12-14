@@ -35,7 +35,7 @@ jobs:
 
       - name: Python syntax checks
         run: |
-          python3 -m py_compile scripts/bundle_macos.py tests/check_models.py tests/make_capture.py tests/smoke_bundle.py
+          python3 -m py_compile scripts/bundle_macos.py scripts/coverage_report.py tests/check_models.py tests/make_capture.py tests/smoke_bundle.py
 
       - name: Verify C++ formatting (clang-format)
         run: |
@@ -136,3 +136,93 @@ jobs:
             echo "ERROR: production wstui unexpectedly links QtGui, QtWidgets, QtTest, or QmlTuiRunner" >&2
             exit 1
           fi
+
+  coverage:
+    name: coverage (linux / clang / llvm-cov)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout wireshark-tui
+        uses: actions/checkout@v4
+
+      - name: Ensure Clang coverage tools
+        run: |
+          if ! command -v clang++ >/dev/null 2>&1 || ! command -v llvm-cov >/dev/null 2>&1 || ! command -v llvm-profdata >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm
+          fi
+
+      - name: Load dependency versions
+        id: versions
+        uses: ./.github/actions/load-versions
+        with:
+          use-drift-branches: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-deps
+        with:
+          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-dir: ${{ runner.temp }}/wireshark
+          qt-version: ${{ steps.versions.outputs.qt_version }}
+
+      - name: Build instrumented targets (Clang)
+        env:
+          CMAKE_BUILD_TYPE: Debug
+          WSTUI_USE_LOCAL_SIBLINGS: "0"
+        run: |
+          ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build-coverage" \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DENABLE_WERROR=OFF \
+            -DWSTUI_ENABLE_COVERAGE=ON \
+            -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
+            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
+            -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+
+      - name: Run tests and generate coverage report
+        run: cmake --build "${RUNNER_TEMP}/build-coverage" --target coverage
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            ${{ runner.temp }}/build-coverage/coverage/html/
+            ${{ runner.temp }}/build-coverage/coverage/coverage.svg
+            ${{ runner.temp }}/build-coverage/coverage/summary.md
+            ${{ runner.temp }}/build-coverage/coverage/summary.txt
+            ${{ runner.temp }}/build-coverage/coverage/summary.json
+            ${{ runner.temp }}/build-coverage/coverage/lcov.info
+          retention-days: 14
+
+  coverage-badge:
+    name: coverage badge (main)
+    needs: coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download coverage summary and badge
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage-artifact
+
+      - name: Publish coverage badge to badges branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          badge_dir=$(mktemp -d)
+          svg_path=$(find coverage-artifact -name coverage.svg -print -quit)
+          md_path=$(find coverage-artifact -name summary.md -print -quit)
+          cp "$svg_path" "$badge_dir/coverage.svg"
+          cp "$md_path" "$badge_dir/summary.md"
+          cd "$badge_dir"
+          git init -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.svg summary.md
+          git commit -m "Update coverage badge (${GITHUB_SHA::7})"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges:refs/heads/badges
+          rm -rf "$badge_dir"

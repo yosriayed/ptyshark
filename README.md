@@ -1,5 +1,10 @@
 # Wireshark TUI (`wstui`)
 
+[![CI](https://github.com/yosriayed/wireshark-tui/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yosriayed/wireshark-tui/actions/workflows/ci.yml)
+[![Coverage](https://github.com/yosriayed/wireshark-tui/raw/badges/coverage.svg)](https://github.com/yosriayed/wireshark-tui/blob/badges/summary.md)
+[![Release](https://img.shields.io/github/v/release/yosriayed/wireshark-tui)](https://github.com/yosriayed/wireshark-tui/releases/latest)
+[![License](https://img.shields.io/github/license/yosriayed/wireshark-tui)](LICENSE)
+
 A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
 
 > [!NOTE]
@@ -93,6 +98,12 @@ ctest --test-dir build -L "WiresharkTUI|Unit" --output-on-failure
 - `wstui_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DWSTUI_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
   ```sh
   ctest --test-dir build -L Demo --output-on-failure
+  ```
+- **Code coverage** (Clang + `llvm-cov`, instruments only `wstui_core` and outputs HTML, `lcov.info`, `summary.md`, and `coverage.svg` under `<build>/coverage/`):
+  ```sh
+  cmake -S . -B build-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DWSTUI_ENABLE_COVERAGE=ON
+  cmake --build build-coverage --target wstui_harness tst_wstui_units tst_wstui_integration
+  cmake --build build-coverage --target coverage
   ```
 
 ### IDE Setup (Qt Creator, VS Code & CLion)

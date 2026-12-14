@@ -37,6 +37,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Qml)
 qt_standard_project_setup(REQUIRES 6.8)
 
 option(ENABLE_WIRESHARK_TUI_TESTS "Enable wireshark-tui automated tests" ON)
+option(WSTUI_ENABLE_COVERAGE "Instrument wireshark-tui targets for Clang source-based code coverage" OFF)
 option(WSTUI_DEMO_UPDATE_DOCS "Write wstui_demo recordings directly into git-tracked doc/assets/" OFF)
 
 function(_wstui_load_versions_env versions_file)
@@ -622,4 +623,9 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
         # Allow headroom for agg resvg GIF encoding after the virtual-clock capture completes.
         set_tests_properties(wstui_demo PROPERTIES TIMEOUT 120)
     endif()
+endif()
+
+if(WSTUI_ENABLE_COVERAGE)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WstuiCoverage.cmake")
+    wstui_register_coverage_targets()
 endif()
