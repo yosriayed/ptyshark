@@ -1,9 +1,9 @@
-include::../attributes.adoc[]
 = wstui(1)
 :doctype: manpage
+:manmanual: Wireshark TUI
+:mansource: wstui
 :stylesheet: ws.css
 :linkcss:
-:copycss: {css_dir}/{stylesheet}
 
 == NAME
 

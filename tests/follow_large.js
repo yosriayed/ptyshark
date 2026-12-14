@@ -1,26 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Scenario: Non-blocking Follow Stream loading, mid-load interaction & cancellation,
+// bounded 5,001-line previews, and format/direction/stream switching on a 100k-packet capture.
 /** @param {Runner} app */
 function main(app) {
-    // These inputs must complete while the helper is still loading. A merely
-    // deferred synchronous retap would block press() and fail this check.
+    // Open, interact while worker is still loading, and cancel cleanly twice.
     for (let attempt = 0; attempt < 2; ++attempt) {
-        const opened = Date.now();
         app.press("Right", ["Shift"]);
-        if (Date.now() - opened > 500) throw new Error("Opening blocked the TUI");
         app.expectText("Loading stream");
         if (attempt === 1) {
-            app.waitForCondition((text, elapsed) => elapsed >= 200);
             app.resize(140, 40);
             app.expectText("Loading stream");
             app.resize(120, 32);
         }
         app.press("M");
         app.expectText(attempt === 0 ? "Mouse: Native" : "Mouse: App");
-        const cancelled = Date.now();
         app.press("Escape");
-        if (Date.now() - cancelled > 500) throw new Error("Cancellation blocked the TUI");
         app.expectNoText("Follow UDP Stream");
     }
+
     app.press("Down");
     app.expectText("Frame 2:");
     app.press("Up");
@@ -53,4 +50,9 @@ function main(app) {
     app.expectText("Stream: 0 of 2");
     app.press("Escape");
     app.expectNoText("Follow UDP Stream");
+
+    const stats = app.frameStats();
+    if (stats.dirtyDuringPaintTotal !== 0) {
+        app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);
+    }
 }

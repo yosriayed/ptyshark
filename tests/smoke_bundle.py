@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Smoke-test a relocatable wstui release bundle installed via install.sh."""
+import argparse
+import fcntl
+import os
+import pty
+import select
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from pathlib import Path
+
+STRIPPED_ENV_KEYS = {
+    "XDG_DATA_HOME",
+    "QT_ROOT_DIR",
+    "QT_PLUGIN_PATH",
+    "QML2_IMPORT_PATH",
+    "QML_IMPORT_PATH",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+}
+
+FORBIDDEN_LIBS = ("Qt6Gui", "Qt6Widgets", "Qt6Test", "QtGui", "QtWidgets", "QtTest", "QmlTuiRunner")
+
+
+def clean_env(home: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV_KEYS}
+    env["HOME"] = str(home)
+    env["TERM"] = "xterm-256color"
+    return env
+
+
+def verify_linkage(binary: Path, env: dict[str, str]) -> None:
+    if sys.platform == "darwin":
+        out = subprocess.check_output(["otool", "-L", str(binary)], env=env, text=True)
+    else:
+        out = subprocess.check_output(["ldd", str(binary)], env=env, text=True)
+        if "not found" in out:
+            raise AssertionError(f"Unresolved shared library in {binary}:\n{out}")
+    for forbidden in FORBIDDEN_LIBS:
+        if forbidden in out:
+            raise AssertionError(f"Forbidden library {forbidden} linked by {binary}:\n{out}")
+
+
+def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[str, str]) -> None:
+    log = home / "tui.log"
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    proc = subprocess.Popen(
+        [str(binary), "-l", str(log), "-r", str(capture)],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        env=env,
+        close_fds=True,
+    )
+    os.close(slave)
+
+    def drain(timeout: float = 0.05) -> int:
+        got = 0
+        while select.select([master], [], [], timeout)[0]:
+            try:
+                chunk = os.read(master, 4096)
+                if not chunk:
+                    break
+                got += len(chunk)
+            except OSError:
+                break
+            timeout = 0.0
+        return got
+
+    started = False
+    out_bytes = 0
+    try:
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            out_bytes += drain(0.05)
+            if log.exists() and "Wireshark Terminal UI started" in log.read_text(errors="replace"):
+                started = True
+                if out_bytes > 0:
+                    break
+            if proc.poll() is not None:
+                break
+        if started and proc.poll() is None:
+            os.write(master, b"q")
+            exit_deadline = time.time() + 5.0
+            while time.time() < exit_deadline and proc.poll() is None:
+                drain(0.05)
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
+    finally:
+        os.close(master)
+
+    log_text = log.read_text(errors="replace") if log.exists() else "no log"
+    assert started and proc.returncode == 0 and out_bytes > 0, (
+        f"started={started} rc={proc.returncode} out={out_bytes}\n{log_text}"
+    )
+    assert "Wireshark Terminal UI stopped" in log_text, log_text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Smoke-test a packaged wstui tarball")
+    parser.add_argument("--tarball", required=True)
+    parser.add_argument("--capture", required=True)
+    parser.add_argument("--installer", default="./install.sh")
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="wstui-smoke-") as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        install_env = clean_env(home)
+        subprocess.run(
+            ["sh", args.installer, "--from-file", args.tarball],
+            env=install_env,
+            check=True,
+        )
+
+        wstui = home / ".local" / "bin" / "wstui"
+        assert wstui.exists(), f"Missing installed binary: {wstui}"
+
+        verify_linkage(wstui.resolve(), install_env)
+
+        ver = subprocess.run([str(wstui), "--version"], env=install_env, text=True, capture_output=True, timeout=30)
+        assert ver.returncode == 0 and "Wireshark TUI" in ver.stdout, (ver.returncode, ver.stdout, ver.stderr)
+
+        # Production bundle must not expose test-harness flags
+        bad = subprocess.run([str(wstui), "--inspect"], env=install_env, text=True, capture_output=True, timeout=30)
+        assert bad.returncode != 0, "Production wstui unexpectedly accepted --inspect"
+
+        verify_interactive_pty(wstui, Path(args.capture), home, install_env)
+        print("Bundle smoke test passed:", args.tarball)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Setup wireshark-tui build environment
+description: Install OS build dependencies, Qt 6, and checkout Wireshark source
+
+inputs:
+  wireshark-url:
+    required: true
+  wireshark-ref:
+    required: true
+  wireshark-dir:
+    required: true
+  qt-version:
+    required: true
+  qt-arch:
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          cmake ninja-build pkg-config python3 perl flex bison patchelf \
+          libglib2.0-dev libgcrypt20-dev libpcap-dev libpcre2-dev \
+          libc-ares-dev libxml2-dev libgnutls28-dev libzstd-dev \
+          liblz4-dev libbrotli-dev libnghttp2-dev libnl-3-dev \
+          libnl-route-3-dev libcap-dev libspeexdsp-dev liblua5.4-dev
+
+    - name: Install macOS build dependencies
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        brew install cmake ninja pkg-config glib libgcrypt pcre2 c-ares \
+          gnutls zstd lz4 brotli nghttp2 speexdsp lua
+
+    - name: Install Qt 6 (Core + Qml)
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: ${{ inputs.qt-version }}
+        arch: ${{ inputs.qt-arch }}
+        cache: true
+
+    - name: Checkout Wireshark source
+      shell: bash
+      run: |
+        set -euo pipefail
+        ./scripts/checkout_repo.sh "${{ inputs.wireshark-url }}" "${{ inputs.wireshark-ref }}" "${{ inputs.wireshark-dir }}"

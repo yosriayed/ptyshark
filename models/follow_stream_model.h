@@ -116,6 +116,8 @@ public:
     Q_INVOKABLE QString textForRange(int startRow, int endRow) const;
     Q_INVOKABLE QString textForRow(int row) const;
 
+    void applyPayload(const QVariantMap &data);
+
 signals:
     void countChanged();
     void loadingChanged();
@@ -125,7 +127,6 @@ signals:
     void reportMessage(const QString &message);
 
 private:
-    void applyPayload(const QVariantMap &data);
     void setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend);
     void dispatchRequest(Wstui::FollowUpdateMode mode);
 

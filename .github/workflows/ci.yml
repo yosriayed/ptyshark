@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # Weekly drift check against upstream Wireshark and QmlTui
+    # Weekly drift check against floating upstream Wireshark and QmlTui branches
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
@@ -14,52 +14,68 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout wireshark-tui
+        uses: actions/checkout@v4
+
+      - name: Install lint and formatting tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck clang-format python3
+
+      - name: Shell syntax & ShellCheck
+        run: |
+          sh -n install.sh
+          bash -n scripts/checkout_repo.sh
+          bash -n scripts/build.sh
+          bash -n scripts/package.sh
+          shellcheck -x install.sh scripts/checkout_repo.sh scripts/build.sh scripts/package.sh
+
+      - name: Python syntax checks
+        run: |
+          python3 -m py_compile scripts/bundle_macos.py tests/check_models.py tests/make_capture.py tests/smoke_bundle.py
+
+      - name: Verify C++ formatting (clang-format)
+        run: |
+          clang-format --dry-run --Werror \
+            *.h *.cpp app/*.h app/*.cpp runtime/*.h runtime/*.cpp \
+            models/*.h models/*.cpp services/*.h services/*.cpp \
+            qml/*.h qml/*.cpp tests/*.h tests/*.cpp tests/unit/*.cpp
+
   linux-test:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout wireshark-tui
         uses: actions/checkout@v4
 
-      - name: Shell syntax checks
-        run: |
-          sh -n install.sh
-          bash -n scripts/build.sh
-          bash -n scripts/package.sh
-
-      - name: Install Wireshark C build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config python3 perl flex bison \
-            libglib2.0-dev libgcrypt20-dev libpcap-dev libpcre2-dev \
-            libc-ares-dev libxml2-dev libgnutls28-dev libzstd-dev \
-            liblz4-dev libbrotli-dev libnghttp2-dev libnl-3-dev \
-            libnl-route-3-dev libcap-dev libspeexdsp-dev liblua5.4-dev
-
-      - name: Load pinned dependency versions
+      - name: Load dependency versions
         id: versions
-        run: |
-          . ./versions.env
-          echo "wireshark_url=${WIRESHARK_GIT_URL}" >> "$GITHUB_OUTPUT"
-          echo "wireshark_ref=${WIRESHARK_GIT_REF}" >> "$GITHUB_OUTPUT"
-          echo "qmltui_url=${QMLTUI_GIT_URL}" >> "$GITHUB_OUTPUT"
-          echo "qmltui_ref=${QMLTUI_GIT_REF}" >> "$GITHUB_OUTPUT"
-          echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}" >> "$GITHUB_OUTPUT"
-          echo "qmltui_dock_ref=${QMLTUI_DOCK_GIT_REF}" >> "$GITHUB_OUTPUT"
-          echo "qt_version=${QT_CI_VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Install Qt 6 (Core + Qml)
-        uses: jurplel/install-qt-action@v4
+        uses: ./.github/actions/load-versions
         with:
-          version: ${{ steps.versions.outputs.qt_version }}
-          cache: true
+          use-drift-branches: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
 
-      - name: Clone Wireshark source
+      - name: Setup build environment
+        uses: ./.github/actions/setup-deps
+        with:
+          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-dir: ${{ runner.temp }}/wireshark
+          qt-version: ${{ steps.versions.outputs.qt_version }}
+
+      - name: Verify QML formatting (qmlformat)
         run: |
-          git clone --depth 1 --branch "${{ steps.versions.outputs.wireshark_ref }}" \
-            "${{ steps.versions.outputs.wireshark_url }}" "${RUNNER_TEMP}/wireshark"
+          QMLFORMAT="${QT_ROOT_DIR}/bin/qmlformat"
+          if [[ -x "${QMLFORMAT}" ]]; then
+            for f in qml/*.qml qml/themes/*.qml; do
+              diff -u "$f" <("${QMLFORMAT}" "$f")
+            done
+          fi
 
-      - name: Build wstui + tshark + dumpcap (headless)
+      - name: Build wstui, wstui_harness, unit tests, tshark, and dumpcap
+        env:
+          WSTUI_USE_LOCAL_SIBLINGS: "0"
         run: |
           ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
@@ -67,15 +83,59 @@ jobs:
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
-      - name: Run WiresharkTUI CTest suite
+      - name: Run Unit and WiresharkTUI CTest suites
         run: |
           ctest --test-dir "${RUNNER_TEMP}/build/wireshark-tui" \
-            -L WiresharkTUI --output-on-failure
+            -L "Unit|WiresharkTUI" --output-on-failure
 
-      - name: Verify zero QtGui/QtWidgets linkage
+      - name: Verify zero forbidden linkage on production wstui
         run: |
           ldd "${RUNNER_TEMP}/build/run/wstui"
-          if ldd "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'Qt6Gui|Qt6Widgets'; then
-            echo "ERROR: wstui unexpectedly links Qt6Gui or Qt6Widgets" >&2
+          if ldd "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'Qt6Gui|Qt6Widgets|Qt6Test|QmlTuiRunner'; then
+            echo "ERROR: production wstui unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner" >&2
+            exit 1
+          fi
+
+  macos-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout wireshark-tui
+        uses: actions/checkout@v4
+
+      - name: Load dependency versions
+        id: versions
+        uses: ./.github/actions/load-versions
+        with:
+          use-drift-branches: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-deps
+        with:
+          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-dir: ${{ runner.temp }}/wireshark
+          qt-version: ${{ steps.versions.outputs.qt_version }}
+
+      - name: Build wstui, wstui_harness, unit tests, tshark, and dumpcap
+        env:
+          CMAKE_OSX_DEPLOYMENT_TARGET: "14.0"
+          WSTUI_USE_LOCAL_SIBLINGS: "0"
+        run: |
+          ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
+            -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
+            -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
+            -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+
+      - name: Run Unit and WiresharkTUI CTest suites
+        run: |
+          ctest --test-dir "${RUNNER_TEMP}/build/wireshark-tui" \
+            -L "Unit|WiresharkTUI" --output-on-failure
+
+      - name: Verify zero forbidden linkage on production wstui
+        run: |
+          otool -L "${RUNNER_TEMP}/build/run/wstui"
+          if otool -L "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'QtGui|QtWidgets|QtTest|QmlTuiRunner'; then
+            echo "ERROR: production wstui unexpectedly links QtGui, QtWidgets, QtTest, or QmlTuiRunner" >&2
             exit 1
           fi
