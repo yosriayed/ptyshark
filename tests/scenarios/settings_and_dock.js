@@ -18,6 +18,10 @@ function main(app) {
     app.press("Down");  // Terminal Default
     app.expectText("● Terminal Default");
     app.expectNoText("DHCP Discover");
+    const termStyled = app.styledText();
+    if (termStyled.includes("#0000FFFF") || termStyled.includes("#00FFFFFF")) {
+        app.fail("TerminalDefault theme leaked literal CSS RGB instead of ansi:* palette colors");
+    }
     app.captureText("settings-terminal.txt");
     app.press("Down");  // back to Wireshark Dark
     app.expectText("● Wireshark Dark");
