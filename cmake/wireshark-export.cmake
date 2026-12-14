@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Zero-patch Wireshark CMake export hook used by `cmake/wireshark-deps.cmake`.
+# Zero-mutation Wireshark CMake export hook used by `cmake/wireshark-deps.cmake`.
 #
 # Passed as `-DCMAKE_PROJECT_INCLUDE=<wireshark-tui>/cmake/wireshark-export.cmake`
 # when configuring Wireshark into a sub-build directory. After Wireshark defines
 # all of its targets, this hook:
-#   1. Ensures `qtcore_models` is built (without QtGui/QtWidgets).
+#   1. Ensures `qtcore_models` is built (without QtGui/QtWidgets). If the
+#      Wireshark tree already ships `ui/qt/models/CMakeLists.txt` (MR !28864),
+#      uses it natively; otherwise copies only the 8 model files into a
+#      build-directory overlay, applies `patches/wireshark-qtcore-models.patch`
+#      there without mutating the Wireshark source tree, and defines
+#      `qtcore_models`.
 #   2. Aggregates Wireshark's internal OBJECT targets and core C/C++ helpers
 #      into a static `wstui_ws_bridge` archive inside Wireshark's build.
 #   3. Emits `${CMAKE_BINARY_DIR}/WiresharkTuiBridge.cmake` exporting an
@@ -19,6 +24,10 @@
 if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     return()
 endif()
+
+set(_WSTUI_EXPORT_DIR "${CMAKE_CURRENT_LIST_DIR}")
+get_filename_component(_WSTUI_DEFAULT_PATCH_FILE
+    "${_WSTUI_EXPORT_DIR}/../patches/wireshark-qtcore-models.patch" ABSOLUTE)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
 
@@ -174,6 +183,160 @@ function(_wstui_walk_target tgt)
     endif()
 endfunction()
 
+# Build a Qt6::Core-only `qtcore_models` OBJECT target from a vanilla upstream
+# Wireshark checkout by copying only the 8 model files into a build-dir overlay
+# and applying patches/wireshark-qtcore-models.patch there (never mutating the
+# Wireshark source tree).
+function(_wstui_create_patched_qtcore_models out_overlay_dir)
+    if(WSTUI_QTCORE_MODELS_PATCH)
+        get_filename_component(_patch_file "${WSTUI_QTCORE_MODELS_PATCH}" ABSOLUTE)
+    else()
+        set(_patch_file "${_WSTUI_DEFAULT_PATCH_FILE}")
+    endif()
+    if(NOT EXISTS "${_patch_file}")
+        message(FATAL_ERROR
+            "Wireshark source at ${CMAKE_SOURCE_DIR} does not ship ui/qt/models/CMakeLists.txt "
+            "and the qtcore_models overlay patch was not found at: ${_patch_file}")
+    endif()
+
+    set(_patched_rel_files
+        ui/qt/models/packet_list_model.h
+        ui/qt/models/packet_list_model.cpp
+        ui/qt/models/packet_list_proxy_model.h
+        ui/qt/models/packet_list_proxy_model.cpp
+        ui/qt/models/proto_tree_model.h
+        ui/qt/models/proto_tree_model.cpp
+        ui/qt/utils/field_information.h
+        ui/qt/utils/field_information.cpp
+    )
+    set(_overlay_support_headers
+        ui/qt/models/packet_list_record.h
+        ui/qt/utils/idata_printable.h
+    )
+    set(_unpatched_rel_files
+        ui/qt/models/packet_list_record.h
+        ui/qt/models/packet_list_record.cpp
+        ui/qt/utils/idata_printable.h
+        ui/qt/utils/proto_node.h
+        ui/qt/utils/proto_node.cpp
+    )
+
+    foreach(_rel IN LISTS _patched_rel_files _unpatched_rel_files)
+        if(NOT EXISTS "${CMAKE_SOURCE_DIR}/${_rel}")
+            message(FATAL_ERROR
+                "Wireshark source at ${CMAKE_SOURCE_DIR} is missing required file '${_rel}'. "
+                "wireshark-tui requires Wireshark >= 4.7 (post-0b9f92bfa2 with PacketListProxyModel and epan/cfile.h).")
+        endif()
+    endforeach()
+
+    find_package(Git REQUIRED)
+
+    set(_overlay_dir "${CMAKE_BINARY_DIR}/wstui_overlay")
+    file(REMOVE_RECURSE "${_overlay_dir}")
+    file(MAKE_DIRECTORY
+        "${_overlay_dir}/ui/qt/models"
+        "${_overlay_dir}/ui/qt/utils"
+    )
+    foreach(_rel IN LISTS _patched_rel_files _overlay_support_headers)
+        file(COPY_FILE "${CMAKE_SOURCE_DIR}/${_rel}" "${_overlay_dir}/${_rel}")
+    endforeach()
+
+    # Initialize a throwaway git dir inside the build-dir overlay so `git apply`
+    # never walks up into a parent repository (e.g. when build/ sits inside
+    # wireshark-tui/), then remove .git immediately after applying.
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" init -q "${_overlay_dir}"
+        RESULT_VARIABLE _git_init_rc
+        OUTPUT_VARIABLE _git_init_out
+        ERROR_VARIABLE _git_init_err
+    )
+    if(NOT _git_init_rc EQUAL 0)
+        message(FATAL_ERROR
+            "Failed to initialize temporary overlay for qtcore_models patch: ${_git_init_err}")
+    endif()
+
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" -C "${_overlay_dir}" apply --whitespace=nowarn "${_patch_file}"
+        RESULT_VARIABLE _apply_rc
+        OUTPUT_VARIABLE _apply_out
+        ERROR_VARIABLE _apply_err
+    )
+    file(REMOVE_RECURSE "${_overlay_dir}/.git")
+
+    if(NOT _apply_rc EQUAL 0)
+        message(FATAL_ERROR
+            "Failed to apply qtcore_models decoupling patch (${_patch_file}) against Wireshark "
+            "source at ${CMAKE_SOURCE_DIR}.\n"
+            "The selected Wireshark ref may be older than 4.7 (pre-0b9f92bfa2) or upstream model "
+            "files may have drifted.\n"
+            "--- git apply diagnostics ---\n${_apply_err}${_apply_out}")
+    endif()
+
+    message(STATUS
+        "Applied qtcore_models decoupling overlay patch into ${_overlay_dir} (Wireshark source untouched)")
+
+    set(_qtcore_headers
+        "${_overlay_dir}/ui/qt/models/packet_list_model.h"
+        "${_overlay_dir}/ui/qt/models/packet_list_proxy_model.h"
+        "${CMAKE_SOURCE_DIR}/ui/qt/models/packet_list_record.h"
+        "${_overlay_dir}/ui/qt/models/proto_tree_model.h"
+        "${_overlay_dir}/ui/qt/utils/field_information.h"
+        "${CMAKE_SOURCE_DIR}/ui/qt/utils/proto_node.h"
+    )
+    set(_qtcore_srcs
+        "${_overlay_dir}/ui/qt/models/packet_list_model.cpp"
+        "${_overlay_dir}/ui/qt/models/packet_list_proxy_model.cpp"
+        "${CMAKE_SOURCE_DIR}/ui/qt/models/packet_list_record.cpp"
+        "${_overlay_dir}/ui/qt/models/proto_tree_model.cpp"
+        "${_overlay_dir}/ui/qt/utils/field_information.cpp"
+        "${CMAKE_SOURCE_DIR}/ui/qt/utils/proto_node.cpp"
+    )
+
+    set_source_files_properties(
+        ${_qtcore_srcs}
+        PROPERTIES
+        COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
+    )
+
+    add_library(qtcore_models OBJECT
+        ${_qtcore_headers}
+        ${_qtcore_srcs}
+    )
+    target_include_directories(qtcore_models
+        BEFORE
+        PRIVATE
+            "${_overlay_dir}"
+            "${_overlay_dir}/ui/qt"
+            "${CMAKE_SOURCE_DIR}"
+            "${CMAKE_BINARY_DIR}"
+            "${CMAKE_SOURCE_DIR}/ui/qt"
+    )
+    target_link_libraries(qtcore_models
+        PUBLIC
+            Qt6::Core
+        PRIVATE
+            ui
+            wiretap
+            epan
+            wsutil
+    )
+    set_target_properties(qtcore_models PROPERTIES
+        AUTOMOC ON
+        AUTOUIC OFF
+        AUTORCC OFF
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        POSITION_INDEPENDENT_CODE ON
+    )
+    if(MSVC)
+        if(Qt6Core_VERSION VERSION_LESS "6.5.4")
+            target_compile_definitions(qtcore_models PUBLIC _SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING)
+        endif()
+    endif()
+
+    set(${out_overlay_dir} "${_overlay_dir}" PARENT_SCOPE)
+endfunction()
+
 function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
     if(NOT _access STREQUAL "MODIFIED_ACCESS")
         return()
@@ -191,12 +354,20 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
     endif()
 
     # In headless builds (-DBUILD_wireshark=OFF -DBUILD_stratoshark=OFF),
-    # Wireshark's top-level CMakeLists.txt skips ui/qt/models. Add it here.
+    # Wireshark's top-level CMakeLists.txt skips ui/qt/models. Use Wireshark's
+    # native ui/qt/models/CMakeLists.txt when present (MR !28864 merged or
+    # fork branch), otherwise build `qtcore_models` from a patched build-dir
+    # overlay against vanilla upstream Wireshark.
+    set(_wstui_overlay_dir "")
     if(NOT TARGET qtcore_models)
-        add_subdirectory(
-            "${CMAKE_SOURCE_DIR}/ui/qt/models"
-            "${CMAKE_BINARY_DIR}/ui/qt/models"
-        )
+        if(EXISTS "${CMAKE_SOURCE_DIR}/ui/qt/models/CMakeLists.txt")
+            add_subdirectory(
+                "${CMAKE_SOURCE_DIR}/ui/qt/models"
+                "${CMAKE_BINARY_DIR}/ui/qt/models"
+            )
+        else()
+            _wstui_create_patched_qtcore_models(_wstui_overlay_dir)
+        endif()
     endif()
 
     set(_bridge_c_srcs
@@ -254,12 +425,22 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON
     )
+    set(_bridge_public_includes)
+    if(_wstui_overlay_dir)
+        list(APPEND _bridge_public_includes
+            "${_wstui_overlay_dir}"
+            "${_wstui_overlay_dir}/ui/qt"
+        )
+    endif()
+    list(APPEND _bridge_public_includes
+        "${CMAKE_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/include"
+        "${CMAKE_BINARY_DIR}"
+        "${CMAKE_SOURCE_DIR}/ui/qt"
+    )
     target_include_directories(wstui_ws_bridge
         PUBLIC
-            "${CMAKE_SOURCE_DIR}"
-            "${CMAKE_SOURCE_DIR}/include"
-            "${CMAKE_BINARY_DIR}"
-            "${CMAKE_SOURCE_DIR}/ui/qt"
+            ${_bridge_public_includes}
     )
     target_link_libraries(wstui_ws_bridge
         PUBLIC

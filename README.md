@@ -4,7 +4,7 @@ A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml
 
 > [!NOTE]
 > **Community project — not affiliated with official Wireshark.**
-> `wireshark-tui` is an independent community project and is not an official Wireshark or Wireshark Foundation product. It currently relies on an upstream patch decoupling Wireshark's core Qt item models from `QtGui`/`QtWidgets` that has not yet been merged into the official Wireshark tree ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)); builds currently pull from the fork branch pinned in [`versions.env`](versions.env).
+> `wireshark-tui` is an independent community project and is not an official Wireshark or Wireshark Foundation product. Builds pull directly from official [upstream Wireshark](https://gitlab.com/wireshark/wireshark) (`>= 4.7`, pinned in [`versions.env`](versions.env)) and apply the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) inside a build-directory overlay (`patches/wireshark-qtcore-models.patch`) without modifying your Wireshark source tree — automatically switching to Wireshark's native `qtcore_models` target once the MR lands upstream.
 
 ![Wireshark TUI demo](doc/assets/demo.gif)
 
@@ -64,7 +64,7 @@ See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
 
 ## Building from Source (Out of Tree)
 
-`wstui` is a standalone top-level CMake project that builds out-of-tree against Wireshark with the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required.
+`wstui` is a standalone top-level CMake project that builds out-of-tree against an unmodified upstream Wireshark checkout (`>= 4.7`) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required. If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), the hook automatically copies the 8 core model files into a build-directory overlay and applies `patches/wireshark-qtcore-models.patch` there without touching your Wireshark source tree.
 
 Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent` at the pinned commits in `versions.env`.
 
@@ -107,8 +107,8 @@ Open **`wireshark-tui`** directly — Wireshark is configured into a sub-build (
 
 - **Reuse an existing Wireshark build** (skip compiling Wireshark dissectors across kits/build dirs):
   `-DWIRESHARK_BUILD_DIR=/path/to/existing/wireshark-build`
-- **Point at a specific Wireshark checkout**:
-  `-DWIRESHARK_SOURCE_DIR=/path/to/wireshark` (defaults to `../wireshark`, `third_party/wireshark`, or auto-cloning from `versions.env`)
+- **Point at a specific Wireshark checkout or ref**:
+  `-DWIRESHARK_SOURCE_DIR=/path/to/wireshark` (defaults to `../wireshark`, `third_party/wireshark`, or auto-cloning from `versions.env`), or override `-DWIRESHARK_GIT_TAG=<tag-or-sha>` when auto-fetching from upstream Wireshark (`>= 4.7`).
 - **Actively editing Wireshark alongside `wstui`**: build the `wstui_wireshark_rebuild` target on demand, or set `-DWSTUI_ALWAYS_BUILD_WIRESHARK=ON`.
 
 ### Packaging a Self-Contained Release Tarball

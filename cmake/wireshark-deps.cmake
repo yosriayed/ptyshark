@@ -29,6 +29,8 @@ set(WIRESHARK_BUILD_DIR "" CACHE PATH
     "Path to the Wireshark build directory (defaults to <build>/wireshark; point at an existing Wireshark build to reuse compiled libraries)")
 set(WIRESHARK_CMAKE_ARGS "" CACHE STRING
     "Extra semicolon-separated CMake arguments passed when configuring the Wireshark sub-build")
+set(WSTUI_QTCORE_MODELS_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/wireshark-qtcore-models.patch"
+    CACHE FILEPATH "Patch file applied in a build-dir overlay when building against vanilla upstream Wireshark")
 
 set(WIRESHARK_GIT_REPOSITORY
     "${WSTUI_DEFAULT_WIRESHARK_GIT_URL}"
@@ -130,10 +132,21 @@ get_filename_component(_wstui_ws_src "${_wstui_ws_src}" ABSOLUTE)
 if(NOT EXISTS "${_wstui_ws_src}/CMakeLists.txt")
     message(FATAL_ERROR "Wireshark CMakeLists.txt not found at: ${_wstui_ws_src}")
 endif()
-if(NOT EXISTS "${_wstui_ws_src}/ui/qt/models/CMakeLists.txt")
+if(NOT EXISTS "${_wstui_ws_src}/epan/cfile.h"
+   OR NOT EXISTS "${_wstui_ws_src}/ui/qt/models/packet_list_proxy_model.h")
+    message(FATAL_ERROR
+        "Wireshark source at ${_wstui_ws_src} does not appear to be Wireshark >= 4.7 "
+        "(missing epan/cfile.h or ui/qt/models/packet_list_proxy_model.h).")
+endif()
+set(_wstui_ws_has_native_qtcore FALSE)
+if(EXISTS "${_wstui_ws_src}/ui/qt/models/CMakeLists.txt")
+    set(_wstui_ws_has_native_qtcore TRUE)
+endif()
+set(_wstui_ws_patch_file "${WSTUI_QTCORE_MODELS_PATCH}")
+if(NOT _wstui_ws_has_native_qtcore AND NOT EXISTS "${_wstui_ws_patch_file}")
     message(FATAL_ERROR
         "Wireshark source at ${_wstui_ws_src} does not contain ui/qt/models/CMakeLists.txt "
-        "(requires the qtcore_models branch/commit).")
+        "and overlay patch was not found at: ${_wstui_ws_patch_file}")
 endif()
 
 # 2. Resolve WIRESHARK_BUILD_DIR
@@ -176,8 +189,31 @@ endif()
 
 file(SHA256 "${_wstui_ws_export_hook}" _wstui_export_sha)
 file(SHA256 "${_wstui_ws_src}/CMakeLists.txt" _wstui_ws_cmake_sha)
+set(_wstui_patch_sha "native")
+set(_wstui_overlay_inputs_sha "")
+if(NOT _wstui_ws_has_native_qtcore)
+    file(SHA256 "${_wstui_ws_patch_file}" _wstui_patch_sha)
+    foreach(_rel IN ITEMS
+        ui/qt/models/packet_list_model.h
+        ui/qt/models/packet_list_model.cpp
+        ui/qt/models/packet_list_proxy_model.h
+        ui/qt/models/packet_list_proxy_model.cpp
+        ui/qt/models/packet_list_record.h
+        ui/qt/models/proto_tree_model.h
+        ui/qt/models/proto_tree_model.cpp
+        ui/qt/utils/field_information.h
+        ui/qt/utils/field_information.cpp
+        ui/qt/utils/idata_printable.h
+    )
+        if(EXISTS "${_wstui_ws_src}/${_rel}")
+            file(SHA256 "${_wstui_ws_src}/${_rel}" _fsha)
+            string(APPEND _wstui_overlay_inputs_sha "${_fsha}")
+        endif()
+    endforeach()
+    string(SHA256 _wstui_overlay_inputs_sha "${_wstui_overlay_inputs_sha}")
+endif()
 set(_wstui_expected_sig
-    "src=${_wstui_ws_src}\nbuild=${_wstui_ws_build}\next=${_wstui_ws_is_external_existing}\ngen=${CMAKE_GENERATOR}\ntype=${_wstui_ws_build_type}\ncc=${CMAKE_C_COMPILER}\ncxx=${CMAKE_CXX_COMPILER}\nqt6=${Qt6_DIR}\nwerror=${ENABLE_WERROR}\ntshark=${WSTUI_BUILD_TSHARK}\nextra=${WIRESHARK_CMAKE_ARGS}\nhook=${_wstui_export_sha}\nwscmake=${_wstui_ws_cmake_sha}\n"
+    "src=${_wstui_ws_src}\nbuild=${_wstui_ws_build}\next=${_wstui_ws_is_external_existing}\ngen=${CMAKE_GENERATOR}\ntype=${_wstui_ws_build_type}\ncc=${CMAKE_C_COMPILER}\ncxx=${CMAKE_CXX_COMPILER}\nqt6=${Qt6_DIR}\nwerror=${ENABLE_WERROR}\ntshark=${WSTUI_BUILD_TSHARK}\nextra=${WIRESHARK_CMAKE_ARGS}\nhook=${_wstui_export_sha}\nwscmake=${_wstui_ws_cmake_sha}\nnative_qtcore=${_wstui_ws_has_native_qtcore}\npatch=${_wstui_patch_sha}\noverlay_in=${_wstui_overlay_inputs_sha}\n"
 )
 
 set(_wstui_need_ws_configure TRUE)
@@ -197,6 +233,9 @@ if(_wstui_need_ws_configure)
         -B "${_wstui_ws_build}"
         "-DCMAKE_PROJECT_INCLUDE=${_wstui_ws_export_hook}"
     )
+    if(NOT _wstui_ws_has_native_qtcore)
+        list(APPEND _ws_cfg_args "-DWSTUI_QTCORE_MODELS_PATCH=${_wstui_ws_patch_file}")
+    endif()
 
     if(_wstui_ws_is_external_existing)
         # Preserve the existing Wireshark build's generator and build options;

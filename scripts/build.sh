@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Standalone headless build helper for wireshark-tui against an unmodified
-# Wireshark source tree (with qtcore_models).
+# upstream Wireshark source tree (>= 4.7; applies patches/wireshark-qtcore-models.patch
+# in a build-directory overlay when ui/qt/models/CMakeLists.txt is not yet upstream).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

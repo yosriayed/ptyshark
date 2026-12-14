@@ -1,0 +1,745 @@
+diff --git a/ui/qt/models/packet_list_model.cpp b/ui/qt/models/packet_list_model.cpp
+index f889b56fa4..9d57a15a07 100644
+--- a/ui/qt/models/packet_list_model.cpp
++++ b/ui/qt/models/packet_list_model.cpp
+@@ -19,22 +19,11 @@
+ #include "ui/packet_list_utils.h"
+ #include "ui/recent.h"
+ 
+-#include <epan/color_filters.h>
+-
+-#include <ui/qt/utils/color_utils.h>
+-#include <ui/qt/utils/coloring_rule_utils.h>
+-#include <ui/qt/utils/qt_ui_utils.h>
+-#include <ui/qt/utils/theme_manager.h>
+-#include <ui/qt/main_status_bar.h>
+-#include <ui/qt/widgets/wireless_timeline.h>
+-
+-#include <QApplication>
+-#include <QColor>
+-#include <QFontMetrics>
+ #include <QModelIndex>
+-#include <QPalette>
+ #include <QTimer>
+ 
++#include <utility>
++
+ // Print timing information
+ //#define DEBUG_PACKET_LIST_MODEL 1
+ 
+@@ -66,10 +55,21 @@ PacketListModel::PacketListModel(QObject *parent, capture_file *cf) :
+     setCaptureFile(cf);
+ 
+     physical_rows_.reserve(reserved_packets_);
++}
+ 
+-    refreshThemeColors();
+-    connect(ThemeManager::instance(), &ThemeManager::themeChanged,
+-            this, &PacketListModel::onThemeChanged);
++void PacketListModel::setStyleCallback(StyleCallback callback)
++{
++    style_callback_ = std::move(callback);
++    notifyStyleChanged();
++}
++
++void PacketListModel::notifyStyleChanged()
++{
++    if (rowCount() > 0 && columnCount() > 0) {
++        emit dataChanged(index(0, 0),
++                         index(rowCount() - 1, columnCount() - 1),
++                         { Qt::BackgroundRole, Qt::ForegroundRole, COLORING_RULE_COLORS });
++    }
+ }
+ 
+ PacketListModel::~PacketListModel()
+@@ -556,23 +556,10 @@ QVariant PacketListModel::data(const QModelIndex &d_index, int role) const
+         return QVariant::fromValue(Qt::AlignLeft | Qt::AlignVCenter);
+ 
+     case Qt::BackgroundRole:
+-        if (fdata->ignored) {
+-            return ignored_bg_;
+-        } else if (fdata->marked) {
+-            return marked_bg_;
+-        } else if (fdata->color_filter && recent.packet_list_colorize) {
+-            const color_filter_t *color_filter = (const color_filter_t *) fdata->color_filter;
+-            return ColorUtils::fromColorT(&color_filter->bg_color);
+-        }
+-        return QVariant();
+     case Qt::ForegroundRole:
+-        if (fdata->ignored) {
+-            return ignored_fg_;
+-        } else if (fdata->marked) {
+-            return marked_fg_;
+-        } else if (fdata->color_filter && recent.packet_list_colorize) {
+-            const color_filter_t *color_filter = (const color_filter_t *) fdata->color_filter;
+-            return ColorUtils::fromColorT(&color_filter->fg_color);
++    case PacketListModel::COLORING_RULE_COLORS:
++        if (style_callback_) {
++            return style_callback_(record, column, role);
+         }
+         return QVariant();
+     case Qt::AccessibleTextRole:
+@@ -625,8 +612,6 @@ QVariant PacketListModel::data(const QModelIndex &d_index, int role) const
+             return QVariant::fromValue<TagSegmentList>(record->tagColumnSegments());
+         return QVariant();
+     }
+-    case PacketListModel::COLORING_RULE_COLORS:
+-        return QVariant::fromValue(ColoringRuleUtils::matchColors(record));
+     default:
+         return QVariant();
+     }
+@@ -646,7 +631,12 @@ QVariant PacketListModel::headerData(int section, Qt::Orientation orientation,
+             return QVariant::fromValue(QString(get_column_title(section)));
+         case Qt::ToolTipRole:
+         case Qt::AccessibleDescriptionRole:
+-            return QVariant::fromValue(gchar_free_to_qstring(get_column_tooltip(section)));
++        {
++            char *tooltip = get_column_tooltip(section);
++            QString result = QString::fromUtf8(tooltip);
++            g_free(tooltip);
++            return QVariant::fromValue(result);
++        }
+         case PacketListModel::HEADER_CAN_DISPLAY_STRINGS:
+             return (bool)display_column_strings(section, cap_file_);
+         case PacketListModel::HEADER_CAN_DISPLAY_DETAILS:
+@@ -695,22 +685,3 @@ int PacketListModel::appendPacket(frame_data *fdata)
+ 
+     return static_cast<int>(pos);
+ }
+-
+-void PacketListModel::refreshThemeColors()
+-{
+-    ThemeManager *tm = ThemeManager::instance();
+-    marked_bg_  = tm->color(ThemeManager::PacketsMarked);
+-    marked_fg_  = tm->color(ThemeManager::PacketsMarkedText);
+-    ignored_bg_ = tm->color(ThemeManager::PacketsIgnored);
+-    ignored_fg_ = tm->color(ThemeManager::PacketsIgnoredText);
+-}
+-
+-void PacketListModel::onThemeChanged()
+-{
+-    refreshThemeColors();
+-    if (rowCount() > 0) {
+-        emit dataChanged(index(0, 0),
+-                         index(rowCount() - 1, columnCount() - 1),
+-                         QVector<int>() << Qt::BackgroundRole << Qt::ForegroundRole);
+-    }
+-}
+diff --git a/ui/qt/models/packet_list_model.h b/ui/qt/models/packet_list_model.h
+index e0427ff637..6722bb5c1c 100644
+--- a/ui/qt/models/packet_list_model.h
++++ b/ui/qt/models/packet_list_model.h
+@@ -16,9 +16,9 @@
+ 
+ #include <epan/packet.h>
+ 
++#include <functional>
++
+ #include <QAbstractItemModel>
+-#include <QColor>
+-#include <QFont>
+ #include <QVector>
+ 
+ #include "packet_list_record.h"
+@@ -50,6 +50,25 @@ public:
+         COLORING_RULE_COLORS,
+     };
+ 
++    /**
++     * @brief Callback providing frontend-specific visual roles (such as
++     *        Qt::BackgroundRole, Qt::ForegroundRole, and COLORING_RULE_COLORS)
++     *        so the model itself stays free of QtGui/QtWidgets dependencies.
++     */
++    using StyleCallback = std::function<QVariant(const PacketListRecord *, int column, int role)>;
++
++    /**
++     * @brief Installs a callback supplying presentation roles for packet rows.
++     * @param callback Callable returning role data, or empty to clear.
++     */
++    void setStyleCallback(StyleCallback callback);
++
++    /**
++     * @brief Notifies attached views that presentation roles (background and
++     *        foreground) have changed for all rows.
++     */
++    void notifyStyleChanged();
++
+     /**
+      * @brief Constructs a new PacketListModel.
+      * @param parent The parent QObject, defaults to 0.
+@@ -259,27 +278,9 @@ public slots:
+      */
+     void flushNewRows();
+ 
+-private slots:
+-    /** Slot connected to ThemeManager::themeChanged. Refreshes the color
+-     *  cache and asks the view to repaint every cell's bg/fg roles. */
+-    void onThemeChanged();
+-
+ private:
+-    /** Cached foreground color for manually marked packets. */
+-    QColor marked_fg_;
+-    /** Cached background color for manually marked packets. */
+-    QColor marked_bg_;
+-    /** Cached foreground color for ignored packets. */
+-    QColor ignored_fg_;
+-    /** Cached background color for ignored packets (invalid = use view default). */
+-    QColor ignored_bg_;
+-
+-    /**
+-     * Re-reads marked/ignored colors from ThemeManager into the cached
+-     * QColor members. Called from the constructor (priming) and from
+-     * onThemeChanged() (after a theme/mode flip).
+-     */
+-    void refreshThemeColors();
++    /** Optional presentation callback for visual item roles. */
++    StyleCallback style_callback_;
+ 
+     /** Pointer to the associated capture file. */
+     capture_file *cap_file_;
+diff --git a/ui/qt/models/packet_list_proxy_model.cpp b/ui/qt/models/packet_list_proxy_model.cpp
+index 982f7406c7..d1138bbf55 100644
+--- a/ui/qt/models/packet_list_proxy_model.cpp
++++ b/ui/qt/models/packet_list_proxy_model.cpp
+@@ -25,11 +25,11 @@
+ #include "ui/packet_list_utils.h"
+ #include "ui/recent.h"
+ 
+-#include <ui/qt/progress_frame.h>
+-#include "main_application.h"
+-#include <ui/qt/main_window.h>
++#include <wsutil/wslog.h>
+ 
++#include <QCoreApplication>
+ #include <QElapsedTimer>
++#include <QScopeGuard>
+ #include <QTimer>
+ 
+ class SortAbort : public std::runtime_error
+@@ -74,6 +74,9 @@ PacketListProxyModel::PacketListProxyModel(QObject *parent) :
+ PacketListProxyModel::~PacketListProxyModel()
+ {
+     delete idle_dissection_timer_;
++    if (sorting_model_ == this) {
++        sorting_model_ = nullptr;
++    }
+     if (glbl_plist_proxy_model == this) {
+         glbl_plist_proxy_model = Q_NULLPTR;
+     }
+@@ -222,7 +225,6 @@ unsigned PacketListProxyModel::recreateVisibleRows()
+     beginResetModel();
+     visible_rows_.resize(0);
+     number_to_row_.fill(0);
+-    endResetModel();
+     aggregation_key_row_.clear();
+ 
+     int source_rows = packet_list_model_->rowCount();
+@@ -230,11 +232,8 @@ unsigned PacketListProxyModel::recreateVisibleRows()
+         updateVisibleRows(packet_list_model_->physicalRecordAt(row));
+     }
+     need_recreate_visible_rows_ = false;
+-    if (!visible_rows_.isEmpty()) {
+-        beginInsertRows(QModelIndex(), 0, static_cast<int>(visible_rows_.count()) - 1);
+-        endInsertRows();
+-    }
+     idle_dissection_row_ = 0;
++    endResetModel();
+     return static_cast<unsigned>(visible_rows_.count());
+ }
+ 
+@@ -347,7 +346,7 @@ int PacketListProxyModel::text_sort_column_;
+ Qt::SortOrder PacketListProxyModel::sort_order_;
+ capture_file *PacketListProxyModel::sort_cap_file_;
+ bool PacketListProxyModel::stop_flag_;
+-ProgressFrame *PacketListProxyModel::progress_frame_;
++PacketListProxyModel *PacketListProxyModel::sorting_model_;
+ double PacketListProxyModel::comps_;
+ double PacketListProxyModel::exp_comps_;
+ 
+@@ -383,7 +382,7 @@ void PacketListProxyModel::sort(int column, Qt::SortOrder order)
+             col_title = tr("Column");
+         }
+         QString temp_msg = tr("%1 can only be sorted with %2 or fewer visible rows; increase cache size in Layout preferences").arg(col_title).arg(prefs.gui_packet_list_cached_rows_max);
+-        mainApp->pushStatus(MainApplication::TemporaryStatus, temp_msg);
++        emit statusMessage(temp_msg);
+         return;
+     }
+ 
+@@ -431,63 +430,56 @@ void PacketListProxyModel::sort(int column, Qt::SortOrder order)
+      * overestimate?
+      */
+     exp_comps_ = log2(visible_rows_.count()) * visible_rows_.count();
+-    progress_frame_ = nullptr;
+-    if (MainWindow *mw = mainApp->mainWindow()) {
+-        progress_frame_ = mw->findChild<ProgressFrame *>();
+-        if (progress_frame_) {
+-            progress_frame_->showProgress(busy_msg, true, false, &stop_flag_, 0);
+-            connect(progress_frame_, &ProgressFrame::stopLoading,
+-                    this, &PacketListProxyModel::stopSorting);
+-        }
+-    }
++    sorting_model_ = this;
++    {
++        auto sort_cleanup = qScopeGuard([this, cap_file]() {
++            sorting_model_ = nullptr;
++            emit sortFinished();
++            cap_file->read_lock = false;
++        });
++        emit sortStarted(busy_msg, &stop_flag_);
+ 
+-    busy_timer_.start();
+-    sort_column_is_numeric_ = isNumericColumn(sort_column_);
+-    QVector<PacketListRecord *> sorted_visible_rows_ = visible_rows_;
+-    try {
+-        if (recent.aggregation_view && prefs.aggregation_fields_num > 0) {
+-            for (QHash<QString, int>::const_iterator it = aggregation_key_row_.constBegin();
+-                it != aggregation_key_row_.constEnd(); ++it) {
+-                sorted_visible_rows_[it.value()]->frameData()->aggregation_key = g_strdup(it.key().toUtf8());
++        busy_timer_.start();
++        sort_column_is_numeric_ = isNumericColumn(sort_column_);
++        QVector<PacketListRecord *> sorted_visible_rows_ = visible_rows_;
++        try {
++            if (recent.aggregation_view && prefs.aggregation_fields_num > 0) {
++                for (QHash<QString, int>::const_iterator it = aggregation_key_row_.constBegin();
++                    it != aggregation_key_row_.constEnd(); ++it) {
++                    sorted_visible_rows_[it.value()]->frameData()->aggregation_key = g_strdup(it.key().toUtf8());
++                }
+             }
+-        }
+-        std::sort(sorted_visible_rows_.begin(), sorted_visible_rows_.end(), recordLessThan);
++            std::sort(sorted_visible_rows_.begin(), sorted_visible_rows_.end(), recordLessThan);
+ 
+-        // This causes the QItemSelectionModel to create persistent indexes for
+-        // each row (instead of just storing the top left and bottom right.)
+-        // XXX - layoutChanged might be slow if the user has 100 k rows selected,
+-        // but then again other things in the GUI with multi-select are probably
+-        // slow then too. We could use resetModel in such a case.
+-        emit layoutAboutToBeChanged(QList<QPersistentModelIndex>(), QAbstractItemModel::VerticalSortHint);
+-        QModelIndexList oldIndexes = persistentIndexList();
+-        visible_rows_.resize(0);
+-        number_to_row_.fill(0);
+-        aggregation_key_row_.clear();
+-        foreach (PacketListRecord *record, sorted_visible_rows_) {
+-            updateVisibleRows(record);
+-        }
+-        QModelIndexList newIndexes;
+-        for (const auto &oldIdx : oldIndexes) {
+-            PacketListRecord *record = static_cast<PacketListRecord*>(oldIdx.internalPointer());
+-            if (!record)
+-                continue;
+-            int row = visibleIndexOf(record->frameData());
+-            newIndexes.append(createIndex(row, oldIdx.column(), record));
+-        }
+-        changePersistentIndexList(oldIndexes, newIndexes);
+-        emit layoutChanged(QList<QPersistentModelIndex>(), QAbstractItemModel::VerticalSortHint);
++            // This causes the QItemSelectionModel to create persistent indexes for
++            // each row (instead of just storing the top left and bottom right.)
++            // XXX - layoutChanged might be slow if the user has 100 k rows selected,
++            // but then again other things in the GUI with multi-select are probably
++            // slow then too. We could use resetModel in such a case.
++            emit layoutAboutToBeChanged(QList<QPersistentModelIndex>(), QAbstractItemModel::VerticalSortHint);
++            QModelIndexList oldIndexes = persistentIndexList();
++            visible_rows_.resize(0);
++            number_to_row_.fill(0);
++            aggregation_key_row_.clear();
++            foreach (PacketListRecord *record, sorted_visible_rows_) {
++                updateVisibleRows(record);
++            }
++            QModelIndexList newIndexes;
++            for (const auto &oldIdx : oldIndexes) {
++                PacketListRecord *record = static_cast<PacketListRecord*>(oldIdx.internalPointer());
++                if (!record)
++                    continue;
++                int row = visibleIndexOf(record->frameData());
++                newIndexes.append(createIndex(row, oldIdx.column(), record));
++            }
++            changePersistentIndexList(oldIndexes, newIndexes);
++            emit layoutChanged(QList<QPersistentModelIndex>(), QAbstractItemModel::VerticalSortHint);
+ 
+-    } catch (const SortAbort& e) {
+-        mainApp->pushStatus(MainApplication::TemporaryStatus, e.what());
++        } catch (const SortAbort& e) {
++            emit statusMessage(QString::fromUtf8(e.what()));
++        }
+     }
+ 
+-    if (progress_frame_ != nullptr) {
+-        progress_frame_->hide();
+-        disconnect(progress_frame_, &ProgressFrame::stopLoading,
+-                   this, &PacketListProxyModel::stopSorting);
+-    }
+-    sort_cap_file_->read_lock = false;
+-
+     // Using layoutChanged keeps the current selection but does not necessarily
+     // scroll to it if it is not visible. If we have a single current frame we
+     // can scroll to it. It's harder to determine what to do for multi-select.
+@@ -630,12 +622,12 @@ bool PacketListProxyModel::recordLessThan(PacketListRecord *r1, PacketListRecord
+     comps_++;
+ 
+     if (busy_timer_.elapsed() > busy_timeout_) {
+-        if (progress_frame_) {
+-            progress_frame_->setValue(static_cast<int>(comps_/exp_comps_ * 100));
++        if (sorting_model_ && exp_comps_ > 0.0) {
++            emit sorting_model_->sortProgress(static_cast<int>(comps_ / exp_comps_ * 100));
+         }
+         // What's the least amount of processing that we can do which will draw
+         // the busy indicator?
+-        mainApp->processEvents(QEventLoop::ExcludeSocketNotifiers, 1);
++        QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers, 1);
+         if (stop_flag_) {
+             throw SortAbort("Sorting aborted");
+         }
+diff --git a/ui/qt/models/packet_list_proxy_model.h b/ui/qt/models/packet_list_proxy_model.h
+index 417d62746f..3d4e741609 100644
+--- a/ui/qt/models/packet_list_proxy_model.h
++++ b/ui/qt/models/packet_list_proxy_model.h
+@@ -23,7 +23,6 @@
+ class QElapsedTimer;
+ class PacketListModel;
+ class PacketListRecord;
+-class ProgressFrame;
+ 
+ /**
+  * @brief A proxy model exposing the packets of a PacketListModel that pass
+@@ -199,6 +198,30 @@ signals:
+      */
+     void bgColorizationProgress(int first, int last);
+ 
++    /**
++     * @brief Signal emitted when a temporary status message should be shown.
++     * @param message Human-readable status text.
++     */
++    void statusMessage(const QString &message);
++
++    /**
++     * @brief Signal emitted when a column sort starts.
++     * @param message Busy description for progress UI.
++     * @param stop_flag Pointer to the abort flag that the UI may set.
++     */
++    void sortStarted(const QString &message, bool *stop_flag);
++
++    /**
++     * @brief Signal emitted periodically during a long column sort.
++     * @param percent Estimated completion percentage (0..100).
++     */
++    void sortProgress(int percent);
++
++    /**
++     * @brief Signal emitted when a column sort completes or is aborted.
++     */
++    void sortFinished();
++
+ public slots:
+     /**
+      * @brief Sorts the model based on the specified column.
+@@ -309,8 +332,8 @@ private:
+     /** Flag used to signal stopping a long-running operation. */
+     static bool stop_flag_;
+ 
+-    /** Pointer to the frame displaying progress. */
+-    static ProgressFrame *progress_frame_;
++    /** Active proxy instance during std::sort() so progress signals can be emitted. */
++    static PacketListProxyModel *sorting_model_;
+ 
+     /** The expected number of comparisons during sorting. */
+     static double exp_comps_;
+diff --git a/ui/qt/models/proto_tree_model.cpp b/ui/qt/models/proto_tree_model.cpp
+index 39c5685b91..82cc747bb6 100644
+--- a/ui/qt/models/proto_tree_model.cpp
++++ b/ui/qt/models/proto_tree_model.cpp
+@@ -11,15 +11,8 @@
+ 
+ #include <epan/expert.h>
+ #include <epan/prefs.h>
+-#include <wsutil/wslog.h>
+ 
+-#include <ui/qt/utils/color_utils.h>
+-#include <ui/qt/utils/coloring_rule_utils.h>
+-#include <ui/qt/utils/theme_manager.h>
+-
+-#include <QApplication>
+-#include <QPalette>
+-#include <QFont>
++#include <utility>
+ 
+ // To do:
+ // - Add ProtoTreeDelegate
+@@ -36,18 +29,27 @@ ProtoTreeModel::~ProtoTreeModel()
+     delete root_node_;
+ }
+ 
++void ProtoTreeModel::setStyleCallback(StyleCallback callback)
++{
++    style_callback_ = std::move(callback);
++}
++
+ Qt::ItemFlags ProtoTreeModel::flags(const QModelIndex &index) const
+ {
+     Qt::ItemFlags item_flags = QAbstractItemModel::flags(index);
+-    if (rowCount(index) < 1) {
++    if (index.isValid() && rowCount(index) < 1) {
+         item_flags |= Qt::ItemNeverHasChildren;
+     }
+ 
+     return item_flags;
+ }
+ 
+-QModelIndex ProtoTreeModel::index(int row, int, const QModelIndex &parent) const
++QModelIndex ProtoTreeModel::index(int row, int column, const QModelIndex &parent) const
+ {
++    if (!hasIndex(row, column, parent)) {
++        return QModelIndex();
++    }
++
+     ProtoNode *parent_node = root_node_;
+ 
+     if (parent.isValid()) {
+@@ -55,7 +57,7 @@ QModelIndex ProtoTreeModel::index(int row, int, const QModelIndex &parent) const
+         parent_node = protoNodeFromIndex(parent);
+     }
+ 
+-    if (! parent_node->isValid())
++    if (!parent_node || !parent_node->isValid())
+         return QModelIndex();
+ 
+     ProtoNode *child = parent_node->child(row);
+@@ -71,16 +73,23 @@ QModelIndex ProtoTreeModel::parent(const QModelIndex &index) const
+     if (!index.isValid())
+         return QModelIndex();
+ 
+-    ProtoNode *parent_node = protoNodeFromIndex(index)->parentNode();
+-    return indexFromProtoNode(parent_node);
++    ProtoNode *node = protoNodeFromIndex(index);
++    if (!node)
++        return QModelIndex();
++
++    return indexFromProtoNode(node->parentNode());
+ }
+ 
+ int ProtoTreeModel::rowCount(const QModelIndex &parent) const
+ {
++    if (parent.column() > 0)
++        return 0;
++
+     if (parent.isValid()) {
+-        return protoNodeFromIndex(parent)->childrenCount();
++        ProtoNode *node = protoNodeFromIndex(parent);
++        return node ? node->childrenCount() : 0;
+     }
+-    return root_node_->childrenCount();
++    return root_node_ ? root_node_->childrenCount() : 0;
+ }
+ 
+ // The QItemDelegate documentation says
+@@ -130,67 +139,13 @@ QVariant ProtoTreeModel::data(const QModelIndex &index, int role) const
+     case Qt::DisplayRole:
+         return index_node->labelText();
+     case Qt::BackgroundRole:
+-    {
+-        switch(finfo.flag(PI_SEVERITY_MASK)) {
+-        case(0):
+-            break;
+-        case(PI_COMMENT):
+-            return ThemeManager::instance()->color(ThemeManager::ExpertComment);
+-        case(PI_CHAT):
+-            return ThemeManager::instance()->color(ThemeManager::ExpertChat);
+-        case(PI_NOTE):
+-            return ThemeManager::instance()->color(ThemeManager::ExpertNote);
+-        case(PI_WARN):
+-            return ThemeManager::instance()->color(ThemeManager::ExpertWarn);
+-        case(PI_ERROR):
+-            return ThemeManager::instance()->color(ThemeManager::ExpertError);
+-        default:
+-            ws_warning("Unhandled severity flag: %u", finfo.flag(PI_SEVERITY_MASK));
+-        }
+-        if (finfo.headerInfo().type == FT_PROTOCOL) {
+-            if (QApplication::palette().window() == QApplication::palette().base()) {
+-                return QApplication::palette().alternateBase();
+-            }
+-            return QApplication::palette().window();
+-        }
+-        return QApplication::palette().base();
+-    }
+     case Qt::ForegroundRole:
+-    {
+-        if (finfo.flag(PI_SEVERITY_MASK)) {
+-            return ThemeManager::instance()->color(ThemeManager::ExpertForeground);
+-        }
+-        if (finfo.isLink()) {
+-            return ColorUtils::themeLinkBrush();
+-        }
+-        if (ColoringRuleUtils::isDisabledEntryItem(index_node)) {
+-            return ColorUtils::disabledForeground();
+-        }
+-        if (finfo.headerInfo().type == FT_PROTOCOL) {
+-            return QApplication::palette().windowText();
+-        }
+-        return QApplication::palette().text();
+-    }
+     case Qt::FontRole:
+-        if (finfo.isLink()) {
+-            QFont font;
+-            font.setUnderline(true);
+-            return font;
+-        }
+-        if (ColoringRuleUtils::isDisabledEntryItem(index_node)) {
+-            QFont font;
+-            font.setItalic(true);
+-            return font;
+-        }
+-        break;
+     case ColoringRuleEntryRole:
+-    {
+-        ColoringRuleEntry entry;
+-        if (ColoringRuleUtils::entryForNode(index_node, &entry)) {
+-            return QVariant::fromValue(entry);
++        if (style_callback_) {
++            return style_callback_(index_node, finfo, role);
+         }
+         break;
+-    }
+     default:
+         break;
+     }
+@@ -204,12 +159,6 @@ void ProtoTreeModel::setRootNode(proto_node *root_node)
+     delete root_node_;
+     root_node_ = new ProtoNode(root_node);
+     endResetModel();
+-    if (!root_node) return;
+-
+-    int row_count = root_node_->childrenCount();
+-    if (row_count < 1) return;
+-    beginInsertRows(QModelIndex(), 0, row_count - 1);
+-    endInsertRows();
+ }
+ 
+ ProtoNode* ProtoTreeModel::protoNodeFromIndex(const QModelIndex &index) const
+@@ -254,14 +203,15 @@ bool ProtoTreeModel::foreachFindHfid(ProtoNode *node, void *find_hfid_ptr)
+     return false;
+ }
+ 
+-QModelIndex ProtoTreeModel::findFirstHfid(int hf_id)
++QModelIndex ProtoTreeModel::findFirstHfid(int hf_id) const
+ {
+     if (!root_node_ || hf_id < 0) return QModelIndex();
+ 
+     struct find_hfid_ find_hfid;
+     find_hfid.hfid = hf_id;
++    find_hfid.node = nullptr;
+ 
+-    if (foreachFindHfid(root_node_, &find_hfid) && find_hfid.node->isValid()) {
++    if (foreachFindHfid(root_node_, &find_hfid) && find_hfid.node && find_hfid.node->isValid()) {
+         return indexFromProtoNode(find_hfid.node);
+     }
+     return QModelIndex();
+@@ -289,7 +239,7 @@ bool ProtoTreeModel::foreachFindField(ProtoNode *node, void *find_finfo_ptr)
+     return false;
+ }
+ 
+-QModelIndex ProtoTreeModel::findFieldInformation(FieldInformation *finfo)
++QModelIndex ProtoTreeModel::findFieldInformation(FieldInformation *finfo) const
+ {
+     if (!root_node_ || !finfo) return QModelIndex();
+     field_info * fi = finfo->fieldInfo();
+@@ -297,8 +247,9 @@ QModelIndex ProtoTreeModel::findFieldInformation(FieldInformation *finfo)
+ 
+     struct find_field_info_ find_finfo;
+     find_finfo.fi = fi;
++    find_finfo.node = nullptr;
+ 
+-    if (foreachFindField(root_node_, &find_finfo) && find_finfo.node->isValid()) {
++    if (foreachFindField(root_node_, &find_finfo) && find_finfo.node && find_finfo.node->isValid()) {
+         return indexFromProtoNode(find_finfo.node);
+     }
+     return QModelIndex();
+diff --git a/ui/qt/models/proto_tree_model.h b/ui/qt/models/proto_tree_model.h
+index 1b7d516315..9a297a02fb 100644
+--- a/ui/qt/models/proto_tree_model.h
++++ b/ui/qt/models/proto_tree_model.h
+@@ -13,6 +13,8 @@
+ #include <ui/qt/utils/field_information.h>
+ #include <ui/qt/utils/proto_node.h>
+ 
++#include <functional>
++
+ #include <QAbstractItemModel>
+ #include <QModelIndex>
+ 
+@@ -35,6 +37,21 @@ public:
+         ColoringRuleEntryRole = Qt::UserRole,
+     };
+ 
++    /**
++     * @brief Callback providing frontend-specific visual/metadata roles
++     *        (Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole, and
++     *        ColoringRuleEntryRole) so ProtoTreeModel stays pure QtCore.
++     */
++    using StyleCallback = std::function<QVariant(const ProtoNode *, const FieldInformation &, int role)>;
++
++    /**
++     * @brief Installs a callback supplying presentation roles for tree nodes.
++     * @param callback Callable returning role data, or empty to clear.
++     * @note Install before populating the model, or trigger a view repaint if
++     *       replaced while a tree is already displayed.
++     */
++    void setStyleCallback(StyleCallback callback);
++
+     /**
+      * @brief Constructs an empty ProtoTreeModel with no root node.
+      * @param parent Optional parent QObject.
+@@ -119,17 +136,18 @@ public:
+      * @param hf_id Wireshark header-field ID (hf_register_info index) to find.
+      * @return Model index of the first matching node, or an invalid index if not found.
+      */
+-    QModelIndex findFirstHfid(int hf_id);
++    QModelIndex findFirstHfid(int hf_id) const;
+ 
+     /**
+      * @brief Searches the tree for the node that corresponds to the given FieldInformation.
+      * @param finfo FieldInformation instance to locate.
+      * @return Model index of the matching node, or an invalid index if not found.
+      */
+-    QModelIndex findFieldInformation(FieldInformation *finfo);
++    QModelIndex findFieldInformation(FieldInformation *finfo) const;
+ 
+ private:
+     ProtoNode *root_node_; /**< Root of the proto_node tree currently exposed by this model. */
++    StyleCallback style_callback_; /**< Optional presentation callback for visual/metadata roles. */
+ 
+     /**
+      * @brief ProtoNode::foreachNode callback that stops iteration when a node
+diff --git a/ui/qt/utils/field_information.cpp b/ui/qt/utils/field_information.cpp
+index 5c4cf20cb8..9e35fc71ad 100644
+--- a/ui/qt/utils/field_information.cpp
++++ b/ui/qt/utils/field_information.cpp
+@@ -115,7 +115,7 @@ bool FieldInformation::tvbContains(FieldInformation *child)
+     return false;
+ }
+ 
+-unsigned FieldInformation::flag(unsigned mask)
++unsigned FieldInformation::flag(unsigned mask) const
+ {
+     if (fi_) {
+         return FI_GET_FLAG(fi_, mask);
+diff --git a/ui/qt/utils/field_information.h b/ui/qt/utils/field_information.h
+index fabe60b24e..5ae263fe60 100644
+--- a/ui/qt/utils/field_information.h
++++ b/ui/qt/utils/field_information.h
+@@ -15,7 +15,7 @@
+ #include <epan/proto.h>
+ 
+ #include <ui/qt/utils/proto_node.h>
+-#include "data_printer.h"
++#include "idata_printable.h"
+ 
+ #include <QObject>
+ 
+@@ -132,7 +132,7 @@ public:
+      * @param mask The bitmask to apply to the field's flags.
+      * @return The flag value.
+      */
+-    unsigned flag(unsigned mask);
++    unsigned flag(unsigned mask) const;
+ 
+     /**
+      * @brief Retrieves the name of the module that registered this field.
