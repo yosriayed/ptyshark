@@ -28,7 +28,9 @@ function main(app) {
     app.press("Left");  // back to Categories
     app.press("Down");  // Packet Coloring
     app.expectText("Packet Coloring");
+    app.expectText("● Auto (Match Theme)");
     app.press("Right"); // enter Coloring options
+    app.press("Down");  // Dark (Adapted)
     app.press("Down");  // Text (Syntax)
     app.expectText("● Text (Syntax)");
     app.captureText("settings-coloring.txt");
@@ -36,8 +38,8 @@ function main(app) {
     app.press("2");
     app.press("S");
     app.expectText("Packet Coloring");
-    app.press("R");     // Reset All -> Dark
-    app.expectText("● Dark (Adapted)");
+    app.press("R");     // Reset All -> Auto
+    app.expectText("● Auto (Match Theme)");
     app.press("Escape");
     app.expectText("Frame 1:");
 
@@ -144,7 +146,7 @@ function main(app) {
     app.clickText("Text (Syntax)");
     app.expectText("● Text (Syntax)");
     app.clickText("Reset All");
-    app.expectText("● Dark (Adapted)");
+    app.expectText("● Auto (Match Theme)");
     app.press("Escape");
     app.expectText("Frame 1:");
     app.clickText("Shift+→ Follow");

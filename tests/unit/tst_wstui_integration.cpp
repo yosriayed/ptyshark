@@ -174,15 +174,39 @@ private slots:
         auto *model = controller_->packets();
         auto *settings = controller_->settings();
 
+        // Auto mode follows the active UI theme: Dark on WS Dark, Classic on WS Light, ANSI on Terminal.
+        settings->setTheme(Wstui::ThemeId::WiresharkDark);
+        settings->applyCliColorMode(Wstui::ColorMode::Auto);
+        QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#2b3f20"));
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#cff3a5"));
+
+        settings->setTheme(Wstui::ThemeId::WiresharkLight);
+        QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#e4ffc7"));
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#12272e"));
+
+        settings->setTheme(Wstui::ThemeId::Terminal);
+        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
+
+        // Text mode adapts to Terminal (ansi:*) and WS Light (dark readable foreground) vs WS Dark (pastel).
+        settings->applyCliColorMode(Wstui::ColorMode::Text);
+        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
+
+        settings->setTheme(Wstui::ThemeId::WiresharkLight);
+        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
+        QVERIFY(model->data(model->index(0, 0), Qt::ForegroundRole).toString() != QStringLiteral("#cff3a5"));
+
+        settings->setTheme(Wstui::ThemeId::WiresharkDark);
+        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#cff3a5"));
+
+        // Explicit Dark / Classic / Off overrides
         settings->applyCliColorMode(Wstui::ColorMode::Dark);
         const QString darkBg1 = model->data(model->index(0, 0), Qt::BackgroundRole).toString();
         const QString darkBg2 = model->data(model->index(0, 0), Qt::BackgroundRole).toString();
         QCOMPARE(darkBg1, QStringLiteral("#2b3f20"));
         QCOMPARE(darkBg2, darkBg1); // Cache hit matches
-
-        settings->applyCliColorMode(Wstui::ColorMode::Text);
-        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
-        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#cff3a5"));
 
         settings->applyCliColorMode(Wstui::ColorMode::Classic);
         QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#e4ffc7"));
@@ -191,7 +215,7 @@ private slots:
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QVERIFY(!model->data(model->index(0, 0), Qt::ForegroundRole).isValid());
 
-        settings->applyCliColorMode(Wstui::ColorMode::Dark);
+        settings->applyCliColorMode(Wstui::ColorMode::Auto);
         controller_->close();
     }
 

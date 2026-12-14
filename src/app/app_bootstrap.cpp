@@ -140,8 +140,8 @@ void addCommonCliOptions(QCommandLineParser &parser)
                       QStringLiteral("Initial display filter"),
                       QStringLiteral("expression")});
     parser.addOption({QStringLiteral("color-mode"),
-                      QStringLiteral("Packet coloring mode: dark (default), text, classic, off"),
-                      QStringLiteral("mode"), QStringLiteral("dark")});
+                      QStringLiteral("Packet coloring mode: auto (default), dark, text, classic, off"),
+                      QStringLiteral("mode"), QStringLiteral("auto")});
     parser.addOption({QStringLiteral("no-mouse"),
                       QStringLiteral("Disable mouse tracking to enable native terminal mouse text selection")});
     parser.addOption(
@@ -171,7 +171,7 @@ bool validateAndApplyColorMode(const QCommandLineParser &parser, CaptureControll
     const QString value = parser.value(QStringLiteral("color-mode"));
     const auto parsedMode = Wstui::colorModeFromKey(value);
     if (!parsedMode.has_value()) {
-        errorOut = QStringLiteral("Invalid --color-mode '%1' (expected dark, text, classic, or off)").arg(value);
+        errorOut = QStringLiteral("Invalid --color-mode '%1' (expected auto, dark, text, classic, or off)").arg(value);
         return false;
     }
     controller.settings()->applyCliColorMode(*parsedMode);

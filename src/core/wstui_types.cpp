@@ -7,6 +7,8 @@ namespace Wstui
 QString colorModeKey(ColorMode mode)
 {
     switch (mode) {
+    case ColorMode::Auto:
+        return QStringLiteral("auto");
     case ColorMode::Dark:
         return QStringLiteral("dark");
     case ColorMode::Text:
@@ -16,12 +18,14 @@ QString colorModeKey(ColorMode mode)
     case ColorMode::Off:
         return QStringLiteral("off");
     }
-    return QStringLiteral("dark");
+    return QStringLiteral("auto");
 }
 
 QString colorModeName(ColorMode mode)
 {
     switch (mode) {
+    case ColorMode::Auto:
+        return QStringLiteral("Auto");
     case ColorMode::Dark:
         return QStringLiteral("Dark");
     case ColorMode::Text:
@@ -31,12 +35,15 @@ QString colorModeName(ColorMode mode)
     case ColorMode::Off:
         return QStringLiteral("Off");
     }
-    return QStringLiteral("Dark");
+    return QStringLiteral("Auto");
 }
 
 std::optional<ColorMode> colorModeFromKey(QStringView key)
 {
     const QString normalized = key.toString().trimmed().toLower();
+    if (normalized == QLatin1String("auto")) {
+        return ColorMode::Auto;
+    }
     if (normalized == QLatin1String("dark")) {
         return ColorMode::Dark;
     }

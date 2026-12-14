@@ -41,16 +41,22 @@ Popup {
 
     readonly property var colorModes: [
         {
+            id: Wstui.ColorMode.Auto,
+            name: qsTr("Auto (Match Theme)"),
+            tagline: qsTr("Follows active UI theme"),
+            description: qsTr("Dark on WS Dark, Classic on Light, ANSI on Term.")
+        },
+        {
             id: Wstui.ColorMode.Dark,
             name: qsTr("Dark (Adapted)"),
-            tagline: qsTr("Tinted rows + pastel text"),
+            tagline: qsTr("Tinted rows, pastel text"),
             description: qsTr("Dark row tints with pastel text; alerts kept.")
         },
         {
             id: Wstui.ColorMode.Text,
             name: qsTr("Text (Syntax)"),
             tagline: qsTr("Colored text, clean bg"),
-            description: qsTr("Protocol syntax colors on a clean background.")
+            description: qsTr("Theme-aware syntax colors on a clean background.")
         },
         {
             id: Wstui.ColorMode.Classic,
@@ -120,7 +126,7 @@ Popup {
 
     function resetDefaults(): void {
         root.settings.theme = Wstui.ThemeId.WiresharkDark;
-        root.settings.colorMode = Wstui.ColorMode.Dark;
+        root.settings.colorMode = Wstui.ColorMode.Auto;
         root.layoutPresetSelected(Wstui.LayoutPreset.Auto);
     }
 
@@ -260,6 +266,8 @@ Popup {
                 textFormat: Text.PlainText
                 color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.accentCyan : Theme.textDim)
                 bold: optRow.selected
+                Layout.preferredWidth: 3
+                Layout.minimumWidth: 3
             }
 
             Text {
@@ -267,7 +275,8 @@ Popup {
                 textFormat: Text.PlainText
                 color: optRow.isHighlighted ? Theme.selectedFg : (optRow.selected ? Theme.title : Theme.textPrimary)
                 bold: optRow.selected
-                Layout.preferredWidth: 16
+                Layout.preferredWidth: 18
+                Layout.minimumWidth: 18
                 clip: true
             }
 
@@ -288,8 +297,8 @@ Popup {
     }
 
     anchors.centerIn: parent
-    width: Math.min(parent ? parent.width - 4 : 72, 72)
-    height: Math.min(parent ? parent.height - 4 : 15, 15)
+    width: Math.min(parent ? parent.width - 4 : 74, 74)
+    height: Math.min(parent ? parent.height - 4 : 16, 16)
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnOutsideClick
@@ -633,10 +642,10 @@ Popup {
                         Layout.fillWidth: true
                     }
 
-                    // Options list (4-row slot)
+                    // Options list (5-row slot)
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 4
+                        Layout.preferredHeight: 5
                         clip: true
 
                         // Category 0: UI Themes with inline palette swatches
@@ -671,6 +680,8 @@ Popup {
                                             textFormat: Text.PlainText
                                             color: themeRow.highlighted ? Theme.selectedFg : (themeRow.selected ? Theme.accentCyan : Theme.textDim)
                                             bold: themeRow.selected
+                                            Layout.preferredWidth: 3
+                                            Layout.minimumWidth: 3
                                         }
 
                                         Text {
