@@ -200,7 +200,13 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
                 "WIRESHARK_TUI_LOG": str(follow_log),
             },
         )
-        scenario_result = json.loads((artifacts / "result.json").read_text(encoding="utf-8"))
+        result_path = artifacts / "result.json"
+        self.assertTrue(
+            result_path.exists(),
+            f"Runner exited without writing result.json (rc={scenario.returncode}):\n"
+            f"stdout:\n{scenario.stdout}\nstderr:\n{scenario.stderr}",
+        )
+        scenario_result = json.loads(result_path.read_text(encoding="utf-8"))
         self.assertEqual(scenario.returncode, 0, scenario_result)
         self.assertEqual(scenario_result["status"], "passed", scenario_result)
 

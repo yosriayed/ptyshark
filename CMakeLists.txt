@@ -260,7 +260,6 @@ file(WRITE "${CMAKE_BINARY_DIR}/wstui_qml_import_paths.txt" "${_wstui_export_qml
 list(APPEND wireshark_tui_qml_args DEPENDENCIES ${_wireshark_tui_qml_deps})
 
 set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-set_source_files_properties(src/qml/themes/Base.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(wstui_core
     URI WiresharkTerminal
     SOURCES
