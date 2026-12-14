@@ -598,5 +598,7 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             LABELS Demo
             ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/demo"
         )
+        # Allow headroom for agg resvg GIF encoding after the virtual-clock capture completes.
+        set_tests_properties(wstui_demo PROPERTIES TIMEOUT 120)
     endif()
 endif()
