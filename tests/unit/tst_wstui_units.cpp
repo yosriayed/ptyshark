@@ -8,6 +8,7 @@
 #include <QtTest/QtTest>
 
 #include <QmlTui/Core/Primitives/Color.h>
+#include <QmlTui/Core/Primitives/TerminalCapabilities.h>
 #include <QmlTui/Core/Primitives/TextGridBuffer.h>
 
 #include "models/file_browser_model.h"
@@ -227,6 +228,66 @@ private slots:
         store4.load();
         QCOMPARE(store4.theme(), Wstui::ThemeId::Terminal);
         QCOMPARE(store4.colorMode(), Wstui::ColorMode::Auto);
+    }
+
+    void testResolveTerminalSelectedFg()
+    {
+        TuiPacketColorizer colorizer;
+        SettingsStore store(&colorizer);
+
+        auto makeCaps = [](const char *bgHex, const char *blackHex, const char *blueHex, const char *brightWhiteHex,
+                           qmltui::ColorDepth depth = qmltui::ColorDepth::TrueColor) {
+            qmltui::TerminalCapabilities caps;
+            caps.colorDepth = depth;
+            if (bgHex) {
+                caps.defaultBackgroundColor = qmltui::Color::fromString(QLatin1String(bgHex));
+            }
+            if (blackHex) {
+                caps.ansiPalette[0] = qmltui::Color::fromString(QLatin1String(blackHex));
+            }
+            if (blueHex) {
+                caps.ansiPalette[4] = qmltui::Color::fromString(QLatin1String(blueHex));
+            }
+            if (brightWhiteHex) {
+                caps.ansiPalette[15] = qmltui::Color::fromString(QLatin1String(brightWhiteHex));
+            }
+            return caps;
+        };
+
+        const auto ansiBlack = qmltui::Color::fromAnsiIndex(0);
+        const auto ansiBrightWhite = qmltui::Color::fromAnsiIndex(15);
+
+        // Unreported OSC 4 palette falls back to ansi:brightwhite.
+        QCOMPARE(store.resolveTerminalSelectedFg(qmltui::TerminalCapabilities{}), ansiBrightWhite);
+
+        // Pastel-blue dark themes prefer pure ansi:black (>= 4.5:1 WCAG AA).
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps("#1a1b26", "#15161e", "#7aa2f7", "#c0caf5")),
+                 ansiBlack); // Tokyo Night
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps("#282a36", "#21222c", "#bd93f9", "#ffffff")),
+                 ansiBlack); // Dracula
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps("#1f1f28", "#090618", "#7e9cd8", "#dcd7ba")),
+                 ansiBlack); // Kanagawa
+
+        // Deep-blue themes prefer pure ansi:brightwhite.
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps("#191724", "#26233a", "#31748f", "#e0def4")),
+                 ansiBrightWhite); // Rose Pine
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps("#000000", "#000000", "#0000ee", "#ffffff")),
+                 ansiBrightWhite); // Classic xterm
+
+        // When neither ANSI token meets WCAG AA (4.5:1), use host OSC 11 bg on 256/truecolor
+        // if it yields stronger contrast, but keep pure ANSI on 16-color terminals.
+        const auto catMocha = makeCaps("#1e1e2e", "#45475a", "#89b4fa", "#a6adc8", qmltui::ColorDepth::TrueColor);
+        QCOMPARE(store.resolveTerminalSelectedFg(catMocha), qmltui::Color::fromString(QStringLiteral("#1e1e2e")));
+
+        const auto catMocha16 = makeCaps("#1e1e2e", "#45475a", "#89b4fa", "#a6adc8", qmltui::ColorDepth::Basic16);
+        QCOMPARE(store.resolveTerminalSelectedFg(catMocha16), ansiBlack);
+
+        const auto catLatte = makeCaps("#eff1f5", "#5c5f77", "#1e66f5", "#bcc0cc", qmltui::ColorDepth::TrueColor);
+        QCOMPARE(store.resolveTerminalSelectedFg(catLatte), qmltui::Color::fromString(QStringLiteral("#eff1f5")));
+
+        // Partial OSC 4 reply (only ansi:blue reported) falls back cleanly via WCAG midpoint.
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps(nullptr, nullptr, "#7aa2f7", nullptr)), ansiBlack);
+        QCOMPARE(store.resolveTerminalSelectedFg(makeCaps(nullptr, nullptr, "#0000ee", nullptr)), ansiBrightWhite);
     }
 
     void testTrafficTelemetryFormatting()

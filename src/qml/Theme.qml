@@ -17,6 +17,7 @@ QtObject {
 
     property int defaultTheme: root.themes[0].themeId
     property int currentTheme: root.defaultTheme
+    property color terminalSelectedFg: "ansi:brightwhite"
 
     readonly property Base activePalette: {
         for (let i = 0; i < root.themes.length; ++i) {
@@ -45,7 +46,7 @@ QtObject {
     readonly property color title: root.activePalette.title
     readonly property color hiFg: root.activePalette.hiFg
     readonly property color selectedBg: root.activePalette.selectedBg
-    readonly property color selectedFg: root.activePalette.selectedFg
+    readonly property color selectedFg: root.activeThemeId === Wstui.ThemeId.Terminal ? root.terminalSelectedFg : root.activePalette.selectedFg
     readonly property color accentAmber: root.activePalette.accentAmber
     readonly property color accentGreen: root.activePalette.accentGreen
     readonly property color accentRed: root.activePalette.accentRed

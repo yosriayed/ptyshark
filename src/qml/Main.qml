@@ -23,6 +23,14 @@ Terminal {
 
     property string pendingGuardedAction: ""
     property string pendingGuardedLabel: ""
+    property bool terminalColorsQueried: false
+
+    function ensureTerminalColorsQueried(): void {
+        if (!root.terminalColorsQueried && root.settings.theme === Wstui.ThemeId.Terminal) {
+            root.terminalColorsQueried = true;
+            root.queryColors();
+        }
+    }
 
     function anyModalOpen(): bool {
         return root.interfaces.pickerOpen || settingsPopup.visible || followStreamPopup.visible || fileDialogPopup.visible || unsavedCapturePopup.visible || fieldActionPopup.visible || helpPopup.visible;
@@ -204,6 +212,7 @@ Terminal {
         workspaceDock.restoreSavedLayout();
         Qt.callLater(() => {
             workspaceDock.workspaceReady = true;
+            root.ensureTerminalColorsQueried();
             if (root.interfaces.pickerOpen) {
                 interfacePicker.openPicker();
             } else {
@@ -355,6 +364,12 @@ Terminal {
         target: Theme
         property: "currentTheme"
         value: root.settings.theme
+    }
+
+    Binding {
+        target: Theme
+        property: "terminalSelectedFg"
+        value: root.settings.resolveTerminalSelectedFg(root.capabilities)
     }
 
     Text {
@@ -646,6 +661,13 @@ Terminal {
         id: copyToast
         owner: followStreamPopup.visible ? followStreamPopup : (fieldActionPopup.visible ? fieldActionPopup : null)
         suppressed: settingsPopup.visible || root.interfaces.pickerOpen || fileDialogPopup.visible || unsavedCapturePopup.visible || helpPopup.visible
+    }
+
+    Connections {
+        target: root.settings
+        function onThemeChanged(): void {
+            Qt.callLater(root.ensureTerminalColorsQueried);
+        }
     }
 
     Connections {

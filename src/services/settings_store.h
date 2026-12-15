@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <QmlTui/Core/Primitives/Color.h>
+#include <QmlTui/Core/Primitives/TerminalCapabilities.h>
 
 #include "core/wstui_types.h"
 
@@ -41,6 +43,7 @@ public:
     Wstui::ThemeId theme() const { return theme_; }
     void setTheme(Wstui::ThemeId theme);
     Wstui::ThemeId defaultTheme() const { return Wstui::kDefaultTheme; }
+    Q_INVOKABLE qmltui::Color resolveTerminalSelectedFg(const qmltui::TerminalCapabilities &caps) const;
 
     Wstui::ColorMode colorMode() const;
     void setColorMode(Wstui::ColorMode mode);
