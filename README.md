@@ -106,22 +106,6 @@ ctest --test-dir build -L "WiresharkTUI|Unit" --output-on-failure
   cmake --build build-coverage --target coverage
   ```
 
-### IDE Setup (Qt Creator, VS Code & CLion)
-
-Open **`wireshark-tui`** directly — Wireshark is configured into a sub-build (`<build>/wireshark` by default) and imported via `Wireshark::TuiBridge`, so your IDE project tree, Git repository, `compile_commands.json` (`clangd`), `.qt/.qmlls.build.ini` (`qmlls`), targets, and CTest explorer stay focused on `wireshark-tui` only.
-
-- **Qt Creator**: **File → Open File or Project…** → select `<wireshark-tui>/CMakeLists.txt` (or click **Import Build From…** → `<wireshark-tui>/build` if you already ran `./scripts/build.sh`). Under **Projects → Run**, check **Run in terminal** so `wstui` gets a TTY.
-- **VS Code**: Open the `wireshark-tui` folder directly. CMake Tools, `clangd` (via `build/compile_commands.json`), `qmlls`, and Test Explorer work with default settings — no `cmake.sourceDirectory` override needed. Launch/debug interactive runs inside the integrated terminal (e.g. `"terminal": "integrated"` for CodeLLDB or `"console": "integratedTerminal"` for `cppdbg`).
-- **CLion**: Open `<wireshark-tui>/CMakeLists.txt` as a CMake project.
-
-**Useful CMake options for IDE development:**
-
-- **Reuse an existing Wireshark build** (skip compiling Wireshark dissectors across kits/build dirs):
-  `-DWIRESHARK_BUILD_DIR=/path/to/existing/wireshark-build`
-- **Point at a specific Wireshark checkout or ref**:
-  `-DWIRESHARK_SOURCE_DIR=/path/to/wireshark` (defaults to `../wireshark`, `third_party/wireshark`, or auto-cloning from `versions.env`), or override `-DWIRESHARK_GIT_TAG=<tag-or-sha>` when auto-fetching from upstream Wireshark (`>= 4.7`).
-- **Actively editing Wireshark alongside `wstui`**: build the `wstui_wireshark_rebuild` target on demand, or set `-DWSTUI_ALWAYS_BUILD_WIRESHARK=ON`.
-
 ### Packaging a Self-Contained Release Tarball
 
 ```sh
