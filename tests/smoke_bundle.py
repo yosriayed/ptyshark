@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import os
 import pty
+import re
 import select
 import struct
 import subprocess
@@ -25,6 +26,14 @@ STRIPPED_ENV_KEYS = {
 }
 
 FORBIDDEN_LIBS = ("Qt6Gui", "Qt6Widgets", "Qt6Test", "QtGui", "QtWidgets", "QtTest", "QmlTuiRunner")
+ANSI_CURSOR_RE = re.compile(rb"\x1b\[[0-9;]*[HfC]")
+ANSI_OTHER_RE = re.compile(rb"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~])")
+
+
+def visible_text(raw: bytes) -> bytes:
+    # TerminalDefault skips default-background space cells via cursor moves
+    # (e.g. "Wireshark\x1b[1;14HTUI"), so turn cursor jumps into spaces before stripping SGR/OSC.
+    return ANSI_OTHER_RE.sub(b"", ANSI_CURSOR_RE.sub(b" ", raw))
 
 
 def clean_env(home: Path) -> dict[str, str]:
@@ -81,7 +90,7 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
         deadline = time.time() + 10.0
         while time.time() < deadline:
             drain(0.05)
-            if b"\x1b[?1049h" in output and b"Wireshark TUI" in output:
+            if b"\x1b[?1049h" in output and b"Wireshark TUI" in visible_text(bytes(output)):
                 started = True
                 break
             if proc.poll() is not None:
