@@ -38,8 +38,10 @@ if(WIN32)
     endif()
 
     if(WS_DATA_DIR AND IS_DIRECTORY "${WS_DATA_DIR}")
-        set(_dest_data "${DEST_RUN_DIR}/share/wireshark")
-        file(MAKE_DIRECTORY "${_dest_data}")
+        # On Windows without ui.lib next to the executable (outside Wireshark's
+        # own build tree and in installed layouts), get_datafile_dir() returns
+        # progfile_dir directly rather than <progfile_dir>/share/wireshark.
+        set(_dest_data "${DEST_RUN_DIR}")
         foreach(_entry IN ITEMS
             coloring_rules.jsonc colorfilters wka cfilters dfilters dmacros
             smi_modules ipmap.html diameter dtds json profiles protobuf
@@ -50,15 +52,22 @@ if(WIN32)
                     execute_process(
                         COMMAND "${CMAKE_COMMAND}" -E copy_directory
                             "${WS_DATA_DIR}/${_entry}" "${_dest_data}/${_entry}"
+                        RESULT_VARIABLE _rc
                     )
                 else()
                     execute_process(
                         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                             "${WS_DATA_DIR}/${_entry}" "${_dest_data}/${_entry}"
+                        RESULT_VARIABLE _rc
                     )
+                endif()
+                if(NOT _rc EQUAL 0)
+                    message(FATAL_ERROR "Failed to copy ${WS_DATA_DIR}/${_entry} to ${_dest_data}/${_entry}")
                 endif()
             endif()
         endforeach()
+    elseif(WS_DATA_DIR)
+        message(FATAL_ERROR "Wireshark runtime data directory not found: ${WS_DATA_DIR}")
     endif()
 else()
     if(WS_DUMPCAP_FILE AND EXISTS "${WS_DUMPCAP_FILE}")

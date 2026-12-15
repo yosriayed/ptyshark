@@ -535,6 +535,12 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
     _wstui_configure_rpath(tst_wstui_integration)
     add_test(NAME tst_wstui_integration COMMAND tst_wstui_integration)
     set_tests_properties(tst_wstui_integration PROPERTIES TIMEOUT 60 LABELS Unit)
+    if(WIN32)
+        # Prevent QPlainTestLogger from routing piped CTest output to OutputDebugStringA on Windows.
+        set_tests_properties(tst_wstui_units tst_wstui_integration PROPERTIES
+            ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1"
+        )
+    endif()
 
     # Test-only harness executable (--inspect/--exercise/--benchmark + QmlTui::Runner)
     set(WIRESHARK_TUI_HARNESS_SRC
