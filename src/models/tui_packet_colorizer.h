@@ -49,8 +49,8 @@ private:
     const CachedStyle &resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB, int fgR, int fgG, int fgB) const;
 
     QPointer<PacketListModel> model_;
-    Wstui::ColorMode color_mode_ = Wstui::ColorMode::Auto;
-    Wstui::ThemeId theme_ = Wstui::ThemeId::WiresharkDark;
+    Wstui::ColorMode color_mode_ = Wstui::kDefaultColorMode;
+    Wstui::ThemeId theme_ = Wstui::kDefaultTheme;
     QVariant marked_bg_;
     QVariant marked_fg_;
     QVariant ignored_bg_;

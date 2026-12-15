@@ -281,26 +281,31 @@ TuiPacketColorizer::TuiPacketColorizer(QObject *parent) : QObject(parent)
 
 void TuiPacketColorizer::updateThemeRowStyles()
 {
-    switch (theme_) {
-    case Wstui::ThemeId::WiresharkLight:
-        marked_bg_ = QStringLiteral("#d0d7de");
-        marked_fg_ = QStringLiteral("#1f2328");
-        ignored_bg_ = QStringLiteral("#f0f3f6");
-        ignored_fg_ = QStringLiteral("#6e7781");
-        break;
-    case Wstui::ThemeId::Terminal:
-        marked_bg_ = QStringLiteral("ansi:brightblack");
-        marked_fg_ = QStringLiteral("ansi:brightwhite");
-        ignored_bg_ = QVariant();
-        ignored_fg_ = QStringLiteral("ansi:brightblack");
-        break;
-    case Wstui::ThemeId::WiresharkDark:
-    default:
-        marked_bg_ = QStringLiteral("#404040");
-        marked_fg_ = QStringLiteral("#ffffff");
-        ignored_bg_ = QStringLiteral("#202020");
-        ignored_fg_ = QStringLiteral("#888888");
-        break;
+    auto apply = [this](Wstui::ThemeId theme) -> bool {
+        switch (theme) {
+        case Wstui::ThemeId::WiresharkLight:
+            marked_bg_ = QStringLiteral("#d0d7de");
+            marked_fg_ = QStringLiteral("#1f2328");
+            ignored_bg_ = QStringLiteral("#f0f3f6");
+            ignored_fg_ = QStringLiteral("#6e7781");
+            return true;
+        case Wstui::ThemeId::WiresharkDark:
+            marked_bg_ = QStringLiteral("#404040");
+            marked_fg_ = QStringLiteral("#ffffff");
+            ignored_bg_ = QStringLiteral("#202020");
+            ignored_fg_ = QStringLiteral("#888888");
+            return true;
+        case Wstui::ThemeId::Terminal:
+            marked_bg_ = QStringLiteral("ansi:brightblack");
+            marked_fg_ = QStringLiteral("ansi:brightwhite");
+            ignored_bg_ = QVariant();
+            ignored_fg_ = QStringLiteral("ansi:brightblack");
+            return true;
+        }
+        return false;
+    };
+    if (!apply(theme_)) {
+        apply(Wstui::kDefaultTheme);
     }
 }
 

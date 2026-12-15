@@ -10,12 +10,13 @@ QtObject {
     id: root
 
     readonly property list<Base> themes: [
+        TerminalDefault {},
         WiresharkDark {},
-        WiresharkLight {},
-        TerminalDefault {}
+        WiresharkLight {}
     ]
 
-    property int currentTheme: Wstui.ThemeId.WiresharkDark
+    property int defaultTheme: root.themes[0].themeId
+    property int currentTheme: root.defaultTheme
 
     readonly property Base activePalette: {
         for (let i = 0; i < root.themes.length; ++i) {
@@ -23,10 +24,15 @@ QtObject {
                 return root.themes[i];
             }
         }
+        for (let i = 0; i < root.themes.length; ++i) {
+            if (root.themes[i].themeId === root.defaultTheme) {
+                return root.themes[i];
+            }
+        }
         return root.themes[0];
     }
 
-    readonly property int activeThemeId: root.activePalette ? root.activePalette.themeId : Wstui.ThemeId.WiresharkDark
+    readonly property int activeThemeId: root.activePalette.themeId
     readonly property string currentThemeName: root.activePalette ? root.activePalette.name : ""
     readonly property string currentThemeDescription: root.activePalette ? root.activePalette.description : ""
 

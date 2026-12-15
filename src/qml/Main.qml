@@ -241,7 +241,7 @@ Terminal {
         const textActive = root.anyTextBarActive();
 
         if (event.key === Qt.Key_0 && alt && !ctrl && !textActive) {
-            workspaceDock.applyLayoutPreset(Wstui.LayoutPreset.Auto);
+            workspaceDock.applyLayoutPreset(root.settings.defaultLayoutPreset);
             root.controller.report(qsTr("Layout reset to Auto (default)"));
         } else if (alt) {
             return;
@@ -343,6 +343,12 @@ Terminal {
             return;
         }
         event.accepted = true;
+    }
+
+    Binding {
+        target: Theme
+        property: "defaultTheme"
+        value: root.settings.defaultTheme
     }
 
     Binding {

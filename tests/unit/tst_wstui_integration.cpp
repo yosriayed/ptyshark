@@ -190,7 +190,13 @@ private slots:
         auto *model = controller_->packets();
         auto *settings = controller_->settings();
 
-        // Auto mode follows the active UI theme: Dark on WS Dark, Classic on WS Light, ANSI on Terminal.
+        // Default theme is Terminal Default with Auto coloring (native ansi:* palette).
+        QCOMPARE(settings->theme(), Wstui::ThemeId::Terminal);
+        QCOMPARE(settings->colorMode(), Wstui::ColorMode::Auto);
+        QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
+        QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
+
+        // Auto mode follows the active UI theme: ANSI on Terminal, Dark on WS Dark, Classic on WS Light.
         settings->setTheme(Wstui::ThemeId::WiresharkDark);
         settings->applyCliColorMode(Wstui::ColorMode::Auto);
         QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#2b3f20"));
@@ -231,6 +237,7 @@ private slots:
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QVERIFY(!model->data(model->index(0, 0), Qt::ForegroundRole).isValid());
 
+        settings->setTheme(Wstui::ThemeId::Terminal);
         settings->applyCliColorMode(Wstui::ColorMode::Auto);
         controller_->close();
     }

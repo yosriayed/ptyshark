@@ -212,7 +212,7 @@ void SettingsStore::setTheme(Wstui::ThemeId theme)
 
 Wstui::ColorMode SettingsStore::colorMode() const
 {
-    return colorizer_ ? colorizer_->colorMode() : Wstui::ColorMode::Auto;
+    return colorizer_ ? colorizer_->colorMode() : Wstui::kDefaultColorMode;
 }
 
 void SettingsStore::setColorMode(Wstui::ColorMode mode)
@@ -232,7 +232,7 @@ void SettingsStore::applyCliColorMode(Wstui::ColorMode mode)
 
 QString SettingsStore::colorModeName() const
 {
-    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::ColorMode::Auto);
+    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::kDefaultColorMode);
 }
 
 void SettingsStore::nextColorMode()
@@ -249,6 +249,12 @@ void SettingsStore::prevColorMode()
         colorizer_->prevColorMode();
         scheduleSave();
     }
+}
+
+void SettingsStore::resetAppearance()
+{
+    setTheme(Wstui::kDefaultTheme);
+    setColorMode(Wstui::kDefaultColorMode);
 }
 
 void SettingsStore::setLayoutPreset(Wstui::LayoutPreset preset)
@@ -271,7 +277,7 @@ void SettingsStore::setLayout(const QString &layout)
 
 void SettingsStore::resetLayout()
 {
-    setLayoutPreset(Wstui::LayoutPreset::Auto);
+    setLayoutPreset(Wstui::kDefaultLayoutPreset);
     setLayout(QString());
     flush();
 }

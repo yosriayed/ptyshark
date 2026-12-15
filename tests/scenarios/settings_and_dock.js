@@ -10,12 +10,6 @@ function main(app) {
     app.press("O");
     app.expectText("Settings");
     app.expectText("UI Theme");
-    app.expectText("● Wireshark Dark");
-    app.captureText("settings-theme.txt");
-    app.press("Right"); // enter Theme options
-    app.press("Down");  // Wireshark Light
-    app.expectText("● Wireshark Light");
-    app.press("Down");  // Terminal Default
     app.expectText("● Terminal Default");
     app.expectNoText("DHCP Discover");
     const termStyled = app.styledText();
@@ -23,7 +17,15 @@ function main(app) {
         app.fail("TerminalDefault theme leaked literal CSS RGB instead of ansi:* palette colors");
     }
     app.captureText("settings-terminal.txt");
-    app.press("Down");  // back to Wireshark Dark
+    app.press("Right"); // enter Theme options
+    app.press("Down");  // Wireshark Dark
+    app.expectText("● Wireshark Dark");
+    app.captureText("settings-theme.txt");
+    app.press("Down");  // Wireshark Light
+    app.expectText("● Wireshark Light");
+    app.press("Down");  // back to Terminal Default
+    app.expectText("● Terminal Default");
+    app.press("Down");  // Wireshark Dark (verify Reset All below restores Terminal Default)
     app.expectText("● Wireshark Dark");
     app.press("Left");  // back to Categories
     app.press("Down");  // Packet Coloring
@@ -38,8 +40,9 @@ function main(app) {
     app.press("2");
     app.press("S");
     app.expectText("Packet Coloring");
-    app.press("R");     // Reset All -> Auto
+    app.press("R");     // Reset All -> Terminal Default + Auto
     app.expectText("● Auto (Match Theme)");
+    app.expectText("Terminal");
     app.press("Escape");
     app.expectText("Frame 1:");
 

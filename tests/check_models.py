@@ -371,8 +371,9 @@ class TestColorModesAndSettings(WstuiModelTestCase):
     def test_color_modes_and_alerts(self) -> None:
         auto_http = self.inspect(CAPTURES / "http.pcap")
         self.assertEqual(auto_http["color_mode"], "Auto")
-        self.assertEqual(auto_http["rows"][0]["bg"], "#2b3f20")
-        self.assertEqual(auto_http["rows"][0]["fg"], "#cff3a5")
+        self.assertEqual(auto_http["theme"], "terminal")
+        self.assertEqual(auto_http["rows"][0]["bg"], "")
+        self.assertEqual(auto_http["rows"][0]["fg"], "ansi:green")
 
         dark_http = self.inspect(CAPTURES / "http.pcap", "--color-mode", "dark")
         self.assertEqual(dark_http["color_mode"], "Dark")
@@ -382,7 +383,7 @@ class TestColorModesAndSettings(WstuiModelTestCase):
         text_http = self.inspect(CAPTURES / "http.pcap", "--color-mode", "text")
         self.assertEqual(text_http["color_mode"], "Text")
         self.assertEqual(text_http["rows"][0]["bg"], "")
-        self.assertEqual(text_http["rows"][0]["fg"], "#cff3a5")
+        self.assertEqual(text_http["rows"][0]["fg"], "ansi:green")
 
         classic_http = self.inspect(CAPTURES / "http.pcap", "--color-mode", "classic")
         self.assertEqual(classic_http["color_mode"], "Classic")
@@ -395,24 +396,38 @@ class TestColorModesAndSettings(WstuiModelTestCase):
         self.assertEqual(off_http["rows"][0]["fg"], "")
 
         bad_tcp = self.inspect(CAPTURES / "tcp-badsegments.pcap")
-        self.assertEqual(bad_tcp["rows"][5]["bg"], "#12272e")
-        self.assertEqual(bad_tcp["rows"][5]["fg"], "#f78787")
+        self.assertEqual(bad_tcp["rows"][5]["bg"], "ansi:red")
+        self.assertEqual(bad_tcp["rows"][5]["fg"], "ansi:brightwhite")
+
+        bad_tcp_dark = self.inspect(CAPTURES / "tcp-badsegments.pcap", "--color-mode", "dark")
+        self.assertEqual(bad_tcp_dark["rows"][5]["bg"], "#12272e")
+        self.assertEqual(bad_tcp_dark["rows"][5]["fg"], "#f78787")
 
     def test_schema_v1_settings_persistence(self) -> None:
         settings_file = self.tmpdir / "tui_settings.ini"
         settings_file.write_text(
-            "[General]\nschema_version=1\ncolor_mode=auto\ntheme=terminal\nlayout_preset=auto\n",
+            "[General]\nschema_version=1\ncolor_mode=auto\ntheme=ws-dark\nlayout_preset=auto\n",
             encoding="utf-8",
         )
-        term_http = self.inspect(CAPTURES / "http.pcap")
-        self.assertEqual(term_http["color_mode"], "Auto")
-        self.assertEqual(term_http["theme"], "terminal")
-        self.assertEqual(term_http["rows"][0]["bg"], "")
-        self.assertEqual(term_http["rows"][0]["fg"], "ansi:green")
+        dark_auto = self.inspect(CAPTURES / "http.pcap")
+        self.assertEqual(dark_auto["color_mode"], "Auto")
+        self.assertEqual(dark_auto["theme"], "ws-dark")
+        self.assertEqual(dark_auto["rows"][0]["bg"], "#2b3f20")
+        self.assertEqual(dark_auto["rows"][0]["fg"], "#cff3a5")
 
-        term_bad = self.inspect(CAPTURES / "tcp-badsegments.pcap")
-        self.assertEqual(term_bad["rows"][5]["bg"], "ansi:red")
-        self.assertEqual(term_bad["rows"][5]["fg"], "ansi:brightwhite")
+        dark_bad = self.inspect(CAPTURES / "tcp-badsegments.pcap")
+        self.assertEqual(dark_bad["rows"][5]["bg"], "#12272e")
+        self.assertEqual(dark_bad["rows"][5]["fg"], "#f78787")
+
+        settings_file.write_text(
+            "[General]\nschema_version=1\ncolor_mode=text\ntheme=ws-dark\nlayout_preset=auto\n",
+            encoding="utf-8",
+        )
+        dark_text = self.inspect(CAPTURES / "http.pcap")
+        self.assertEqual(dark_text["color_mode"], "Text")
+        self.assertEqual(dark_text["theme"], "ws-dark")
+        self.assertEqual(dark_text["rows"][0]["bg"], "")
+        self.assertEqual(dark_text["rows"][0]["fg"], "#cff3a5")
 
         settings_file.write_text(
             "[General]\nschema_version=1\ncolor_mode=auto\ntheme=ws-light\nlayout_preset=tabbed\n",
@@ -448,18 +463,18 @@ class TestColorModesAndSettings(WstuiModelTestCase):
         self.assertEqual(persisted_classic["rows"][0]["fg"], "#12272e")
 
         settings_file.write_text(
-            "[General]\nschema_version=99\ncolor_mode=off\ntheme=terminal\n",
+            "[General]\nschema_version=99\ncolor_mode=off\ntheme=ws-dark\n",
             encoding="utf-8",
         )
         unknown_schema = self.inspect(CAPTURES / "http.pcap")
         self.assertEqual(unknown_schema["color_mode"], "Auto")
-        self.assertEqual(unknown_schema["theme"], "ws-dark")
+        self.assertEqual(unknown_schema["theme"], "terminal")
         self.assertEqual(unknown_schema["layout_preset"], "auto")
 
         settings_file.unlink()
         default_revert = self.inspect(CAPTURES / "http.pcap")
         self.assertEqual(default_revert["color_mode"], "Auto")
-        self.assertEqual(default_revert["theme"], "ws-dark")
+        self.assertEqual(default_revert["theme"], "terminal")
         self.assertEqual(default_revert["layout_preset"], "auto")
 
 

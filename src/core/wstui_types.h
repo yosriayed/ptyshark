@@ -116,6 +116,10 @@ constexpr int kSettingsSchemaVersion = 1;
 constexpr int kMaxRecentFiles = 15;
 constexpr int kMaxFilterHistory = 50;
 
+constexpr ThemeId kDefaultTheme = ThemeId::Terminal;
+constexpr ColorMode kDefaultColorMode = ColorMode::Auto;
+constexpr LayoutPreset kDefaultLayoutPreset = LayoutPreset::Auto;
+
 QString colorModeKey(ColorMode mode);
 QString colorModeName(ColorMode mode);
 std::optional<ColorMode> colorModeFromKey(QStringView key);

@@ -615,9 +615,10 @@ if(ENABLE_WIRESHARK_TUI_TESTS)
             set(QMLTUI_RECORD_POST_COMMAND
                 "${QMLTUI_AGG_EXECUTABLE}"
                 --renderer resvg
-                --theme "0d1117,c9d1d9,0d1117,ff7b72,2cde85,f9c74f,58a6ff,d2a8ff,39c5cf,c9d1d9,484f58,ffa198,00ff66,fbbf24,79c0ff,e2c5ff,56d4dd,f0f6fc"
+                # Gruvbox Dark (morhetz/gruvbox) terminal palette: bg,fg,ansi0..15
+                --theme "282828,ebdbb2,282828,cc241d,98971a,d79921,458588,b16286,689d6a,a89984,928374,fb4934,b8bb26,fabd2f,83a598,d3869b,8ec07c,ebdbb2"
                 --text-font-family "JetBrainsMono Nerd Font,JetBrains Mono,Fira Code,SF Mono,Menlo,Consolas,DejaVu Sans Mono,Liberation Mono"
-                --font-size 16
+                --font-size 12
                 --line-height 1.12
                 --quiet
                 "<CAST>"

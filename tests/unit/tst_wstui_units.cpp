@@ -166,6 +166,11 @@ private slots:
 
         TuiPacketColorizer colorizer;
         SettingsStore store(&colorizer);
+        QCOMPARE(store.defaultTheme(), Wstui::kDefaultTheme);
+        QCOMPARE(store.defaultColorMode(), Wstui::kDefaultColorMode);
+        QCOMPARE(store.defaultLayoutPreset(), Wstui::kDefaultLayoutPreset);
+        QCOMPARE(store.theme(), Wstui::kDefaultTheme);
+        QCOMPARE(colorizer.theme(), Wstui::kDefaultTheme);
         store.setSettingsPathOverride(iniPath);
         store.setTheme(Wstui::ThemeId::WiresharkLight);
         store.setColorMode(Wstui::ColorMode::Text);
@@ -183,9 +188,14 @@ private slots:
         QCOMPARE(store2.layoutPreset(), Wstui::LayoutPreset::Tabbed);
         QCOMPARE(store2.layout(), QStringLiteral("{\"version\":1}"));
 
+        // Reset appearance restores kDefaultTheme and kDefaultColorMode
+        store2.resetAppearance();
+        QCOMPARE(store2.theme(), Wstui::kDefaultTheme);
+        QCOMPARE(store2.colorMode(), Wstui::kDefaultColorMode);
+
         // Reset layout clears layout and persists Auto
         store2.resetLayout();
-        QCOMPARE(store2.layoutPreset(), Wstui::LayoutPreset::Auto);
+        QCOMPARE(store2.layoutPreset(), Wstui::kDefaultLayoutPreset);
         QVERIFY(store2.layout().isEmpty());
 
         // Malformed Base64 layout is ignored safely
@@ -193,14 +203,14 @@ private slots:
         if (!badFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             QFAIL("Failed to open temporary settings file for malformed Base64 test");
         }
-        badFile.write("[General]\nschema_version=1\ntheme=terminal\ncolor_mode=classic\nlayout_b64=***not-b64***\n");
+        badFile.write("[General]\nschema_version=1\ntheme=ws-dark\ncolor_mode=classic\nlayout_b64=***not-b64***\n");
         badFile.close();
 
         TuiPacketColorizer colorizer3;
         SettingsStore store3(&colorizer3);
         store3.setSettingsPathOverride(iniPath);
         store3.load();
-        QCOMPARE(store3.theme(), Wstui::ThemeId::Terminal);
+        QCOMPARE(store3.theme(), Wstui::ThemeId::WiresharkDark);
         QCOMPARE(store3.colorMode(), Wstui::ColorMode::Classic);
         QVERIFY(store3.layout().isEmpty());
 
@@ -208,14 +218,14 @@ private slots:
         if (!badFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             QFAIL("Failed to open temporary settings file for schema version test");
         }
-        badFile.write("[General]\nschema_version=42\ntheme=terminal\ncolor_mode=off\n");
+        badFile.write("[General]\nschema_version=42\ntheme=ws-dark\ncolor_mode=off\n");
         badFile.close();
 
         TuiPacketColorizer colorizer4;
         SettingsStore store4(&colorizer4);
         store4.setSettingsPathOverride(iniPath);
         store4.load();
-        QCOMPARE(store4.theme(), Wstui::ThemeId::WiresharkDark);
+        QCOMPARE(store4.theme(), Wstui::ThemeId::Terminal);
         QCOMPARE(store4.colorMode(), Wstui::ColorMode::Auto);
     }
 

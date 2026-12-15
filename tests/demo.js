@@ -118,9 +118,11 @@ function main(app) {
     app.expectText("UI Theme");
     app.sleep(500);
     app.press("Right"); // Enter Theme options
+    app.press("Down"); // Wireshark Dark
+    app.sleep(650);
     app.press("Down"); // Wireshark Light
-    app.sleep(750);
-    app.press("Up"); // Back to Wireshark Dark
+    app.sleep(650);
+    app.press("Down"); // Back to Terminal Default
     app.sleep(400);
     app.press("Left"); // Back to Categories
     app.press("Down"); // Packet Coloring

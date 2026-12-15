@@ -75,8 +75,9 @@ Apply __display filter__ when opening the capture.
 
 --color-mode <auto|dark|text|classic|off>::
 Packet coloring mode for the packet list:
-*auto* (default, matches the active UI theme: dark tints on Wireshark Dark,
-classic pastels on Wireshark Light, and native `ansi:*` palette on Terminal),
+*auto* (default, matches the active UI theme: native `ansi:*` palette on
+Terminal Default, dark tints on Wireshark Dark, and classic pastels on
+Wireshark Light),
 *dark* (luminance-adapted dark tints),
 *text* (theme-aware foreground syntax colors only),
 *classic* (desktop *Wireshark* pastel colors), or

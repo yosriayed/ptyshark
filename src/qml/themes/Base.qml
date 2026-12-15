@@ -3,10 +3,9 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
 
 QtObject {
-    property int themeId: Wstui.ThemeId.WiresharkDark
+    required property int themeId
     property string name: ""
     property string shortName: ""
     property string description: ""

@@ -44,7 +44,7 @@ Popup {
             id: Wstui.ColorMode.Auto,
             name: qsTr("Auto (Match Theme)"),
             tagline: qsTr("Follows active UI theme"),
-            description: qsTr("Dark on WS Dark, Classic on Light, ANSI on Term.")
+            description: qsTr("ANSI on Term, Dark on WS Dark, Classic on Light.")
         },
         {
             id: Wstui.ColorMode.Dark,
@@ -125,9 +125,8 @@ Popup {
     }
 
     function resetDefaults(): void {
-        root.settings.theme = Wstui.ThemeId.WiresharkDark;
-        root.settings.colorMode = Wstui.ColorMode.Auto;
-        root.layoutPresetSelected(Wstui.LayoutPreset.Auto);
+        root.settings.resetAppearance();
+        root.layoutPresetSelected(root.settings.defaultLayoutPreset);
     }
 
     function nextOption(): void {

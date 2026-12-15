@@ -18,7 +18,7 @@ QString colorModeKey(ColorMode mode)
     case ColorMode::Off:
         return QStringLiteral("off");
     }
-    return QStringLiteral("auto");
+    return colorModeKey(kDefaultColorMode);
 }
 
 QString colorModeName(ColorMode mode)
@@ -35,7 +35,7 @@ QString colorModeName(ColorMode mode)
     case ColorMode::Off:
         return QStringLiteral("Off");
     }
-    return QStringLiteral("Auto");
+    return colorModeName(kDefaultColorMode);
 }
 
 std::optional<ColorMode> colorModeFromKey(QStringView key)
@@ -77,7 +77,7 @@ QString themeKey(ThemeId theme)
     case ThemeId::Terminal:
         return QStringLiteral("terminal");
     }
-    return QStringLiteral("ws-dark");
+    return themeKey(kDefaultTheme);
 }
 
 std::optional<ThemeId> themeFromKey(QStringView key)
@@ -109,7 +109,7 @@ QString layoutPresetKey(LayoutPreset preset)
     case LayoutPreset::Custom:
         return QStringLiteral("custom");
     }
-    return QStringLiteral("auto");
+    return layoutPresetKey(kDefaultLayoutPreset);
 }
 
 std::optional<LayoutPreset> layoutPresetFromKey(QStringView key)
