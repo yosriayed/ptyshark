@@ -10,9 +10,10 @@
 #include <cstdio>
 
 #include "app/app_bootstrap.h"
+#include "app/app_context.h"
 #include "app/follow_worker.h"
 #include "app/log_redirection.h"
-#include "core/capture_controller.h"
+#include "core/capture_session.h"
 #include "inspect_harness.h"
 
 #include <wsutil/socket.h>
@@ -95,30 +96,33 @@ int main(int argc, char **argv)
 
     QElapsedTimer startup;
     startup.start();
-    CaptureController controller;
-    controller.setLogPath(resolvedLogPath);
+    AppContext appContext;
+    appContext.setLogPath(resolvedLogPath);
     const auto discovery =
         isFollowWorker ? Ptyshark::InterfaceDiscovery::Disabled : Ptyshark::InterfaceDiscovery::Enabled;
-    if (!controller.initialize(paths.executableUtf8.constData(), discovery)) {
-        return log.reportStartupError(1, controller.status());
+    if (!appContext.initialize(paths.executableUtf8.constData(), discovery)) {
+        return log.reportStartupError(1, appContext.lastError());
     }
     const qint64 initMs = startup.elapsed();
+
+    QString colorError;
+    if (!isFollowWorker && !PtysharkApp::validateAndApplyColorMode(parser, appContext, colorError)) {
+        return log.reportStartupError(2, colorError);
+    }
+
+    if (isListInterfaces) {
+        return PtysharkApp::printInterfaceList(appContext, log);
+    }
+
+    CaptureSession session(&appContext);
+    appContext.setActiveSession(&session);
 
     if (isFollowWorker) {
         const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
         if (!doc.isObject()) {
             return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
         }
-        return PtysharkApp::runFollowWorker(controller, doc.object());
-    }
-
-    QString colorError;
-    if (!PtysharkApp::validateAndApplyColorMode(parser, controller, colorError)) {
-        return log.reportStartupError(2, colorError);
-    }
-
-    if (isListInterfaces) {
-        return PtysharkApp::printInterfaceList(controller, log);
+        return PtysharkApp::runFollowWorker(session, doc.object());
     }
 
     if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
@@ -145,43 +149,43 @@ int main(int argc, char **argv)
     }
 
     if (parser.isSet(QStringLiteral("no-mouse"))) {
-        controller.setNoMouse(true);
+        appContext.setNoMouse(true);
     }
 
     if (!inputFile.isEmpty()) {
-        if (!controller.open(inputFile)) {
-            return log.reportStartupError(2, controller.status());
+        if (!session.open(inputFile)) {
+            return log.reportStartupError(2, session.status());
         }
     } else if (parser.isSet(QStringLiteral("interface"))) {
         const QString iface = parser.value(QStringLiteral("interface"));
         const QString cfilter = parser.value(QStringLiteral("capture-filter"));
         const QString writeFile = parser.value(QStringLiteral("write"));
-        if (!controller.liveCapture()->startCapture(iface, cfilter, captureCount, writeFile)) {
-            return log.reportStartupError(2, controller.status());
+        if (!session.liveCapture()->startCapture(iface, cfilter, captureCount, writeFile)) {
+            return log.reportStartupError(2, session.status());
         }
     } else {
-        controller.interfaces()->setPickerOpen(true);
+        appContext.interfaces()->setPickerOpen(true);
     }
     const qint64 loadMs = startup.elapsed() - initMs;
 
     if (parser.isSet(exerciseOption) && !inputFile.isEmpty()) {
-        if (!PtysharkTest::runExerciseChecks(controller, inputFile)) {
+        if (!PtysharkTest::runExerciseChecks(appContext, session, inputFile)) {
             return 3;
         }
     }
 
     QElapsedTimer filterTimer;
     filterTimer.start();
-    if (parser.isSet(QStringLiteral("filter")) && !controller.applyFilter(parser.value(QStringLiteral("filter")))) {
-        return log.reportStartupError(2, controller.status());
+    if (parser.isSet(QStringLiteral("filter")) && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
+        return log.reportStartupError(2, session.status());
     }
     const qint64 filterMs = filterTimer.elapsed();
 
-    if (requestedRow > 0 && requestedRow >= controller.packets()->rowCount()) {
+    if (requestedRow > 0 && requestedRow >= session.packets()->rowCount()) {
         return log.reportStartupError(2, QStringLiteral("Row outside the filtered capture"));
     }
-    if (controller.packets()->rowCount() > 0) {
-        controller.selectRow(requestedRow);
+    if (session.packets()->rowCount() > 0) {
+        session.selectRow(requestedRow);
     }
 
     if (isInspect) {
@@ -192,8 +196,8 @@ int main(int argc, char **argv)
         opts.initMs = initMs;
         opts.loadMs = loadMs;
         opts.filterMs = filterMs;
-        return PtysharkTest::runInspectOutput(controller, opts, log);
+        return PtysharkTest::runInspectOutput(appContext, session, opts, log);
     }
 
-    return PtysharkApp::runInteractiveUi(app, controller, paths.appDir, log);
+    return PtysharkApp::runInteractiveUi(app, appContext, paths.appDir, log);
 }

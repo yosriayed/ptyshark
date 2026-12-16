@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "config.h"
 
-#include "core/capture_controller.h"
+#include "core/capture_session.h"
+#include "app/app_context.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -26,37 +27,46 @@
 #include <wsutil/file_compressed.h>
 #include <wsutil/filesystem.h>
 
-CaptureController::CaptureController(QObject *parent)
-    : QObject(parent), packet_source_(nullptr, &capture_), settings_(&colorizer_, this)
+CaptureSession::CaptureSession(AppContext *app, QObject *parent)
+    : QObject(parent), app_(app), packet_source_(nullptr, &capture_)
 {
     packets_.setSourceModel(&packet_source_);
     colorizer_.attach(&packet_source_);
     telemetry_.bindCapture(&capture_);
 
-    connect(&packets_, &PacketListProxyModel::statusMessage, this, &CaptureController::report);
+    if (app_) {
+        SettingsStore *settings = app_->settings();
+        colorizer_.setTheme(settings->theme());
+        colorizer_.setColorMode(settings->colorMode());
+        connect(settings, &SettingsStore::themeChanged, this,
+                [this, settings]() { colorizer_.setTheme(settings->theme()); });
+        connect(settings, &SettingsStore::colorModeChanged, this,
+                [this, settings]() { colorizer_.setColorMode(settings->colorMode()); });
+    }
+
+    connect(&packets_, &PacketListProxyModel::statusMessage, this, &CaptureSession::report);
     connect(&packets_, &PacketListProxyModel::sortStarted, this,
             [this](const QString &msg, bool *stopFlag) { beginProgress(msg, stopFlag != nullptr, stopFlag); });
     connect(&packets_, &PacketListProxyModel::sortProgress, this,
             [this](int percent) { updateProgress(percent, QStringLiteral("%1%").arg(std::clamp(percent, 0, 100))); });
     connect(&packets_, &PacketListProxyModel::sortFinished, this, [this]() { endProgress(); });
-    connect(&packets_, &QAbstractItemModel::rowsInserted, this, &CaptureController::syncVisibleCount);
-    connect(&packets_, &QAbstractItemModel::rowsRemoved, this, &CaptureController::syncVisibleCount);
-    connect(&packets_, &QAbstractItemModel::modelReset, this, &CaptureController::syncVisibleCount);
+    connect(&packets_, &QAbstractItemModel::rowsInserted, this, &CaptureSession::syncVisibleCount);
+    connect(&packets_, &QAbstractItemModel::rowsRemoved, this, &CaptureSession::syncVisibleCount);
+    connect(&packets_, &QAbstractItemModel::modelReset, this, &CaptureSession::syncVisibleCount);
 
-    connect(&interfaces_, &InterfaceListModel::reportMessage, this, &CaptureController::report);
-    connect(&followStream_, &FollowStreamModel::reportMessage, this, &CaptureController::report);
+    connect(&followStream_, &FollowStreamModel::reportMessage, this, &CaptureSession::report);
 
     followStream_.setContextProvider([this]() -> FollowStreamContext {
         return FollowStreamContext{
-            &capture_, selectedRow_, packets_.rowCount(), busy_, runtime_.isInitialized(),
+            &capture_, selectedRow_, packets_.rowCount(), busy_, isInitialized(),
         };
     });
 
     LiveCaptureHost host;
     host.capture = &capture_;
-    host.interfaces = &interfaces_;
+    host.interfaces = app_ ? app_->interfaces() : nullptr;
     host.telemetry = &telemetry_;
-    host.isInitialized = [this]() { return runtime_.isInitialized(); };
+    host.isInitialized = [this]() { return isInitialized(); };
     host.isBusy = [this]() { return busy_; };
     host.setBusy = [this](bool busy) { setBusy(busy); };
     host.reportSerial = [this]() { return reportSerial_; };
@@ -80,27 +90,32 @@ CaptureController::CaptureController(QObject *parent)
         emit unsavedStateChanged();
     };
     liveCapture_.bindHost(std::move(host));
-    connect(&liveCapture_, &LiveCaptureController::capturingChanged, this, &CaptureController::unsavedStateChanged);
-    connect(&liveCapture_, &LiveCaptureController::writeFileChanged, this, &CaptureController::unsavedStateChanged);
+    connect(&liveCapture_, &LiveCaptureController::capturingChanged, this, &CaptureSession::unsavedStateChanged);
+    connect(&liveCapture_, &LiveCaptureController::writeFileChanged, this, &CaptureSession::unsavedStateChanged);
 
     PacketSearchHost searchHost;
     searchHost.capture = &capture_;
     searchHost.packets = &packets_;
     searchHost.packetBytes = &packetBytes_;
-    searchHost.isInitialized = [this]() { return runtime_.isInitialized(); };
+    searchHost.isInitialized = [this]() { return isInitialized(); };
     searchHost.isBusy = [this]() { return busy_; };
     searchHost.setBusy = [this](bool busy) { setBusy(busy); };
     searchHost.selectRow = [this](int row) { selectRow(row); };
     searchHost.selectMatchedField = [this](field_info *fi) { onTerminalSelectFieldInfo(fi); };
     searchHost.report = [this](const QString &msg) { report(msg); };
     search_.bindHost(std::move(searchHost));
+
+    if (app_ && app_->isInitialized()) {
+        initialize();
+    }
 }
 
-CaptureController::~CaptureController()
+CaptureSession::~CaptureSession()
 {
-    settings_.flush();
+    if (app_ && app_->activeSession() == this) {
+        app_->setActiveSession(nullptr);
+    }
     followStream_.shutdown();
-    interfaces_.shutdown();
     liveCapture_.teardown();
 
     setBusy(false);
@@ -112,44 +127,55 @@ CaptureController::~CaptureController()
         cf_callback_remove(captureEventCallback, this);
         cfCallbackRegistered_ = false;
     }
-    runtime_.cleanupCaptureFile(&capture_);
-}
-
-void CaptureController::captureEventCallback(int event, void *, void *userData)
-{
-    auto *controller = static_cast<CaptureController *>(userData);
-    if (controller && event == cf_cb_file_closing) {
-        controller->clearSelection();
+    if (captureInitialized_) {
+        g_free(capture_.source);
+        capture_.source = nullptr;
+        col_cleanup(&capture_.cinfo);
+        captureInitialized_ = false;
     }
 }
 
-void CaptureController::onTerminalReport(const QString &message)
+void CaptureSession::captureEventCallback(int event, void *data, void *userData)
+{
+    if (auto *session = static_cast<CaptureSession *>(userData)) {
+        session->handleCaptureFileEvent(event, data);
+    }
+}
+
+void CaptureSession::handleCaptureFileEvent(int event, const void *data)
+{
+    if (data == &capture_ && event == cf_cb_file_closing) {
+        clearSelection();
+    }
+}
+
+void CaptureSession::onTerminalReport(const QString &message)
 {
     report(message);
 }
 
-QString CaptureController::terminalStatus() const
+QString CaptureSession::terminalStatus() const
 {
     return status_;
 }
 
-unsigned CaptureController::terminalPacketCount() const
+unsigned CaptureSession::terminalPacketCount() const
 {
     return capture_.count;
 }
 
-void CaptureController::onTerminalPacketListClear()
+void CaptureSession::onTerminalPacketListClear()
 {
     clearSelection();
     packet_source_.clear();
 }
 
-void CaptureController::onTerminalPacketListThawed()
+void CaptureSession::onTerminalPacketListThawed()
 {
     packets_.flushVisibleRows();
 }
 
-bool CaptureController::onTerminalSelectFrame(struct _frame_data *fdata)
+bool CaptureSession::onTerminalSelectFrame(struct _frame_data *fdata)
 {
     if (!fdata) {
         clearSelection();
@@ -163,22 +189,22 @@ bool CaptureController::onTerminalSelectFrame(struct _frame_data *fdata)
     return selectedRow_ == row;
 }
 
-void CaptureController::onTerminalProgressBegin(const QString &task, bool cancellable, bool *stopFlag)
+void CaptureSession::onTerminalProgressBegin(const QString &task, bool cancellable, bool *stopFlag)
 {
     beginProgress(task, cancellable, stopFlag);
 }
 
-void CaptureController::onTerminalProgressUpdate(int percent, const QString &status)
+void CaptureSession::onTerminalProgressUpdate(int percent, const QString &status)
 {
     updateProgress(percent, status);
 }
 
-void CaptureController::onTerminalProgressEnd()
+void CaptureSession::onTerminalProgressEnd()
 {
     endProgress();
 }
 
-void CaptureController::beginProgress(const QString &task, bool cancellable, bool *stopFlag)
+void CaptureSession::beginProgress(const QString &task, bool cancellable, bool *stopFlag)
 {
     progressActive_ = true;
     progressTask_ = task.isEmpty() ? QStringLiteral("Working") : task;
@@ -193,7 +219,7 @@ void CaptureController::beginProgress(const QString &task, bool cancellable, boo
     emit progressChanged();
 }
 
-void CaptureController::updateProgress(int percent, const QString &status)
+void CaptureSession::updateProgress(int percent, const QString &status)
 {
     const int clamped = std::clamp(percent, 0, 100);
     progressPercent_ = clamped;
@@ -217,7 +243,7 @@ void CaptureController::updateProgress(int percent, const QString &status)
     }
 }
 
-void CaptureController::endProgress()
+void CaptureSession::endProgress()
 {
     if (!progressActive_ && !progressStopFlag_) {
         return;
@@ -233,7 +259,7 @@ void CaptureController::endProgress()
     emit progressChanged();
 }
 
-bool CaptureController::cancelOperation()
+bool CaptureSession::cancelOperation()
 {
     if (!progressActive_ || !progressCancellable_ || !progressStopFlag_) {
         return false;
@@ -246,7 +272,7 @@ bool CaptureController::cancelOperation()
     return true;
 }
 
-bool CaptureController::onTerminalSelectFieldInfo(struct field_info *fi)
+bool CaptureSession::onTerminalSelectFieldInfo(struct field_info *fi)
 {
     if (!fi || !capture_.edt || !capture_.edt->tree) {
         return false;
@@ -266,7 +292,7 @@ bool CaptureController::onTerminalSelectFieldInfo(struct field_info *fi)
     return true;
 }
 
-bool CaptureController::hasUnsavedData() const
+bool CaptureSession::hasUnsavedData() const
 {
     if (capture_.state == FILE_CLOSED) {
         return false;
@@ -280,36 +306,39 @@ bool CaptureController::hasUnsavedData() const
     return cf_has_unsaved_data(const_cast<capture_file *>(&capture_));
 }
 
-bool CaptureController::initialize(const char *executable, Ptyshark::InterfaceDiscovery discovery)
+bool CaptureSession::initialize()
 {
-    if (runtime_.isInitialized()) {
+    if (captureInitialized_) {
         return true;
     }
-
-    QString initError;
-    if (!runtime_.initialize(executable, &capture_, this, initError)) {
-        if (!initError.isEmpty()) {
-            report(initError);
-        }
+    if (!app_ || !app_->isInitialized()) {
+        report(QStringLiteral("Wireshark runtime is not initialized"));
         return false;
     }
+
+    cap_file_init(&capture_);
+    build_column_format_array(&capture_.cinfo, prefs.num_cols, true);
+    captureInitialized_ = true;
 
     cf_callback_add(captureEventCallback, this);
     cfCallbackRegistered_ = true;
 
     liveCapture_.initializeSession();
-    if (discovery == Ptyshark::InterfaceDiscovery::Enabled) {
-        interfaces_.refresh();
-    }
-
     packet_source_.resetColumns();
-    settings_.setPersistenceReady(true);
-    settings_.load();
-    interfaces_.startStatsIfNeeded();
     return true;
 }
 
-void CaptureController::setFilename(const QString &name)
+bool CaptureSession::isInitialized() const
+{
+    return captureInitialized_ && app_ && app_->isInitialized();
+}
+
+AppContext *CaptureSession::app() const
+{
+    return app_.data();
+}
+
+void CaptureSession::setFilename(const QString &name)
 {
     if (filename_ != name) {
         filename_ = name;
@@ -317,7 +346,7 @@ void CaptureController::setFilename(const QString &name)
     }
 }
 
-void CaptureController::setBusy(bool busy)
+void CaptureSession::setBusy(bool busy)
 {
     if (busy_ != busy) {
         busy_ = busy;
@@ -328,30 +357,14 @@ void CaptureController::setBusy(bool busy)
     }
 }
 
-void CaptureController::setLogPath(const QString &path)
-{
-    if (logPath_ != path) {
-        logPath_ = path;
-        emit logPathChanged();
-    }
-}
-
-void CaptureController::setNoMouse(bool value)
-{
-    if (noMouse_ != value) {
-        noMouse_ = value;
-        emit noMouseChanged();
-    }
-}
-
-void CaptureController::report(const QString &message)
+void CaptureSession::report(const QString &message)
 {
     ++reportSerial_;
     status_ = message;
     emit statusChanged();
 }
 
-void CaptureController::syncVisibleCount()
+void CaptureSession::syncVisibleCount()
 {
     const int cur = packets_.rowCount();
     if (cur != lastVisibleCount_) {
@@ -360,7 +373,7 @@ void CaptureController::syncVisibleCount()
     }
 }
 
-void CaptureController::clearSelection()
+void CaptureSession::clearSelection()
 {
     followStream_.invalidateStreamInfoCache();
     protocol_.setRootNode(nullptr, nullptr);
@@ -374,9 +387,9 @@ void CaptureController::clearSelection()
     emit streamInfoChanged();
 }
 
-void CaptureController::close()
+void CaptureSession::close()
 {
-    if (!runtime_.isInitialized() || busy_) {
+    if (!isInitialized() || busy_) {
         return;
     }
     if (liveCapture_.isActiveOrStopping()) {
@@ -413,7 +426,7 @@ void CaptureController::close()
     emit unsavedStateChanged();
 }
 
-QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
+QVariantMap CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
 {
     auto fail = [this](const QString &msg, bool exists = false) -> QVariantMap {
         if (!exists && !msg.isEmpty()) {
@@ -426,8 +439,8 @@ QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveSc
         };
     };
 
-    if (!runtime_.isInitialized() || busy_) {
-        return fail(QStringLiteral("Capture controller is busy"));
+    if (!isInitialized() || busy_) {
+        return fail(QStringLiteral("Capture session is busy"));
     }
     if (capture_.state == FILE_CLOSED) {
         return fail(QStringLiteral("No capture is open"));
@@ -436,7 +449,8 @@ QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveSc
         return fail(QStringLiteral("Stop live capture before saving"));
     }
 
-    const QString resolvedPath = fileBrowser_.resolvePath(path);
+    const QString resolvedPath =
+        app_ ? app_->fileBrowser()->resolvePath(path) : QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     if (resolvedPath.isEmpty()) {
         return fail(QStringLiteral("Enter a destination file path"));
     }
@@ -527,7 +541,9 @@ QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveSc
         emit unsavedStateChanged();
     }
 
-    settings_.recordRecentFile(resolvedPath);
+    if (app_) {
+        app_->settings()->recordRecentFile(resolvedPath);
+    }
     const QString successMsg =
         isDisplayedExport ? QStringLiteral("Exported %1 displayed packets to %2").arg(exportedCount).arg(fi.fileName())
                           : QStringLiteral("Saved %1 packets to %2").arg(capture_.count).arg(fi.fileName());
@@ -541,9 +557,9 @@ QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveSc
     };
 }
 
-bool CaptureController::open(const QString &path)
+bool CaptureSession::open(const QString &path)
 {
-    if (!runtime_.isInitialized() || busy_) {
+    if (!isInitialized() || busy_) {
         return false;
     }
     if (liveCapture_.isActiveOrStopping()) {
@@ -592,13 +608,15 @@ bool CaptureController::open(const QString &path)
     telemetry_.setLoadMs(elapsed);
     telemetry_.updateFromDistribution();
     selectRow(packets_.rowCount() ? 0 : -1);
-    settings_.recordRecentFile(path);
+    if (app_) {
+        app_->settings()->recordRecentFile(path);
+    }
     emit unsavedStateChanged();
     report(QStringLiteral("%1 packets | loaded in %2 ms").arg(capture_.count).arg(elapsed));
     return true;
 }
 
-void CaptureController::updateDataSourcesFromEdt(const frame_data *frame)
+void CaptureSession::updateDataSourcesFromEdt(const frame_data *frame)
 {
     QVector<DataSourceBuffer> sources;
     if (capture_.edt && capture_.edt->pi.data_src) {
@@ -637,7 +655,7 @@ void CaptureController::updateDataSourcesFromEdt(const frame_data *frame)
     packetBytes_.setDataSources(std::move(sources));
 }
 
-void CaptureController::selectRow(int row)
+void CaptureSession::selectRow(int row)
 {
     if (busy_) {
         return;
@@ -645,7 +663,7 @@ void CaptureController::selectRow(int row)
     selectRowInternal(row);
 }
 
-void CaptureController::selectRowInternal(int row)
+void CaptureSession::selectRowInternal(int row)
 {
     frame_data *frame = (row >= 0 && row < packets_.rowCount()) ? packets_.getRowFdata(row) : nullptr;
     if (frame && row == selectedRow_ && capture_.current_frame == frame && capture_.edt) {
@@ -674,7 +692,7 @@ void CaptureController::selectRowInternal(int row)
     setBusy(wasBusy);
 }
 
-bool CaptureController::applyFilter(const QString &filter)
+bool CaptureSession::applyFilter(const QString &filter)
 {
     if (busy_ || capture_.state == FILE_CLOSED) {
         return false;
@@ -709,8 +727,8 @@ bool CaptureController::applyFilter(const QString &filter)
         return false;
     }
     filter_ = filter;
-    if (!filter.trimmed().isEmpty()) {
-        settings_.recordFilterHistory(filter);
+    if (!filter.trimmed().isEmpty() && app_) {
+        app_->settings()->recordFilterHistory(filter);
     }
     const qint64 elapsed = timer.elapsed();
     telemetry_.setFilterMs(elapsed);
@@ -731,7 +749,7 @@ bool CaptureController::applyFilter(const QString &filter)
     return true;
 }
 
-QString CaptureController::selectedProtocol() const
+QString CaptureSession::selectedProtocol() const
 {
     if (selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
         return QString();
@@ -785,22 +803,22 @@ QString CaptureController::selectedProtocol() const
     return QString();
 }
 
-QString CaptureController::selectedStream() const
+QString CaptureSession::selectedStream() const
 {
     return followStream_.selectedStream(&capture_, selectedRow_, packets_.rowCount());
 }
 
-int CaptureController::selectedStreamId() const
+int CaptureSession::selectedStreamId() const
 {
     return followStream_.selectedStreamId(&capture_, selectedRow_, packets_.rowCount());
 }
 
-QString CaptureController::selectedStreamProto() const
+QString CaptureSession::selectedStreamProto() const
 {
     return followStream_.selectedStreamProto(&capture_, selectedRow_, packets_.rowCount());
 }
 
-bool CaptureController::followCurrentStream()
+bool CaptureSession::followCurrentStream()
 {
     const auto info = followStream_.streamInfo(&capture_, selectedRow_, packets_.rowCount());
     if (!info.has_value() || info->filter.isEmpty()) {
@@ -810,8 +828,8 @@ bool CaptureController::followCurrentStream()
     return applyFilter(info->filter);
 }
 
-QVariantMap CaptureController::followStreamData(int streamIndex, Ptyshark::FollowDirection direction,
-                                                Ptyshark::FollowFormat format, const QString &protocol, int maxLines)
+QVariantMap CaptureSession::followStreamData(int streamIndex, Ptyshark::FollowDirection direction,
+                                             Ptyshark::FollowFormat format, const QString &protocol, int maxLines)
 {
     if (busy_) {
         return {{QStringLiteral("valid"), false}};
@@ -822,7 +840,7 @@ QVariantMap CaptureController::followStreamData(int streamIndex, Ptyshark::Follo
     req.selectedRow = selectedRow_;
     req.rowCount = packets_.rowCount();
     req.busy = false;
-    req.initialized = runtime_.isInitialized();
+    req.initialized = isInitialized();
     req.streamIndex = streamIndex;
     req.direction = direction;
     req.format = format;
@@ -833,14 +851,14 @@ QVariantMap CaptureController::followStreamData(int streamIndex, Ptyshark::Follo
     return res;
 }
 
-QVariantMap CaptureController::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
-                                                  Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
-                                                  const QString &protocol)
+QVariantMap CaptureSession::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+                                               Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
+                                               const QString &protocol)
 {
     if (busy_) {
         return {{QStringLiteral("ok"), false},
                 {QStringLiteral("exists"), false},
-                {QStringLiteral("error"), QStringLiteral("Capture controller is busy")}};
+                {QStringLiteral("error"), QStringLiteral("Capture session is busy")}};
     }
     setBusy(true);
     FollowStreamRequest req;
@@ -848,7 +866,7 @@ QVariantMap CaptureController::exportFollowStream(const QString &savePath, bool 
     req.selectedRow = selectedRow_;
     req.rowCount = packets_.rowCount();
     req.busy = false;
-    req.initialized = runtime_.isInitialized();
+    req.initialized = isInitialized();
     req.streamIndex = streamIndex;
     req.direction = direction;
     req.format = format;
@@ -858,7 +876,7 @@ QVariantMap CaptureController::exportFollowStream(const QString &savePath, bool 
     return res;
 }
 
-QModelIndex CaptureController::findFieldAtOffset(int offset) const
+QModelIndex CaptureSession::findFieldAtOffset(int offset) const
 {
     if (offset < 0 || !capture_.edt || !capture_.edt->tree) {
         return QModelIndex();
@@ -880,7 +898,7 @@ QModelIndex CaptureController::findFieldAtOffset(int offset) const
     return protocol_.findFieldInformation(&finfo);
 }
 
-QModelIndex CaptureController::selectByteAt(int offset)
+QModelIndex CaptureSession::selectByteAt(int offset)
 {
     if (offset < 0 || offset >= packetBytes_.byteCount()) {
         return QModelIndex();
@@ -923,12 +941,12 @@ QModelIndex CaptureController::selectByteAt(int offset)
     return matchedIndex;
 }
 
-QVariantList CaptureController::columns(int width) const
+QVariantList CaptureSession::columns(int width) const
 {
     return columnsForLayout(width, sortColumn_, static_cast<int>(sortOrder_));
 }
 
-QVariantList CaptureController::columnsForLayout(int width, int sortColumn, int sortOrder) const
+QVariantList CaptureSession::columnsForLayout(int width, int sortColumn, int sortOrder) const
 {
     QVariantList columns;
     int remaining = width;
@@ -983,7 +1001,7 @@ QVariantList CaptureController::columnsForLayout(int width, int sortColumn, int 
     return columns;
 }
 
-void CaptureController::sortByColumn(int column)
+void CaptureSession::sortByColumn(int column)
 {
     if (busy_ || capture_.state == FILE_CLOSED || column < 0 || column >= packets_.columnCount()) {
         return;
@@ -1019,7 +1037,7 @@ void CaptureController::sortByColumn(int column)
                     nextOrder == Qt::DescendingOrder ? QStringLiteral("descending") : QStringLiteral("ascending")));
 }
 
-void CaptureController::cycleSortColumn()
+void CaptureSession::cycleSortColumn()
 {
     if (busy_ || capture_.state == FILE_CLOSED) {
         return;
@@ -1032,7 +1050,7 @@ void CaptureController::cycleSortColumn()
     sortByColumn(nextCol);
 }
 
-void CaptureController::toggleSortOrder()
+void CaptureSession::toggleSortOrder()
 {
     if (sortColumn_ < 0) {
         sortByColumn(0);
@@ -1044,7 +1062,7 @@ void CaptureController::toggleSortOrder()
     sortByColumn(sortColumn_);
 }
 
-void CaptureController::resetSort()
+void CaptureSession::resetSort()
 {
     if (busy_ || capture_.state == FILE_CLOSED) {
         return;
@@ -1076,7 +1094,7 @@ void CaptureController::resetSort()
     report(QStringLiteral("Restored default frame order"));
 }
 
-bool CaptureController::toggleMarkSelected()
+bool CaptureSession::toggleMarkSelected()
 {
     if (busy_ || capture_.state == FILE_CLOSED || selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
         return false;
@@ -1097,7 +1115,7 @@ bool CaptureController::toggleMarkSelected()
     return true;
 }
 
-bool CaptureController::toggleIgnoreSelected()
+bool CaptureSession::toggleIgnoreSelected()
 {
     if (busy_ || capture_.state == FILE_CLOSED || selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
         return false;
@@ -1118,7 +1136,7 @@ bool CaptureController::toggleIgnoreSelected()
     return true;
 }
 
-void CaptureController::clearAllMarks()
+void CaptureSession::clearAllMarks()
 {
     if (busy_ || capture_.state == FILE_CLOSED || capture_.marked_count == 0) {
         return;
@@ -1141,7 +1159,7 @@ void CaptureController::clearAllMarks()
     }
 }
 
-void CaptureController::clearAllIgnores()
+void CaptureSession::clearAllIgnores()
 {
     if (busy_ || capture_.state == FILE_CLOSED || capture_.ignored_count == 0) {
         return;
@@ -1164,7 +1182,7 @@ void CaptureController::clearAllIgnores()
     }
 }
 
-QString CaptureController::selectedPacketSummary() const
+QString CaptureSession::selectedPacketSummary() const
 {
     if (selectedRow_ < 0 || selectedRow_ >= packets_.rowCount()) {
         return QString();

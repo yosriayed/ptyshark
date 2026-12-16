@@ -38,7 +38,7 @@ class LiveCaptureController : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("LiveCaptureController is owned by CaptureController")
+    QML_UNCREATABLE("LiveCaptureController is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(LiveCaptureController)
 
     Q_PROPERTY(bool capturing READ isCapturing NOTIFY capturingChanged FINAL)

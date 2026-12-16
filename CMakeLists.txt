@@ -186,8 +186,9 @@ endfunction()
 
 set(PTYSHARK_CORE_SRC
     src/core/ptyshark_types.cpp
-    src/core/capture_controller.cpp
+    src/core/capture_session.cpp
     src/app/app_bootstrap.cpp
+    src/app/app_context.cpp
     src/app/follow_worker.cpp
     src/app/log_redirection.cpp
     src/runtime/terminal_callbacks.cpp
@@ -208,8 +209,9 @@ set(PTYSHARK_CORE_SRC
 )
 set(PTYSHARK_CORE_HEADERS
     src/core/ptyshark_types.h
-    src/core/capture_controller.h
+    src/core/capture_session.h
     src/app/app_bootstrap.h
+    src/app/app_context.h
     src/app/follow_worker.h
     src/app/log_redirection.h
     src/runtime/terminal_callbacks.h
@@ -254,6 +256,7 @@ target_include_directories(ptyshark_core
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     PRIVATE
         # qmltyperegistrar emits #if __has_include(<basename.h>) for QML-registered headers.
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/app"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/models"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/services"
@@ -325,8 +328,9 @@ set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml src/qml/
 qt_add_qml_module(ptyshark_core
     URI Ptyshark
     SOURCES
+        src/app/app_context.h
         src/core/ptyshark_types.h
-        src/core/capture_controller.h
+        src/core/capture_session.h
         src/views/activity_sparkline.cpp src/views/activity_sparkline.h
         src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
         src/models/file_browser_model.h

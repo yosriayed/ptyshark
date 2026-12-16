@@ -3,8 +3,9 @@
 
 #include "inspect_harness.h"
 
+#include "app/app_context.h"
 #include "app/log_redirection.h"
-#include "core/capture_controller.h"
+#include "core/capture_session.h"
 
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>
@@ -54,54 +55,55 @@ QJsonArray treeLabels(QAbstractItemModel *model)
 namespace PtysharkTest
 {
 
-bool runExerciseChecks(CaptureController &controller, const QString &inputFile)
+bool runExerciseChecks(AppContext &appContext, CaptureSession &session, const QString &inputFile)
 {
-    QAbstractItemModelTester packetSourceTester(&controller.packetSource(),
+    QAbstractItemModelTester packetSourceTester(&session.packetSource(),
                                                 QAbstractItemModelTester::FailureReportingMode::Fatal);
-    QAbstractItemModelTester packetTester(controller.packets(), QAbstractItemModelTester::FailureReportingMode::Fatal);
-    QAbstractItemModelTester treeTester(controller.protocol(), QAbstractItemModelTester::FailureReportingMode::Fatal);
-    QAbstractItemModelTester ifaceTester(controller.interfaces(),
+    QAbstractItemModelTester packetTester(session.packets(), QAbstractItemModelTester::FailureReportingMode::Fatal);
+    QAbstractItemModelTester treeTester(session.protocol(), QAbstractItemModelTester::FailureReportingMode::Fatal);
+    QAbstractItemModelTester ifaceTester(appContext.interfaces(),
                                          QAbstractItemModelTester::FailureReportingMode::Fatal);
-    QAbstractItemModelTester suggestionTester(controller.filterSuggestions(),
+    QAbstractItemModelTester suggestionTester(session.filterSuggestions(),
                                               QAbstractItemModelTester::FailureReportingMode::Fatal);
-    QAbstractItemModelTester followTester(controller.followStream(),
+    QAbstractItemModelTester followTester(session.followStream(),
                                           QAbstractItemModelTester::FailureReportingMode::Fatal);
 
-    const int count = controller.packets()->rowCount();
+    const int count = session.packets()->rowCount();
     for (int n = 0; n < 3; ++n) {
         if (count) {
-            controller.selectRow(count - 1);
+            session.selectRow(count - 1);
         }
-        if (controller.applyFilter(QStringLiteral("ip == ("))) {
+        if (session.applyFilter(QStringLiteral("ip == ("))) {
             return false;
         }
-        if (controller.packets()->rowCount() != count) {
+        if (session.packets()->rowCount() != count) {
             return false;
         }
-        if (!controller.applyFilter(QStringLiteral("frame.number == 0"))) {
+        if (!session.applyFilter(QStringLiteral("frame.number == 0"))) {
             return false;
         }
-        if (controller.packets()->rowCount() || controller.protocol()->rowCount() ||
-            !controller.packetBytes()->rawBytes().isEmpty()) {
+        if (session.packets()->rowCount() || session.protocol()->rowCount() ||
+            !session.packetBytes()->rawBytes().isEmpty()) {
             return false;
         }
-        if (!controller.applyFilter(QString()) || controller.packets()->rowCount() != count) {
+        if (!session.applyFilter(QString()) || session.packets()->rowCount() != count) {
             return false;
         }
-        controller.close();
-        if (controller.packets()->rowCount() || controller.protocol()->rowCount()) {
+        session.close();
+        if (session.packets()->rowCount() || session.protocol()->rowCount()) {
             return false;
         }
-        if (!controller.open(inputFile)) {
+        if (!session.open(inputFile)) {
             return false;
         }
     }
     return true;
 }
 
-int runInspectOutput(CaptureController &controller, const InspectOptions &options, const LogRedirection &log)
+int runInspectOutput(AppContext &appContext, CaptureSession &session, const InspectOptions &options,
+                     const LogRedirection &log)
 {
-    auto *model = controller.packets();
+    auto *model = session.packets();
     QJsonArray rows;
     for (int row = 0; row < (std::min)(256, model->rowCount()); ++row) {
         QJsonArray columns;
@@ -110,7 +112,7 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
         }
         const QVariant bg = model->data(model->index(row, 0), Qt::BackgroundRole);
         const QVariant fg = model->data(model->index(row, 0), Qt::ForegroundRole);
-        const frame_data *fdata = controller.packetProxy().getRowFdata(row);
+        const frame_data *fdata = session.packetProxy().getRowFdata(row);
         rows.append(QJsonObject{
             {QStringLiteral("frame"), fdata ? static_cast<qint64>(fdata->num) : 0},
             {QStringLiteral("columns"), columns},
@@ -119,10 +121,10 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
         });
     }
 
-    auto *settings = controller.settings();
+    auto *settings = appContext.settings();
     QJsonArray followProtos;
-    const auto streams = controller.followStream()->availableStreams(controller.capture(), controller.selectedRow(),
-                                                                     controller.visibleCount());
+    const auto streams =
+        session.followStream()->availableStreams(session.capture(), session.selectedRow(), session.visibleCount());
     for (const auto &s : streams) {
         followProtos.append(s.protocol);
     }
@@ -130,42 +132,41 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
     QJsonObject result = {
         {QStringLiteral("count"), model->rowCount()},
         {QStringLiteral("rows"), rows},
-        {QStringLiteral("tree"), treeLabels(controller.protocol())},
-        {QStringLiteral("bytes"), QString::fromLatin1(controller.packetBytes()->rawBytes().toHex())},
-        {QStringLiteral("data_source_count"), controller.packetBytes()->dataSourceCount()},
+        {QStringLiteral("tree"), treeLabels(session.protocol())},
+        {QStringLiteral("bytes"), QString::fromLatin1(session.packetBytes()->rawBytes().toHex())},
+        {QStringLiteral("data_source_count"), session.packetBytes()->dataSourceCount()},
         {QStringLiteral("init_ms"), options.initMs},
         {QStringLiteral("load_ms"), options.loadMs},
         {QStringLiteral("filter_ms"), options.filterMs},
-        {QStringLiteral("selected_protocol"), controller.selectedProtocol()},
-        {QStringLiteral("selected_stream"), controller.selectedStream()},
-        {QStringLiteral("selected_stream_id"), controller.selectedStreamId()},
-        {QStringLiteral("selected_stream_proto"), controller.selectedStreamProto()},
+        {QStringLiteral("selected_protocol"), session.selectedProtocol()},
+        {QStringLiteral("selected_stream"), session.selectedStream()},
+        {QStringLiteral("selected_stream_id"), session.selectedStreamId()},
+        {QStringLiteral("selected_stream_proto"), session.selectedStreamProto()},
         {QStringLiteral("available_follow_protocols"), followProtos},
         {QStringLiteral("color_mode"), settings->colorModeName()},
         {QStringLiteral("theme"), Ptyshark::themeKey(settings->theme())},
         {QStringLiteral("layout_preset"), Ptyshark::layoutPresetKey(settings->layoutPreset())},
-        {QStringLiteral("no_mouse"), controller.noMouse()},
+        {QStringLiteral("no_mouse"), appContext.noMouse()},
     };
 
     if (options.inspectFollow) {
         int updates = 0;
-        const auto c1 =
-            QObject::connect(&controller, &CaptureController::statusChanged, &controller, [&updates] { ++updates; });
-        const auto c2 = QObject::connect(&controller, &CaptureController::selectedPacketChanged, &controller,
-                                         [&updates] { ++updates; });
-        const auto c3 = QObject::connect(&controller, &CaptureController::totalCountChanged, &controller,
-                                         [&updates] { ++updates; });
+        const auto c1 = QObject::connect(&session, &CaptureSession::statusChanged, &session, [&updates] { ++updates; });
+        const auto c2 =
+            QObject::connect(&session, &CaptureSession::selectedPacketChanged, &session, [&updates] { ++updates; });
+        const auto c3 =
+            QObject::connect(&session, &CaptureSession::totalCountChanged, &session, [&updates] { ++updates; });
         QElapsedTimer timer;
         timer.start();
-        result[QStringLiteral("follow")] = QJsonObject::fromVariantMap(controller.followStreamData());
+        result[QStringLiteral("follow")] = QJsonObject::fromVariantMap(session.followStreamData());
         result[QStringLiteral("follow_ms")] = timer.elapsed();
         result[QStringLiteral("follow_updates")] = updates;
         QObject::disconnect(c1);
         QObject::disconnect(c2);
         QObject::disconnect(c3);
         result[QStringLiteral("follow_hex")] = QJsonObject::fromVariantMap(
-            controller.followStreamData(-1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::HexDump));
-        controller.followStream()->close();
+            session.followStreamData(-1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::HexDump));
+        session.followStream()->close();
     }
 
     if (options.benchmark && model->rowCount()) {
@@ -183,7 +184,7 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
             }
             reads.append(timer.nsecsElapsed());
             timer.restart();
-            controller.selectRow(row);
+            session.selectRow(row);
             navigation.append(timer.nsecsElapsed());
         }
         std::sort(reads.begin(), reads.end());

@@ -63,7 +63,7 @@ class PacketBytesController : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("PacketBytesController is owned by CaptureController")
+    QML_UNCREATABLE("PacketBytesController is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(PacketBytesController)
 
     Q_PROPERTY(int byteCount READ byteCount NOTIFY bytesChanged FINAL)

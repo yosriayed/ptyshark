@@ -241,7 +241,9 @@ void LiveCaptureController::captureSessionCallback(int event, capture_session *c
 
 void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *session)
 {
-    Q_UNUSED(session);
+    if (session != &cap_session_) {
+        return;
+    }
     switch (event) {
     case capture_cb_capture_prepared:
         capturing_ = true;

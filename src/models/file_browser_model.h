@@ -20,7 +20,7 @@ class FileBrowserModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("FileBrowserModel is owned by CaptureController")
+    QML_UNCREATABLE("FileBrowserModel is owned by AppContext")
     Q_DISABLE_COPY_MOVE(FileBrowserModel)
 
     Q_PROPERTY(QString currentDir READ currentDir NOTIFY currentDirChanged FINAL)

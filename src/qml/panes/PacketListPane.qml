@@ -9,7 +9,7 @@ TableView {
     id: packets
     objectName: "packets"
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property LiveCaptureController liveCapture
     property bool following: true
 
@@ -18,8 +18,8 @@ TableView {
     signal followStreamDialogRequested
 
     function jumpToNewest(): void {
-        if (packets.controller.visibleCount > 0) {
-            packets.controller.selectRow(packets.controller.visibleCount - 1);
+        if (packets.session.visibleCount > 0) {
+            packets.session.selectRow(packets.session.visibleCount - 1);
             packets.following = true;
         }
     }
@@ -32,7 +32,7 @@ TableView {
         }
     }
 
-    model: packets.controller.packets
+    model: packets.session.packets
     showOuterBorder: false
     showColumnGrid: false
     showRowGrid: false
@@ -43,10 +43,10 @@ TableView {
     selectionColor: Theme.selectedBg
     selectedTextColor: Theme.selectedFg
     stretchLastColumn: true
-    selectedRow: packets.controller.selectedRow
-    columns: packets.controller.columnsForLayout(packets.width, packets.controller.sortColumn, packets.controller.sortOrder)
+    selectedRow: packets.session.selectedRow
+    columns: packets.session.columnsForLayout(packets.width, packets.session.sortColumn, packets.session.sortOrder)
 
-    onHeaderClicked: column => packets.controller.sortByColumn(column)
+    onHeaderClicked: column => packets.session.sortByColumn(column)
 
     Keys.priority: Keys.BeforeItem
     Keys.onUpPressed: event => {
@@ -72,8 +72,8 @@ TableView {
         if ((event.modifiers & Qt.AltModifier) !== 0) {
             return;
         }
-        if (packets.controller.filter.length > 0) {
-            packets.controller.clearFilter();
+        if (packets.session.filter.length > 0) {
+            packets.session.clearFilter();
             event.accepted = true;
         }
     }
@@ -82,11 +82,11 @@ TableView {
         if (packets.selectedRow < 0) {
             return;
         }
-        if (packets.selectedRow !== packets.controller.selectedRow && !packets.controller.busy) {
+        if (packets.selectedRow !== packets.session.selectedRow && !packets.session.busy) {
             packets.packetSelectionChanged();
-            packets.controller.selectRow(packets.selectedRow);
-            if (packets.liveCapture.capturing && packets.controller.visibleCount > 0) {
-                packets.following = (packets.selectedRow === packets.controller.visibleCount - 1);
+            packets.session.selectRow(packets.selectedRow);
+            if (packets.liveCapture.capturing && packets.session.visibleCount > 0) {
+                packets.following = (packets.selectedRow === packets.session.visibleCount - 1);
             }
         }
     }
@@ -96,21 +96,21 @@ TableView {
         interval: 50
         repeat: false
         onTriggered: {
-            if (packets.liveCapture.capturing && packets.following && packets.controller.visibleCount > 0) {
-                packets.controller.selectRow(packets.controller.visibleCount - 1);
+            if (packets.liveCapture.capturing && packets.following && packets.session.visibleCount > 0) {
+                packets.session.selectRow(packets.session.visibleCount - 1);
             }
         }
     }
 
     Connections {
-        target: packets.controller
+        target: packets.session
         function onBusyChanged(): void {
-            if (!packets.controller.busy && packets.selectedRow >= 0 && packets.selectedRow !== packets.controller.selectedRow && packets.selectedRow < packets.controller.visibleCount) {
-                packets.controller.selectRow(packets.selectedRow);
+            if (!packets.session.busy && packets.selectedRow >= 0 && packets.selectedRow !== packets.session.selectedRow && packets.selectedRow < packets.session.visibleCount) {
+                packets.session.selectRow(packets.selectedRow);
             }
         }
         function onVisibleCountChanged(): void {
-            if (packets.liveCapture.capturing && packets.following && packets.controller.visibleCount > 0) {
+            if (packets.liveCapture.capturing && packets.following && packets.session.visibleCount > 0) {
                 if (!followThrottleTimer.running) {
                     followThrottleTimer.restart();
                 }
@@ -123,13 +123,13 @@ TableView {
         function onCapturingChanged(): void {
             if (packets.liveCapture.capturing) {
                 packets.following = true;
-                if (packets.controller.visibleCount > 0) {
-                    packets.controller.selectRow(packets.controller.visibleCount - 1);
+                if (packets.session.visibleCount > 0) {
+                    packets.session.selectRow(packets.session.visibleCount - 1);
                 }
             } else {
                 followThrottleTimer.stop();
-                if (packets.following && packets.controller.visibleCount > 0) {
-                    packets.controller.selectRow(packets.controller.visibleCount - 1);
+                if (packets.following && packets.session.visibleCount > 0) {
+                    packets.session.selectRow(packets.session.visibleCount - 1);
                 }
             }
         }

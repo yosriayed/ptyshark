@@ -8,7 +8,7 @@ import Ptyshark
 Item {
     id: root
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property PacketBytesController packetBytes
     property bool syncingByte: false
     readonly property alias treeItem: protocol
@@ -67,7 +67,7 @@ Item {
         id: protocol
         objectName: "protocol"
         anchors.fill: parent
-        model: root.controller.protocol
+        model: root.session.protocol
         textColor: Theme.textPrimary
         selectionColor: Theme.selectedBg
         selectedTextColor: Theme.selectedFg

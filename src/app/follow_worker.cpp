@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include "app/follow_worker.h"
-#include "core/capture_controller.h"
+#include "core/capture_session.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -57,7 +57,7 @@ namespace PtysharkApp
 // previews with it; stdin closing (or cancellation by the parent) ends its life.
 // Uses cf_open() + incremental cf_continue_tail() so live-capture updates read
 // only newly appended frames instead of reopening the entire file.
-int runFollowWorker(CaptureController &controller, const QJsonObject &source)
+int runFollowWorker(CaptureSession &session, const QJsonObject &source)
 {
     qint64 initialFrames = 0;
     const QString sourcePath = source.value(QStringLiteral("path")).toString();
@@ -67,12 +67,12 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
         return 2;
     }
 
-    capture_file *cf = controller.capture();
+    capture_file *cf = session.capture();
     int openErr = 0;
     const QByteArray encodedPath = sourcePath.toUtf8();
     if (cf_open(cf, encodedPath.constData(), WTAP_TYPE_AUTO, false, &openErr) != CF_OK) {
         const QString errMsg =
-            controller.status().isEmpty() ? QString::fromUtf8(wtap_strerror(openErr)) : controller.status();
+            session.status().isEmpty() ? QString::fromUtf8(wtap_strerror(openErr)) : session.status();
         std::fprintf(stderr, "%s\n", qPrintable(errMsg));
         return 2;
     }
@@ -96,7 +96,7 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
             return true;
         }
         if (!QFileInfo::exists(sourcePath)) {
-            controller.report(QStringLiteral("Capture file no longer exists"));
+            session.report(QStringLiteral("Capture file no longer exists"));
             return false;
         }
         while (static_cast<qint64>(cf->count) < targetFrames) {
@@ -106,8 +106,8 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
             int readErr = 0;
             const cf_read_status_t st = cf_continue_tail(cf, chunk, &tailRec, &readErr, nullptr, nullptr);
             if (st != CF_READ_OK || readErr != 0) {
-                if (readErr != 0 && controller.status().isEmpty()) {
-                    controller.report(QString::fromUtf8(wtap_strerror(readErr)));
+                if (readErr != 0 && session.status().isEmpty()) {
+                    session.report(QString::fromUtf8(wtap_strerror(readErr)));
                 }
                 break;
             }
@@ -115,13 +115,13 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
                 break;
             }
         }
-        controller.packetProxy().flushVisibleRows();
+        session.packetProxy().flushVisibleRows();
         return static_cast<qint64>(cf->count) >= targetFrames;
     };
 
     if (!tailToFrames(initialFrames)) {
         const QString errMsg =
-            controller.status().isEmpty() ? QStringLiteral("Unable to read capture frames") : controller.status();
+            session.status().isEmpty() ? QStringLiteral("Unable to read capture frames") : session.status();
         std::fprintf(stderr, "%s\n", qPrintable(errMsg));
         return 2;
     }
@@ -222,12 +222,12 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
             QVariantMap data;
             bool tailFailed = false;
             if (targetFrames > static_cast<qint64>(cf->count)) {
-                controller.followStream()->clearCache();
+                session.followStream()->clearCache();
                 if (!tailToFrames(targetFrames)) {
                     tailFailed = true;
-                    const QString errText = controller.status().isEmpty()
+                    const QString errText = session.status().isEmpty()
                                                 ? QStringLiteral("Unable to reload capture frames")
-                                                : controller.status();
+                                                : session.status();
                     if (isExport) {
                         data = {
                             {QStringLiteral("ok"), false},
@@ -245,11 +245,11 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
             }
             if (!tailFailed) {
                 if (isExport) {
-                    data = controller.exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
-                                                         static_cast<Ptyshark::FollowDirection>(direction),
-                                                         static_cast<Ptyshark::FollowFormat>(format), proto);
+                    data = session.exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
+                                                      static_cast<Ptyshark::FollowDirection>(direction),
+                                                      static_cast<Ptyshark::FollowFormat>(format), proto);
                 } else {
-                    data = controller.followStreamData(
+                    data = session.followStreamData(
                         static_cast<int>(stream), static_cast<Ptyshark::FollowDirection>(direction),
                         static_cast<Ptyshark::FollowFormat>(format), proto, static_cast<int>(maxLines));
                 }

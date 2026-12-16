@@ -3,11 +3,11 @@
 
 #include <QJsonObject>
 
-class CaptureController;
+class CaptureSession;
 
 namespace PtysharkApp
 {
 
-int runFollowWorker(CaptureController &controller, const QJsonObject &source);
+int runFollowWorker(CaptureSession &session, const QJsonObject &source);
 
 } // namespace PtysharkApp

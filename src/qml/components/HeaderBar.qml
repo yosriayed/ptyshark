@@ -9,7 +9,7 @@ import Ptyshark
 Panel {
     id: root
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property LiveCaptureController liveCapture
     required property TrafficTelemetry telemetry
     required property PacketBytesController packetBytes
@@ -37,8 +37,8 @@ Panel {
                 if (root.liveCapture.captureStopped) {
                     return qsTr("%1 (stopped)").arg(root.liveCapture.captureInterface);
                 }
-                if (root.controller.filename.length > 0) {
-                    return root.controller.filename;
+                if (root.session.filename.length > 0) {
+                    return root.session.filename;
                 }
                 return qsTr("idle");
             }
@@ -62,7 +62,7 @@ Panel {
 
         ActivitySparkline {
             id: sparkItem
-            visible: (root.liveCapture.capturing || root.controller.totalCount > 0) && (root.width >= LayoutMetrics.headerFullWidth || (root.width >= LayoutMetrics.headerCompactWidth && !root.liveCapture.capturing))
+            visible: (root.liveCapture.capturing || root.session.totalCount > 0) && (root.width >= LayoutMetrics.headerFullWidth || (root.width >= LayoutMetrics.headerCompactWidth && !root.liveCapture.capturing))
             width: 16
             height: 1
             points: root.telemetry.rateHistory
@@ -76,8 +76,8 @@ Panel {
         Text {
             id: statusText
             text: {
-                if (root.controller.progressActive) {
-                    return root.controller.progressCancellable ? qsTr("[%1% · Esc Cancel]").arg(root.controller.progressPercent) : qsTr("[%1%]").arg(root.controller.progressPercent);
+                if (root.session.progressActive) {
+                    return root.session.progressCancellable ? qsTr("[%1% · Esc Cancel]").arg(root.session.progressPercent) : qsTr("[%1%]").arg(root.session.progressPercent);
                 }
                 if (root.liveCapture.capturing) {
                     return root.following ? qsTr("[● Live]") : qsTr("[● Live (paused)]");
@@ -85,23 +85,23 @@ Panel {
                 if (root.liveCapture.captureStopped) {
                     return qsTr("[S] Resume  [❚❚ Stopped]");
                 }
-                if (root.controller.totalCount > 0) {
+                if (root.session.totalCount > 0) {
                     return qsTr("[● Ready]");
                 }
                 return qsTr("[I] Interface");
             }
             textFormat: Text.PlainText
             color: {
-                if (root.controller.progressActive) {
+                if (root.session.progressActive) {
                     return Theme.accentAmber;
                 }
                 if (root.liveCapture.capturing) {
                     return root.following ? Theme.accentGreen : Theme.accentAmber;
                 }
-                if (root.liveCapture.captureStopped || root.controller.busy) {
+                if (root.liveCapture.captureStopped || root.session.busy) {
                     return Theme.accentAmber;
                 }
-                if (root.controller.filter.length > 0) {
+                if (root.session.filter.length > 0) {
                     return Theme.accentCyan;
                 }
                 return Theme.accentGreen;
@@ -122,7 +122,7 @@ Panel {
         spacing: 1
 
         Text {
-            text: root.controller.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.controller.totalCount).arg(root.telemetry.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.controller.totalCount)
+            text: root.session.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.session.totalCount).arg(root.telemetry.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.session.totalCount)
             textFormat: Text.PlainText
             color: Theme.textPrimary
             bold: true
@@ -135,10 +135,10 @@ Panel {
         }
 
         Text {
-            readonly property real pct: root.controller.totalCount > 0 ? (root.controller.visibleCount * 100.0 / root.controller.totalCount) : 0.0
-            text: qsTr("Visible: %1 (%2%)").arg(root.controller.visibleCount).arg(pct.toFixed(0))
+            readonly property real pct: root.session.totalCount > 0 ? (root.session.visibleCount * 100.0 / root.session.totalCount) : 0.0
+            text: qsTr("Visible: %1 (%2%)").arg(root.session.visibleCount).arg(pct.toFixed(0))
             textFormat: Text.PlainText
-            color: root.controller.visibleCount === root.controller.totalCount ? Theme.accentGreen : Theme.accentAmber
+            color: root.session.visibleCount === root.session.totalCount ? Theme.accentGreen : Theme.accentAmber
             bold: true
         }
 
@@ -149,21 +149,21 @@ Panel {
         }
 
         Text {
-            text: root.controller.selectedFrame > 0 ? qsTr("Selected: Frame #%1").arg(root.controller.selectedFrame) : qsTr("Selected: Frame -")
+            text: root.session.selectedFrame > 0 ? qsTr("Selected: Frame #%1").arg(root.session.selectedFrame) : qsTr("Selected: Frame -")
             textFormat: Text.PlainText
             color: Theme.accentCyan
             bold: true
         }
 
         Text {
-            visible: root.controller.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            visible: root.session.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
             text: "│"
             textFormat: Text.PlainText
             color: Theme.divLine
         }
 
         Text {
-            visible: root.controller.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            visible: root.session.selectedFrame > 0 && root.width >= LayoutMetrics.headerSizeWidth
             text: {
                 const sources = root.packetBytes.dataSources;
                 const frameLen = (sources && sources.length > 0) ? Number(sources[0].length) : root.packetBytes.byteCount;
@@ -188,30 +188,30 @@ Panel {
         }
 
         Text {
-            visible: root.controller.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            visible: root.session.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
             text: "│"
             textFormat: Text.PlainText
             color: Theme.divLine
         }
 
         Text {
-            visible: root.controller.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
-            text: qsTr("Marked: %1").arg(root.controller.markedCount)
+            visible: root.session.markedCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: qsTr("Marked: %1").arg(root.session.markedCount)
             textFormat: Text.PlainText
             color: Theme.accentAmber
             bold: true
         }
 
         Text {
-            visible: root.controller.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            visible: root.session.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
             text: "│"
             textFormat: Text.PlainText
             color: Theme.divLine
         }
 
         Text {
-            visible: root.controller.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
-            text: qsTr("Ignored: %1").arg(root.controller.ignoredCount)
+            visible: root.session.ignoredCount > 0 && root.width >= LayoutMetrics.headerSizeWidth
+            text: qsTr("Ignored: %1").arg(root.session.ignoredCount)
             textFormat: Text.PlainText
             color: Theme.textDim
         }

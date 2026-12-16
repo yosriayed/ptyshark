@@ -11,7 +11,9 @@
 #include <QtTest/QtTest>
 #include <memory>
 
-#include "core/capture_controller.h"
+#include "app/app_context.h"
+#include "core/capture_session.h"
+#include "file.h"
 #include <ui/progress_dlg.h>
 
 #ifndef PTYSHARK_TEST_CAPTURES_DIR
@@ -34,7 +36,8 @@ class TstPtysharkIntegration : public QObject
 
 private:
     QTemporaryDir configDir_;
-    std::unique_ptr<CaptureController> controller_;
+    std::unique_ptr<AppContext> app_;
+    std::unique_ptr<CaptureSession> session_;
 
 private slots:
     void initTestCase()
@@ -42,17 +45,25 @@ private slots:
         QVERIFY(configDir_.isValid());
         qputenv("WIRESHARK_CONFIG_DIR", configDir_.path().toUtf8());
 
-        controller_ = std::make_unique<CaptureController>();
+        app_ = std::make_unique<AppContext>();
         const QByteArray exe = QCoreApplication::applicationFilePath().toUtf8();
-        QVERIFY2(controller_->initialize(exe.constData(), Ptyshark::InterfaceDiscovery::Disabled),
-                 qPrintable(controller_->status()));
+        QVERIFY2(app_->initialize(exe.constData(), Ptyshark::InterfaceDiscovery::Disabled),
+                 qPrintable(app_->lastError()));
+
+        session_ = std::make_unique<CaptureSession>(app_.get());
+        QVERIFY(session_->isInitialized());
+        app_->setActiveSession(session_.get());
     }
 
-    void cleanupTestCase() { controller_.reset(); }
+    void cleanupTestCase()
+    {
+        session_.reset();
+        app_.reset();
+    }
 
     void testFilterSuggestionServiceAndModel()
     {
-        auto *model = controller_->filterSuggestions();
+        auto *model = session_->filterSuggestions();
         QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::Fatal);
 
         // Empty query returns common protocols
@@ -127,9 +138,8 @@ private slots:
 
     void testProtoTreeModelMultiTvbAndDataSources()
     {
-        QVERIFY2(controller_->open(capturePath(QStringLiteral("http-brotli.pcapng"))),
-                 qPrintable(controller_->status()));
-        QAbstractItemModelTester treeTester(controller_->protocol(),
+        QVERIFY2(session_->open(capturePath(QStringLiteral("http-brotli.pcapng"))), qPrintable(session_->status()));
+        QAbstractItemModelTester treeTester(session_->protocol(),
                                             QAbstractItemModelTester::FailureReportingMode::Fatal);
 
         // Find the HTTP response packet with Brotli-decompressed body (has secondary data source tvb).
@@ -142,12 +152,12 @@ private slots:
         const int dataSourceRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::DataSourceIndex);
         const int filterExprRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldFilterExpr);
 
-        for (int row = 0; row < controller_->visibleCount(); ++row) {
-            controller_->selectRow(row);
-            if (controller_->packetBytes()->dataSourceCount() > 1) {
+        for (int row = 0; row < session_->visibleCount(); ++row) {
+            session_->selectRow(row);
+            if (session_->packetBytes()->dataSourceCount() > 1) {
                 foundSecondaryBuffer = true;
             }
-            auto *tree = controller_->protocol();
+            auto *tree = session_->protocol();
             QVector<QModelIndex> stack;
             for (int r = 0; r < tree->rowCount(); ++r) {
                 stack.push_back(tree->index(r, 0));
@@ -166,9 +176,9 @@ private slots:
                 }
                 if (dsIdx > 0 && start >= 0 && length > 0) {
                     foundSecondaryField = true;
-                    controller_->packetBytes()->selectField(start, length, dsIdx);
-                    QCOMPARE(controller_->packetBytes()->activeDataSourceIndex(), dsIdx);
-                    const QModelIndex reverseIdx = controller_->selectByteAt(start);
+                    session_->packetBytes()->selectField(start, length, dsIdx);
+                    QCOMPARE(session_->packetBytes()->activeDataSourceIndex(), dsIdx);
+                    const QModelIndex reverseIdx = session_->selectByteAt(start);
                     QVERIFY(reverseIdx.isValid());
                 }
                 for (int c = 0; c < tree->rowCount(idx); ++c) {
@@ -181,14 +191,14 @@ private slots:
         QVERIFY2(foundSecondaryField,
                  "Expected Brotli-decompressed secondary-tvb fields to expose valid offsets and dataSourceIndex > 0");
         QVERIFY(foundFilterExpr);
-        controller_->close();
+        session_->close();
     }
 
     void testColorizerModesAndCache()
     {
-        QVERIFY(controller_->open(capturePath(QStringLiteral("http.pcap"))));
-        auto *model = controller_->packets();
-        auto *settings = controller_->settings();
+        QVERIFY(session_->open(capturePath(QStringLiteral("http.pcap"))));
+        auto *model = session_->packets();
+        auto *settings = app_->settings();
 
         // Default theme is Terminal Default with Auto coloring (native ansi:* palette).
         QCOMPARE(settings->theme(), Ptyshark::ThemeId::Terminal);
@@ -239,48 +249,48 @@ private slots:
 
         settings->setTheme(Ptyshark::ThemeId::Terminal);
         settings->applyCliColorMode(Ptyshark::ColorMode::Auto);
-        controller_->close();
+        session_->close();
     }
 
-    void testCaptureControllerWorkflowAndSelectByteAt()
+    void testCaptureSessionWorkflowAndSelectByteAt()
     {
-        QSignalSpy filenameSpy(controller_.get(), &CaptureController::filenameChanged);
-        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        QCOMPARE(controller_->filename(), QStringLiteral("dhcp.pcap"));
-        QCOMPARE(controller_->totalCount(), 4);
-        QCOMPARE(controller_->visibleCount(), 4);
+        QSignalSpy filenameSpy(session_.get(), &CaptureSession::filenameChanged);
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(session_->filename(), QStringLiteral("dhcp.pcap"));
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 4);
         QVERIFY(filenameSpy.size() >= 1);
 
         // Select row 2 (Frame #3) and reverse-lookup byte 34 (UDP Source Port [34..35])
-        controller_->selectRow(2);
-        QCOMPARE(controller_->selectedFrame(), 3);
-        const QModelIndex matched = controller_->selectByteAt(34);
+        session_->selectRow(2);
+        QCOMPARE(session_->selectedFrame(), 3);
+        const QModelIndex matched = session_->selectByteAt(34);
         QVERIFY(matched.isValid());
-        QCOMPARE(controller_->packetBytes()->selectedByte(), 34);
-        QCOMPARE(controller_->packetBytes()->fieldStart(), 34);
-        QCOMPARE(controller_->packetBytes()->fieldLength(), 2);
+        QCOMPARE(session_->packetBytes()->selectedByte(), 34);
+        QCOMPARE(session_->packetBytes()->fieldStart(), 34);
+        QCOMPARE(session_->packetBytes()->fieldLength(), 2);
 
         // Invalid filter must fail cleanly without losing visible packets
-        QVERIFY(!controller_->applyFilter(QStringLiteral("ip == (")));
-        QCOMPARE(controller_->visibleCount(), 4);
+        QVERIFY(!session_->applyFilter(QStringLiteral("ip == (")));
+        QCOMPARE(session_->visibleCount(), 4);
 
         // Valid filter narrows rows and clearFilter restores all 4
-        QVERIFY(controller_->applyFilter(QStringLiteral("frame.number == 3")));
-        QCOMPARE(controller_->visibleCount(), 1);
-        QCOMPARE(controller_->selectedFrame(), 3);
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number == 3")));
+        QCOMPARE(session_->visibleCount(), 1);
+        QCOMPARE(session_->selectedFrame(), 3);
 
-        QVERIFY(controller_->clearFilter());
-        QCOMPARE(controller_->visibleCount(), 4);
+        QVERIFY(session_->clearFilter());
+        QCOMPARE(session_->visibleCount(), 4);
 
-        controller_->close();
-        QCOMPARE(controller_->totalCount(), 0);
-        QCOMPARE(controller_->visibleCount(), 0);
-        QVERIFY(controller_->filename().isEmpty());
+        session_->close();
+        QCOMPARE(session_->totalCount(), 0);
+        QCOMPARE(session_->visibleCount(), 0);
+        QVERIFY(session_->filename().isEmpty());
     }
 
     void testInterfaceListModelContract()
     {
-        auto *ifaces = controller_->interfaces();
+        auto *ifaces = app_->interfaces();
         QAbstractItemModelTester tester(ifaces, QAbstractItemModelTester::FailureReportingMode::Fatal);
         ifaces->refresh();
         QVERIFY(ifaces->interfaceNameAt(-1).isEmpty());
@@ -292,113 +302,110 @@ private slots:
         QTemporaryDir outDir;
         QVERIFY(outDir.isValid());
 
-        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        QCOMPARE(controller_->totalCount(), 4);
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(session_->totalCount(), 4);
 
         // Filter to 2 packets and export Displayed Only to .pcapng
-        QVERIFY(controller_->applyFilter(QStringLiteral("frame.number <= 2")));
-        QCOMPARE(controller_->visibleCount(), 2);
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number <= 2")));
+        QCOMPARE(session_->visibleCount(), 2);
 
         const QString exportedPath = outDir.filePath(QStringLiteral("displayed.pcapng"));
-        const QVariantMap exportRes =
-            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
+        const QVariantMap exportRes = session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
         QVERIFY2(exportRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(exportRes.value(QStringLiteral("error")).toString()));
         QCOMPARE(exportRes.value(QStringLiteral("count")).toInt(), 2);
 
         // Overwrite protection rejects when allowOverwrite == false
-        const QVariantMap existsRes =
-            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
+        const QVariantMap existsRes = session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
         QVERIFY(!existsRes.value(QStringLiteral("ok")).toBool());
         QVERIFY(existsRes.value(QStringLiteral("exists")).toBool());
 
         // allowOverwrite == true succeeds
         const QVariantMap overwriteRes =
-            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, true);
+            session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, true);
         QVERIFY(overwriteRes.value(QStringLiteral("ok")).toBool());
 
         // Save All to .pcap
         const QString savedAllPath = outDir.filePath(QStringLiteral("all.pcap"));
-        const QVariantMap saveAllRes = controller_->saveCapture(savedAllPath, Ptyshark::SaveScope::AllPackets, false);
+        const QVariantMap saveAllRes = session_->saveCapture(savedAllPath, Ptyshark::SaveScope::AllPackets, false);
         QVERIFY2(saveAllRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(saveAllRes.value(QStringLiteral("error")).toString()));
-        QCOMPARE(controller_->filename(), QStringLiteral("all.pcap"));
+        QCOMPARE(session_->filename(), QStringLiteral("all.pcap"));
 
         // Verify exported displayed file really has 2 packets and saved-all has 4 packets
-        QVERIFY(controller_->open(exportedPath));
-        QCOMPARE(controller_->totalCount(), 2);
-        QVERIFY(controller_->open(savedAllPath));
-        QCOMPARE(controller_->totalCount(), 4);
+        QVERIFY(session_->open(exportedPath));
+        QCOMPARE(session_->totalCount(), 2);
+        QVERIFY(session_->open(savedAllPath));
+        QCOMPARE(session_->totalCount(), 4);
 
-        QVERIFY(!controller_->settings()->recentFiles().isEmpty());
-        controller_->close();
+        QVERIFY(!app_->settings()->recentFiles().isEmpty());
+        session_->close();
     }
 
     void testFindPacketAndGoToFrame()
     {
-        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        controller_->selectRow(0);
-        QCOMPARE(controller_->selectedFrame(), 1);
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        session_->selectRow(0);
+        QCOMPARE(session_->selectedFrame(), 1);
 
-        auto *search = controller_->search();
+        auto *search = session_->search();
 
         // Go to Frame #3
         QVERIFY(search->goToFrame(3));
-        QCOMPARE(controller_->selectedFrame(), 3);
+        QCOMPARE(session_->selectedFrame(), 3);
         QVERIFY(!search->goToFrame(0));
         QVERIFY(!search->goToFrame(99));
 
         // Find by Display Filter
-        controller_->selectRow(0);
+        session_->selectRow(0);
         QVERIFY(search->findWithOptions(QStringLiteral("frame.number == 4"), Ptyshark::FindMode::DisplayFilter,
                                         Ptyshark::FindScope::PacketDetails, false, true));
-        QCOMPARE(controller_->selectedFrame(), 4);
+        QCOMPARE(session_->selectedFrame(), 4);
 
         // Find by String in Packet Details (case-insensitive) emits matchedFieldRequested
-        QSignalSpy matchSpy(controller_.get(), &CaptureController::matchedFieldRequested);
-        controller_->selectRow(0);
+        QSignalSpy matchSpy(session_.get(), &CaptureSession::matchedFieldRequested);
+        session_->selectRow(0);
         QVERIFY(search->findWithOptions(QStringLiteral("offer"), Ptyshark::FindMode::String,
                                         Ptyshark::FindScope::PacketDetails, false, true));
-        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedFrame(), 2);
         QVERIFY(matchSpy.size() >= 1);
 
         // Find by String in Packet List (summary Info column)
-        controller_->selectRow(0);
+        session_->selectRow(0);
         QVERIFY(search->findWithOptions(QStringLiteral("ACK"), Ptyshark::FindMode::String,
                                         Ptyshark::FindScope::PacketList, true, true));
-        QCOMPARE(controller_->selectedFrame(), 4);
+        QCOMPARE(session_->selectedFrame(), 4);
 
         // Find by Hex Bytes (DHCP magic cookie 63 82 53 63)
-        controller_->selectRow(0);
+        session_->selectRow(0);
         QVERIFY(search->findWithOptions(QStringLiteral("63 82 53 63"), Ptyshark::FindMode::HexBytes,
                                         Ptyshark::FindScope::PacketBytes, false, true));
-        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedFrame(), 2);
         QVERIFY(search->findNext());
-        QCOMPARE(controller_->selectedFrame(), 3);
+        QCOMPARE(session_->selectedFrame(), 3);
         QVERIFY(search->findPrevious());
-        QCOMPARE(controller_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedFrame(), 2);
 
         // Filter hides Frame #2 -> goToFrame(2) reports hidden & returns false
-        QVERIFY(controller_->applyFilter(QStringLiteral("frame.number == 1 || frame.number == 4")));
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number == 1 || frame.number == 4")));
         QVERIFY(!search->goToFrame(2));
-        QVERIFY(controller_->status().contains(QStringLiteral("hidden")));
+        QVERIFY(session_->status().contains(QStringLiteral("hidden")));
         QVERIFY(search->goToFrame(4));
-        QCOMPARE(controller_->selectedFrame(), 4);
+        QCOMPARE(session_->selectedFrame(), 4);
 
         // Display filter history recorded
-        QVERIFY(controller_->settings()->filterHistory().contains(
-            QStringLiteral("frame.number == 1 || frame.number == 4")));
+        QVERIFY(app_->settings()->filterHistory().contains(QStringLiteral("frame.number == 1 || frame.number == 4")));
 
-        controller_->close();
+        session_->close();
     }
 
     void testFollowStreamMultiProtocol()
     {
-        QVERIFY(controller_->open(capturePath(QStringLiteral("http.pcap"))));
-        controller_->selectRow(0);
+        QVERIFY(session_->open(capturePath(QStringLiteral("http.pcap"))));
+        session_->selectRow(0);
 
-        const auto streams = controller_->followStream()->availableStreams(
-            controller_->capture(), controller_->selectedRow(), controller_->visibleCount());
+        const auto streams = session_->followStream()->availableStreams(session_->capture(), session_->selectedRow(),
+                                                                        session_->visibleCount());
         QVERIFY(streams.size() >= 2);
         QCOMPARE(streams.first().protocol, QStringLiteral("HTTP"));
 
@@ -410,19 +417,19 @@ private slots:
         }
         QVERIFY(hasTcp);
 
-        const QVariantMap httpData = controller_->followStreamData(
-            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        const QVariantMap httpData = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
+                                                                Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
         QVERIFY(httpData.value(QStringLiteral("valid")).toBool());
         QCOMPARE(httpData.value(QStringLiteral("proto")).toString(), QStringLiteral("HTTP"));
 
-        const QVariantMap tcpData = controller_->followStreamData(0, Ptyshark::FollowDirection::Both,
-                                                                  Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"));
+        const QVariantMap tcpData = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
+                                                               Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"));
         QVERIFY(tcpData.value(QStringLiteral("valid")).toBool());
         QCOMPARE(tcpData.value(QStringLiteral("proto")).toString(), QStringLiteral("TCP"));
 
         // Paging with tight maxLines reports truncated=true and exact sentinel line
-        const QVariantMap paged = controller_->followStreamData(
-            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
+        const QVariantMap paged = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
+                                                             Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
         QVERIFY(paged.value(QStringLiteral("valid")).toBool());
         QVERIFY(paged.value(QStringLiteral("truncated")).toBool());
         QCOMPARE(paged.value(QStringLiteral("maxLines")).toInt(), 2);
@@ -438,8 +445,8 @@ private slots:
         QTemporaryDir outDir;
         QVERIFY(outDir.isValid());
         const QString asciiOut = outDir.filePath(QStringLiteral("stream.txt"));
-        const QVariantMap expRes = controller_->exportFollowStream(
-            asciiOut, false, 0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        const QVariantMap expRes = session_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
+                                                                Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
         QVERIFY2(expRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(expRes.value(QStringLiteral("error")).toString()));
         QVERIFY(expRes.value(QStringLiteral("bytes")).toLongLong() > 0);
@@ -450,78 +457,78 @@ private slots:
 
         // Overwrite rejected unless allowOverwrite is true
         const QVariantMap dupRes =
-            controller_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
-                                            Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
+            session_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
+                                         Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
         QVERIFY(!dupRes.value(QStringLiteral("ok")).toBool());
         QVERIFY(dupRes.value(QStringLiteral("exists")).toBool());
 
         const QVariantMap hexRes =
-            controller_->exportFollowStream(asciiOut, true, 0, Ptyshark::FollowDirection::Both,
-                                            Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
+            session_->exportFollowStream(asciiOut, true, 0, Ptyshark::FollowDirection::Both,
+                                         Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
         QVERIFY2(hexRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(hexRes.value(QStringLiteral("error")).toString()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readAll().startsWith("00000000  "));
         f.close();
 
-        controller_->close();
+        session_->close();
     }
 
     void testProgressAndCancellationCallbacks()
     {
-        QSignalSpy progressSpy(controller_.get(), &CaptureController::progressChanged);
+        QSignalSpy progressSpy(session_.get(), &CaptureSession::progressChanged);
         bool stopFlag = false;
         progdlg_t *dlg = create_progress_dlg(nullptr, "Filtering", "packets", true, &stopFlag);
         QVERIFY(dlg != nullptr);
-        QVERIFY(controller_->progressActive());
-        QVERIFY(controller_->progressCancellable());
-        QCOMPARE(controller_->progressTask(), QStringLiteral("Filtering packets"));
-        QCOMPARE(controller_->progressPercent(), 0);
+        QVERIFY(session_->progressActive());
+        QVERIFY(session_->progressCancellable());
+        QCOMPARE(session_->progressTask(), QStringLiteral("Filtering packets"));
+        QCOMPARE(session_->progressPercent(), 0);
         QVERIFY(!stopFlag);
 
         update_progress_dlg(dlg, 0.42f, "42 of 100");
-        QCOMPARE(controller_->progressPercent(), 42);
-        QCOMPARE(controller_->progressStatus(), QStringLiteral("42 of 100"));
+        QCOMPARE(session_->progressPercent(), 42);
+        QCOMPARE(session_->progressStatus(), QStringLiteral("42 of 100"));
 
-        QVERIFY(controller_->cancelOperation());
+        QVERIFY(session_->cancelOperation());
         QVERIFY(stopFlag);
-        QCOMPARE(controller_->progressStatus(), QStringLiteral("Cancelling..."));
+        QCOMPARE(session_->progressStatus(), QStringLiteral("Cancelling..."));
 
         destroy_progress_dlg(dlg);
-        QVERIFY(!controller_->progressActive());
-        QVERIFY(!controller_->cancelOperation());
+        QVERIFY(!session_->progressActive());
+        QVERIFY(!session_->cancelOperation());
         QVERIFY(progressSpy.size() >= 3);
     }
 
     void testColumnSortingAndSelectionPreservation()
     {
-        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        QCOMPARE(controller_->sortColumn(), -1);
-        controller_->selectRow(1);
-        QCOMPARE(controller_->selectedFrame(), 2);
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(session_->sortColumn(), -1);
+        session_->selectRow(1);
+        QCOMPARE(session_->selectedFrame(), 2);
 
         // Sort col 0 ascending then descending
-        controller_->sortByColumn(0);
-        QCOMPARE(controller_->sortColumn(), 0);
-        QCOMPARE(controller_->sortOrder(), static_cast<int>(Qt::AscendingOrder));
-        QCOMPARE(controller_->selectedFrame(), 2);
-        QCOMPARE(controller_->selectedRow(), 1);
-        QVERIFY(controller_->columns(120)
+        session_->sortByColumn(0);
+        QCOMPARE(session_->sortColumn(), 0);
+        QCOMPARE(session_->sortOrder(), static_cast<int>(Qt::AscendingOrder));
+        QCOMPARE(session_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedRow(), 1);
+        QVERIFY(session_->columns(120)
                     .first()
                     .toMap()
                     .value(QStringLiteral("title"))
                     .toString()
                     .contains(QStringLiteral("▲")));
 
-        controller_->sortByColumn(0);
-        QCOMPARE(controller_->sortColumn(), 0);
-        QCOMPARE(controller_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
+        session_->sortByColumn(0);
+        QCOMPARE(session_->sortColumn(), 0);
+        QCOMPARE(session_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
         // Frame #4 is now at row 0, and selected Frame #2 moved to row 2
-        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::DisplayRole).toString(),
+        QCOMPARE(session_->packets()->data(session_->packets()->index(0, 0), Qt::DisplayRole).toString(),
                  QStringLiteral("4"));
-        QCOMPARE(controller_->selectedFrame(), 2);
-        QCOMPARE(controller_->selectedRow(), 2);
-        QVERIFY(controller_->columns(120)
+        QCOMPARE(session_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedRow(), 2);
+        QVERIFY(session_->columns(120)
                     .first()
                     .toMap()
                     .value(QStringLiteral("title"))
@@ -529,57 +536,125 @@ private slots:
                     .contains(QStringLiteral("▼")));
 
         // Reset restores frame order and Frame #2 back to row 1
-        controller_->resetSort();
-        QCOMPARE(controller_->sortColumn(), -1);
-        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::DisplayRole).toString(),
+        session_->resetSort();
+        QCOMPARE(session_->sortColumn(), -1);
+        QCOMPARE(session_->packets()->data(session_->packets()->index(0, 0), Qt::DisplayRole).toString(),
                  QStringLiteral("1"));
-        QCOMPARE(controller_->selectedFrame(), 2);
-        QCOMPARE(controller_->selectedRow(), 1);
+        QCOMPARE(session_->selectedFrame(), 2);
+        QCOMPARE(session_->selectedRow(), 1);
 
         // Cycle sort column advances through columns
-        controller_->cycleSortColumn();
-        QCOMPARE(controller_->sortColumn(), 0);
-        controller_->cycleSortColumn();
-        QCOMPARE(controller_->sortColumn(), 1);
+        session_->cycleSortColumn();
+        QCOMPARE(session_->sortColumn(), 0);
+        session_->cycleSortColumn();
+        QCOMPARE(session_->sortColumn(), 1);
 
-        controller_->close();
-        QCOMPARE(controller_->sortColumn(), -1);
+        session_->close();
+        QCOMPARE(session_->sortColumn(), -1);
     }
 
     void testMarkAndIgnorePackets()
     {
-        QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        controller_->settings()->setTheme(Ptyshark::ThemeId::WiresharkDark);
-        controller_->selectRow(0);
-        QCOMPARE(controller_->markedCount(), 0);
-        QCOMPARE(controller_->ignoredCount(), 0);
-        QVERIFY(!controller_->selectedMarked());
-        QVERIFY(!controller_->selectedIgnored());
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        app_->settings()->setTheme(Ptyshark::ThemeId::WiresharkDark);
+        session_->selectRow(0);
+        QCOMPARE(session_->markedCount(), 0);
+        QCOMPARE(session_->ignoredCount(), 0);
+        QVERIFY(!session_->selectedMarked());
+        QVERIFY(!session_->selectedIgnored());
 
-        QVERIFY(controller_->toggleMarkSelected());
-        QCOMPARE(controller_->markedCount(), 1);
-        QVERIFY(controller_->selectedMarked());
-        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+        QVERIFY(session_->toggleMarkSelected());
+        QCOMPARE(session_->markedCount(), 1);
+        QVERIFY(session_->selectedMarked());
+        QCOMPARE(session_->packets()->data(session_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
                  QStringLiteral("#404040"));
 
-        QVERIFY(controller_->toggleIgnoreSelected());
-        QCOMPARE(controller_->ignoredCount(), 1);
-        QVERIFY(controller_->selectedIgnored());
+        QVERIFY(session_->toggleIgnoreSelected());
+        QCOMPARE(session_->ignoredCount(), 1);
+        QVERIFY(session_->selectedIgnored());
         // Ignored styling takes precedence over marked styling
-        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+        QCOMPARE(session_->packets()->data(session_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
                  QStringLiteral("#202020"));
 
-        controller_->clearAllIgnores();
-        QCOMPARE(controller_->ignoredCount(), 0);
-        QVERIFY(!controller_->selectedIgnored());
-        QCOMPARE(controller_->packets()->data(controller_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
+        session_->clearAllIgnores();
+        QCOMPARE(session_->ignoredCount(), 0);
+        QVERIFY(!session_->selectedIgnored());
+        QCOMPARE(session_->packets()->data(session_->packets()->index(0, 0), Qt::BackgroundRole).toString(),
                  QStringLiteral("#404040"));
 
-        controller_->clearAllMarks();
-        QCOMPARE(controller_->markedCount(), 0);
-        QVERIFY(!controller_->selectedMarked());
+        session_->clearAllMarks();
+        QCOMPARE(session_->markedCount(), 0);
+        QVERIFY(!session_->selectedMarked());
 
-        controller_->close();
+        session_->close();
+    }
+
+    void testMultipleCaptureSessionsOnSingleAppContext()
+    {
+        // Primary session opens dhcp.pcap and selects frame #2.
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        session_->selectRow(1);
+        QCOMPARE(session_->selectedFrame(), 2);
+
+        // Callback filtering: cf_cb_file_closing for a foreign capture_file must
+        // not disturb this session's selection, while its own capture_file does.
+        capture_file foreignCf = {};
+        session_->handleCaptureFileEvent(cf_cb_file_closing, &foreignCf);
+        QCOMPARE(session_->selectedFrame(), 2);
+        QCOMPARE(session_->totalCount(), 4);
+        session_->handleCaptureFileEvent(cf_cb_file_closing, session_->capture());
+        QCOMPARE(session_->selectedFrame(), 0);
+        session_->selectRow(1);
+        QCOMPARE(session_->selectedFrame(), 2);
+
+        // Tear down primary session while AppContext/WiresharkRuntime stays alive.
+        // (Wireshark's PacketListModel enforces a single live instance via glbl_plist_model.)
+        session_.reset();
+        QCOMPARE(app_->activeSession(), nullptr);
+        QVERIFY(app_->isInitialized());
+
+        // SettingsStore updates while no session is active still take effect on new sessions.
+        app_->settings()->setTheme(Ptyshark::ThemeId::WiresharkLight);
+
+        // Create and use a brand-new CaptureSession on the same AppContext without
+        // re-initializing epan/wtap.
+        {
+            CaptureSession secondary(app_.get());
+            QVERIFY(secondary.isInitialized());
+            QCOMPARE(secondary.colorizer().theme(), Ptyshark::ThemeId::WiresharkLight);
+            QCOMPARE(secondary.colorizer().colorMode(), app_->settings()->colorMode());
+
+            app_->setActiveSession(&secondary);
+            QCOMPARE(app_->activeSession(), &secondary);
+            QVERIFY(secondary.open(capturePath(QStringLiteral("http-brotli.pcapng"))));
+            QCOMPARE(secondary.totalCount(), 10);
+            QVERIFY(secondary.applyFilter(QStringLiteral("http")));
+            QVERIFY(secondary.visibleCount() > 0);
+
+            // Live settings updates propagate immediately to the active session.
+            app_->settings()->setTheme(Ptyshark::ThemeId::WiresharkDark);
+            QCOMPARE(secondary.colorizer().theme(), Ptyshark::ThemeId::WiresharkDark);
+        }
+
+        // Secondary destroyed while active -> AppContext cleared activeSession automatically
+        // and WiresharkRuntime remains initialized for subsequent sessions.
+        QCOMPARE(app_->activeSession(), nullptr);
+        QVERIFY(app_->isInitialized());
+
+        // Recreate session_ on the same AppContext and verify full functionality.
+        session_ = std::make_unique<CaptureSession>(app_.get());
+        QVERIFY(session_->isInitialized());
+        app_->setActiveSession(session_.get());
+        QCOMPARE(app_->activeSession(), session_.get());
+        QCOMPARE(session_->colorizer().theme(), Ptyshark::ThemeId::WiresharkDark);
+
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number == 2")));
+        QCOMPARE(session_->visibleCount(), 1);
+        QCOMPARE(session_->selectedFrame(), 2);
+
+        app_->settings()->resetAppearance();
+        session_->close();
     }
 };
 

@@ -22,7 +22,7 @@ class InterfaceListModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("InterfaceListModel is owned by CaptureController")
+    QML_UNCREATABLE("InterfaceListModel is owned by AppContext")
     Q_DISABLE_COPY_MOVE(InterfaceListModel)
 
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)

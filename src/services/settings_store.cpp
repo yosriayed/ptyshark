@@ -2,7 +2,6 @@
 #include "config.h"
 
 #include "services/settings_store.h"
-#include "models/tui_packet_colorizer.h"
 
 #include <QDir>
 #include <QFile>
@@ -42,16 +41,11 @@ double contrastRatio(const qmltui::Color &a, const qmltui::Color &b)
 
 } // namespace
 
-SettingsStore::SettingsStore(TuiPacketColorizer *colorizer, QObject *parent) : QObject(parent), colorizer_(colorizer)
+SettingsStore::SettingsStore(QObject *parent) : QObject(parent)
 {
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(kSaveDebounce);
     connect(&saveTimer_, &QTimer::timeout, this, &SettingsStore::flush);
-
-    if (colorizer_) {
-        colorizer_->setTheme(theme_);
-        connect(colorizer_, &TuiPacketColorizer::colorModeChanged, this, &SettingsStore::colorModeChanged);
-    }
 }
 
 SettingsStore::~SettingsStore()
@@ -97,17 +91,15 @@ void SettingsStore::load()
     if (const auto parsedTheme = Ptyshark::themeFromKey(themeStr)) {
         if (theme_ != *parsedTheme) {
             theme_ = *parsedTheme;
-            if (colorizer_) {
-                colorizer_->setTheme(theme_);
-            }
             emit themeChanged();
         }
     }
 
     const QString colorModeStr = settings.value(QStringLiteral("color_mode")).toString();
     if (const auto parsedMode = Ptyshark::colorModeFromKey(colorModeStr)) {
-        if (colorizer_) {
-            colorizer_->setColorMode(*parsedMode);
+        if (colorMode_ != *parsedMode) {
+            colorMode_ = *parsedMode;
+            emit colorModeChanged();
         }
     }
 
@@ -172,7 +164,7 @@ void SettingsStore::save()
     QSettings settings(path, QSettings::IniFormat);
     settings.setValue(QStringLiteral("schema_version"), Ptyshark::kSettingsSchemaVersion);
     settings.setValue(QStringLiteral("theme"), Ptyshark::themeKey(theme_));
-    settings.setValue(QStringLiteral("color_mode"), Ptyshark::colorModeKey(colorMode()));
+    settings.setValue(QStringLiteral("color_mode"), Ptyshark::colorModeKey(colorMode_));
     settings.setValue(QStringLiteral("layout_preset"), Ptyshark::layoutPresetKey(layoutPreset_));
     if (layout_.isEmpty()) {
         settings.remove(QStringLiteral("layout_b64"));
@@ -223,9 +215,6 @@ void SettingsStore::setTheme(Ptyshark::ThemeId theme)
 {
     if (theme_ != theme) {
         theme_ = theme;
-        if (colorizer_) {
-            colorizer_->setTheme(theme_);
-        }
         emit themeChanged();
         scheduleSave();
     }
@@ -271,45 +260,39 @@ qmltui::Color SettingsStore::resolveTerminalSelectedFg(const qmltui::TerminalCap
     return bestColor;
 }
 
-Ptyshark::ColorMode SettingsStore::colorMode() const
-{
-    return colorizer_ ? colorizer_->colorMode() : Ptyshark::kDefaultColorMode;
-}
-
 void SettingsStore::setColorMode(Ptyshark::ColorMode mode)
 {
-    if (colorizer_ && colorizer_->colorMode() != mode) {
-        colorizer_->setColorMode(mode);
+    if (!Ptyshark::colorModeFromInt(static_cast<int>(mode)).has_value()) {
+        return;
+    }
+    if (colorMode_ != mode) {
+        colorMode_ = mode;
+        emit colorModeChanged();
         scheduleSave();
     }
 }
 
 void SettingsStore::applyCliColorMode(Ptyshark::ColorMode mode)
 {
-    if (colorizer_) {
-        colorizer_->setColorMode(mode);
+    if (!Ptyshark::colorModeFromInt(static_cast<int>(mode)).has_value()) {
+        return;
     }
-}
-
-QString SettingsStore::colorModeName() const
-{
-    return colorizer_ ? colorizer_->colorModeName() : Ptyshark::colorModeName(Ptyshark::kDefaultColorMode);
+    if (colorMode_ != mode) {
+        colorMode_ = mode;
+        emit colorModeChanged();
+    }
 }
 
 void SettingsStore::nextColorMode()
 {
-    if (colorizer_) {
-        colorizer_->nextColorMode();
-        scheduleSave();
-    }
+    const int next = (static_cast<int>(colorMode_) + 1) % Ptyshark::kColorModeCount;
+    setColorMode(static_cast<Ptyshark::ColorMode>(next));
 }
 
 void SettingsStore::prevColorMode()
 {
-    if (colorizer_) {
-        colorizer_->prevColorMode();
-        scheduleSave();
-    }
+    const int prev = (static_cast<int>(colorMode_) + Ptyshark::kColorModeCount - 1) % Ptyshark::kColorModeCount;
+    setColorMode(static_cast<Ptyshark::ColorMode>(prev));
 }
 
 void SettingsStore::resetAppearance()

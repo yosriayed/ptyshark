@@ -14,7 +14,7 @@ class TrafficTelemetry : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("TrafficTelemetry is owned by CaptureController")
+    QML_UNCREATABLE("TrafficTelemetry is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(TrafficTelemetry)
 
     Q_PROPERTY(QList<int> rateHistory READ rateHistory NOTIFY trafficRateChanged FINAL)

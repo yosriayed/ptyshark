@@ -12,7 +12,7 @@ class FilterSuggestionModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("FilterSuggestionModel is owned by CaptureController")
+    QML_UNCREATABLE("FilterSuggestionModel is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(FilterSuggestionModel)
 
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)

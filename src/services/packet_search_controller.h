@@ -35,7 +35,7 @@ class PacketSearchController : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("PacketSearchController is owned by CaptureController")
+    QML_UNCREATABLE("PacketSearchController is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(PacketSearchController)
 
     Q_PROPERTY(Ptyshark::FindMode mode READ mode WRITE setMode NOTIFY optionsChanged FINAL)

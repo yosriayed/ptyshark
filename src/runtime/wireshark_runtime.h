@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include <config.h>
-
 #include <QString>
-#include <epan/cfile.h>
-
-class TerminalCallbackSink;
+#include <functional>
 
 class WiresharkRuntime
 {
@@ -19,12 +15,10 @@ public:
     WiresharkRuntime(WiresharkRuntime &&) = delete;
     WiresharkRuntime &operator=(WiresharkRuntime &&) = delete;
 
-    bool initialize(const char *executable, capture_file *capture, TerminalCallbackSink *sink, QString &errorOut);
-    void cleanupCaptureFile(capture_file *capture);
+    bool initialize(const char *executable, QString &errorOut,
+                    const std::function<void(const QString &)> &onWarning = {});
     bool isInitialized() const { return initialized_; }
 
 private:
     bool initialized_ = false;
-    bool captureFileCleaned_ = false;
-    capture_file *boundCapture_ = nullptr;
 };

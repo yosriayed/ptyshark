@@ -2,7 +2,6 @@
 #pragma once
 
 #include <QObject>
-#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -12,13 +11,11 @@
 
 #include "core/ptyshark_types.h"
 
-class TuiPacketColorizer;
-
 class SettingsStore : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("SettingsStore is owned by CaptureController")
+    QML_UNCREATABLE("SettingsStore is owned by AppContext")
     Q_DISABLE_COPY_MOVE(SettingsStore)
 
     Q_PROPERTY(Ptyshark::ThemeId theme READ theme WRITE setTheme NOTIFY themeChanged FINAL)
@@ -34,7 +31,7 @@ class SettingsStore : public QObject
     Q_PROPERTY(QStringList filterHistory READ filterHistory NOTIFY filterHistoryChanged FINAL)
 
 public:
-    explicit SettingsStore(TuiPacketColorizer *colorizer, QObject *parent = nullptr);
+    explicit SettingsStore(QObject *parent = nullptr);
     ~SettingsStore() override;
 
     void setPersistenceReady(bool ready) { persistenceReady_ = ready; }
@@ -45,11 +42,11 @@ public:
     Ptyshark::ThemeId defaultTheme() const { return Ptyshark::kDefaultTheme; }
     Q_INVOKABLE qmltui::Color resolveTerminalSelectedFg(const qmltui::TerminalCapabilities &caps) const;
 
-    Ptyshark::ColorMode colorMode() const;
+    Ptyshark::ColorMode colorMode() const { return colorMode_; }
     void setColorMode(Ptyshark::ColorMode mode);
     void applyCliColorMode(Ptyshark::ColorMode mode);
     Ptyshark::ColorMode defaultColorMode() const { return Ptyshark::kDefaultColorMode; }
-    QString colorModeName() const;
+    QString colorModeName() const { return Ptyshark::colorModeName(colorMode_); }
     Q_INVOKABLE void nextColorMode();
     Q_INVOKABLE void prevColorMode();
     Q_INVOKABLE void resetAppearance();
@@ -87,11 +84,11 @@ private:
     QString resolveSettingsPath() const;
     void scheduleSave();
 
-    QPointer<TuiPacketColorizer> colorizer_;
     QString pathOverride_;
     bool persistenceReady_ = false;
 
     Ptyshark::ThemeId theme_ = Ptyshark::kDefaultTheme;
+    Ptyshark::ColorMode colorMode_ = Ptyshark::kDefaultColorMode;
     Ptyshark::LayoutPreset layoutPreset_ = Ptyshark::kDefaultLayoutPreset;
     QString layout_;
     QStringList recentFiles_;

@@ -8,7 +8,7 @@ import Ptyshark
 Popup {
     id: root
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property FileBrowserModel fileBrowser
     required property SettingsStore settings
 
@@ -51,8 +51,8 @@ Popup {
         root.errorText = "";
         root.selectedIndex = 0;
         root.fileBrowser.refresh();
-        const isLive = root.controller.liveCapture.captureInterface.length > 0;
-        pathInput.text = root.fileBrowser.defaultSaveFilename(root.controller.filename, isLive);
+        const isLive = root.session.liveCapture.captureInterface.length > 0;
+        pathInput.text = root.fileBrowser.defaultSaveFilename(root.session.filename, isLive);
         root.open();
         pathInput.focus = true;
         pathInput.selectAll();
@@ -133,11 +133,11 @@ Popup {
             root.errorText = qsTr("File not found: %1").arg(target);
             return;
         }
-        if (root.controller.open(target)) {
+        if (root.session.open(target)) {
             root.close();
             root.fileOpened(target);
         } else {
-            root.errorText = root.controller.status;
+            root.errorText = root.session.status;
         }
     }
 
@@ -166,11 +166,11 @@ Popup {
             root.errorText = "";
             pathInput.focus = true;
         } else {
-            if (root.controller.open(fullPath)) {
+            if (root.session.open(fullPath)) {
                 root.close();
                 root.fileOpened(fullPath);
             } else {
-                root.errorText = root.controller.status;
+                root.errorText = root.session.status;
             }
         }
     }
@@ -189,7 +189,7 @@ Popup {
             }
             return;
         }
-        const res = root.controller.saveCapture(raw, root.saveScope, allowOverwrite);
+        const res = root.session.saveCapture(raw, root.saveScope, allowOverwrite);
         if (res.ok) {
             root.overwritePending = false;
             root.pendingOverwritePath = "";
@@ -227,11 +227,11 @@ Popup {
             }
             return;
         }
-        if (root.controller.open(resolved)) {
+        if (root.session.open(resolved)) {
             root.close();
             root.fileOpened(resolved);
         } else {
-            root.errorText = root.controller.status;
+            root.errorText = root.session.status;
         }
     }
 
@@ -496,7 +496,7 @@ Popup {
                     Text {
                         id: allScopeText
                         anchors.centerIn: parent
-                        text: (root.saveScope === Ptyshark.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.controller.totalCount)
+                        text: (root.saveScope === Ptyshark.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.session.totalCount)
                         textFormat: Text.PlainText
                         color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedFg : Theme.textDim
                         bold: root.saveScope === Ptyshark.SaveScope.AllPackets
@@ -523,7 +523,7 @@ Popup {
                     Text {
                         id: dispScopeText
                         anchors.centerIn: parent
-                        text: (root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.controller.visibleCount)
+                        text: (root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.session.visibleCount)
                         textFormat: Text.PlainText
                         color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedFg : Theme.textDim
                         bold: root.saveScope === Ptyshark.SaveScope.DisplayedPackets

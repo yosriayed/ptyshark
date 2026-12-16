@@ -3,7 +3,8 @@
 
 #include <QString>
 
-class CaptureController;
+class AppContext;
+class CaptureSession;
 class LogRedirection;
 
 namespace PtysharkTest
@@ -18,7 +19,8 @@ struct InspectOptions {
     qint64 filterMs = 0;
 };
 
-bool runExerciseChecks(CaptureController &controller, const QString &inputFile);
-int runInspectOutput(CaptureController &controller, const InspectOptions &options, const LogRedirection &log);
+bool runExerciseChecks(AppContext &appContext, CaptureSession &session, const QString &inputFile);
+int runInspectOutput(AppContext &appContext, CaptureSession &session, const InspectOptions &options,
+                     const LogRedirection &log);
 
 } // namespace PtysharkTest

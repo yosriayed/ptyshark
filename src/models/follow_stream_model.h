@@ -36,7 +36,7 @@ class FollowStreamModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("FollowStreamModel is owned by CaptureController")
+    QML_UNCREATABLE("FollowStreamModel is owned by CaptureSession")
     Q_DISABLE_COPY_MOVE(FollowStreamModel)
 
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)

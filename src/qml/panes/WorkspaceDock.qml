@@ -9,10 +9,11 @@ import Ptyshark
 Item {
     id: root
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property SettingsStore settings
     required property LiveCaptureController liveCapture
     required property PacketBytesController packetBytes
+    required property bool noMouse
     required property bool wideLayout
     required property bool shortcutsEnabled
 
@@ -162,7 +163,7 @@ Item {
 
     function copyContextualText(): string {
         if (packetsPaneView.activeFocus) {
-            return root.controller.selectedPacketSummary();
+            return root.session.selectedPacketSummary();
         }
         if (detailsPaneView.treeItem.activeFocus) {
             return detailsPaneView.currentItemText();
@@ -170,7 +171,7 @@ Item {
         if (bytesPaneView.scrollItem.activeFocus) {
             return root.packetBytes.selectedBytesHex();
         }
-        return root.controller.selectedPacketSummary();
+        return root.session.selectedPacketSummary();
     }
 
     function revealMatchedField(idx: var): void {
@@ -224,9 +225,9 @@ Item {
         headerMode: Dock.InlineBorder
         narrowPolicy: Dock.AutoCollapse
         collapsedIndicator: Dock.BottomBar
-        interactive: !root.controller.noMouse
+        interactive: !root.noMouse
         hoverEnabled: false
-        dragDockingEnabled: !root.controller.noMouse
+        dragDockingEnabled: !root.noMouse
         liveResize: true
         resizeStep: 2
         animationDuration: 0
@@ -277,8 +278,8 @@ Item {
                     }
 
                     Text {
-                        visible: root.controller.selectedFrame > 0
-                        text: qsTr("Frame #%1 ").arg(root.controller.selectedFrame)
+                        visible: root.session.selectedFrame > 0
+                        text: qsTr("Frame #%1 ").arg(root.session.selectedFrame)
                         textFormat: Text.PlainText
                         color: Theme.accentCyan
                     }
@@ -287,10 +288,10 @@ Item {
                 PacketListPane {
                     id: packetsPaneView
                     anchors.fill: parent
-                    controller: root.controller
+                    session: root.session
                     liveCapture: root.liveCapture
                     onPacketSelectionChanged: bytesPaneView.resetScroll()
-                    onFollowStreamRequested: root.controller.followCurrentStream()
+                    onFollowStreamRequested: root.session.followCurrentStream()
                     onFollowStreamDialogRequested: root.followStreamDialogRequested()
                 }
             }
@@ -324,8 +325,8 @@ Item {
                         }
 
                         Text {
-                            visible: root.controller.selectedFrame > 0
-                            text: qsTr("Frame #%1 ").arg(root.controller.selectedFrame)
+                            visible: root.session.selectedFrame > 0
+                            text: qsTr("Frame #%1 ").arg(root.session.selectedFrame)
                             textFormat: Text.PlainText
                             color: Theme.accentCyan
                         }
@@ -334,7 +335,7 @@ Item {
                     PacketDetailsPane {
                         id: detailsPaneView
                         anchors.fill: parent
-                        controller: root.controller
+                        session: root.session
                         packetBytes: root.packetBytes
                         syncingByte: bytesPaneView.syncingByte
                         onFieldScrollRequested: line => bytesPaneView.scrollToLine(line)
@@ -392,7 +393,7 @@ Item {
                     PacketBytesPane {
                         id: bytesPaneView
                         anchors.fill: parent
-                        controller: root.controller
+                        session: root.session
                         packetBytes: root.packetBytes
                         onByteFieldMatched: idx => detailsPaneView.expandToIndex(idx)
                     }

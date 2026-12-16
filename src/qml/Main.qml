@@ -8,16 +8,17 @@ import Ptyshark
 Terminal {
     id: root
 
-    required property CaptureController controller
-    readonly property SettingsStore settings: root.controller.settings
-    readonly property TrafficTelemetry telemetry: root.controller.telemetry
-    readonly property PacketBytesController packetBytes: root.controller.packetBytes
-    readonly property InterfaceListModel interfaces: root.controller.interfaces
-    readonly property FilterSuggestionModel suggestionModel: root.controller.filterSuggestions
-    readonly property FollowStreamModel followModel: root.controller.followStream
-    readonly property LiveCaptureController liveCapture: root.controller.liveCapture
-    readonly property FileBrowserModel fileBrowser: root.controller.fileBrowser
-    readonly property PacketSearchController search: root.controller.search
+    required property AppContext app
+    readonly property CaptureSession session: root.app.activeSession
+    readonly property SettingsStore settings: root.app.settings
+    readonly property TrafficTelemetry telemetry: root.session.telemetry
+    readonly property PacketBytesController packetBytes: root.session.packetBytes
+    readonly property InterfaceListModel interfaces: root.app.interfaces
+    readonly property FilterSuggestionModel suggestionModel: root.session.filterSuggestions
+    readonly property FollowStreamModel followModel: root.session.followStream
+    readonly property LiveCaptureController liveCapture: root.session.liveCapture
+    readonly property FileBrowserModel fileBrowser: root.app.fileBrowser
+    readonly property PacketSearchController search: root.session.search
 
     readonly property bool fits: width >= LayoutMetrics.minTerminalWidth && height >= LayoutMetrics.minTerminalHeight
 
@@ -62,7 +63,7 @@ Terminal {
     }
 
     function requestGuardedAction(actionId: string, label: string): void {
-        if (!root.controller.hasUnsavedData) {
+        if (!root.session.hasUnsavedData) {
             executeGuardedActionNow(actionId);
             return;
         }
@@ -72,16 +73,16 @@ Terminal {
             root.liveCapture.stopForGuardedAction(actionId);
             return;
         }
-        unsavedCapturePopup.openPrompt(root.controller.totalCount, label);
+        unsavedCapturePopup.openPrompt(root.session.totalCount, label);
     }
 
     function openSaveDialog(): void {
         if (root.liveCapture.capturing) {
-            root.controller.report(qsTr("Stop live capture before saving"));
+            root.session.report(qsTr("Stop live capture before saving"));
             return;
         }
-        if (root.controller.totalCount <= 0) {
-            root.controller.report(qsTr("No capture packets to save"));
+        if (root.session.totalCount <= 0) {
+            root.session.report(qsTr("No capture packets to save"));
             return;
         }
         fileDialogPopup.openForSave();
@@ -92,7 +93,7 @@ Terminal {
         if (text && text.length > 0) {
             Clipboard.copy(text);
         } else {
-            root.controller.report(qsTr("Nothing selected to copy"));
+            root.session.report(qsTr("Nothing selected to copy"));
         }
     }
 
@@ -112,7 +113,7 @@ Terminal {
     }
 
     function openFollowStream(): void {
-        if (root.controller.selectedRow >= 0) {
+        if (root.session.selectedRow >= 0) {
             followStreamPopup.openForCurrentPacket();
         }
     }
@@ -120,7 +121,7 @@ Terminal {
     function dispatchBottomBarAction(actionId: string): void {
         switch (actionId) {
         case "cancelOperation":
-            root.controller.cancelOperation();
+            root.session.cancelOperation();
             break;
         case "filterApply":
             filterBar.applyCurrentFilter();
@@ -165,7 +166,7 @@ Terminal {
             filterBar.openFilter();
             break;
         case "followStream":
-            root.controller.followCurrentStream();
+            root.session.followCurrentStream();
             break;
         case "followDialog":
             root.openFollowStream();
@@ -186,7 +187,7 @@ Terminal {
             root.requestGuardedAction("picker", qsTr("switching capture interface"));
             break;
         case "clearFilter":
-            root.controller.clearFilter();
+            root.session.clearFilter();
             break;
         case "zoom":
             workspaceDock.workspace.toggleZoom();
@@ -206,7 +207,7 @@ Terminal {
     }
 
     color: Theme.bg
-    mouseReporting: !root.controller.noMouse && (!followStreamPopup.visible || !followStreamPopup.nativeMouseMode)
+    mouseReporting: !root.app.noMouse && (!followStreamPopup.visible || !followStreamPopup.nativeMouseMode)
 
     Component.onCompleted: {
         workspaceDock.restoreSavedLayout();
@@ -228,9 +229,9 @@ Terminal {
 
     Keys.priority: Keys.BeforeItem
     Keys.onPressed: event => {
-        if (root.controller.progressActive) {
-            if (event.key === Qt.Key_Escape && root.controller.progressCancellable) {
-                root.controller.cancelOperation();
+        if (root.session.progressActive) {
+            if (event.key === Qt.Key_Escape && root.session.progressCancellable) {
+                root.session.cancelOperation();
             }
             event.accepted = true;
             return;
@@ -251,7 +252,7 @@ Terminal {
 
         if (event.key === Qt.Key_0 && alt && !ctrl && !textActive) {
             workspaceDock.applyLayoutPreset(root.settings.defaultLayoutPreset);
-            root.controller.report(qsTr("Layout reset to Auto (default)"));
+            root.session.report(qsTr("Layout reset to Auto (default)"));
         } else if (alt) {
             return;
         } else if (event.key === Qt.Key_O && ctrl && !textActive) {
@@ -277,15 +278,15 @@ Terminal {
         } else if (event.key === Qt.Key_Question && !ctrl && !textActive) {
             helpPopup.openHelp();
         } else if (event.key === Qt.Key_M && !textActive) {
-            root.controller.toggleMarkSelected();
+            root.session.toggleMarkSelected();
         } else if (((event.key === Qt.Key_D && ctrl) || (event.key === Qt.Key_X && !ctrl)) && !textActive) {
-            root.controller.toggleIgnoreSelected();
+            root.session.toggleIgnoreSelected();
         } else if (event.key === Qt.Key_Greater && !ctrl && !textActive) {
-            root.controller.cycleSortColumn();
+            root.session.cycleSortColumn();
         } else if (event.key === Qt.Key_Less && !ctrl && !textActive) {
-            root.controller.toggleSortOrder();
+            root.session.toggleSortOrder();
         } else if (event.key === Qt.Key_Equal && !ctrl && !textActive) {
-            root.controller.resetSort();
+            root.session.resetSort();
         } else if (event.key === Qt.Key_N && !ctrl && !textActive && root.search.hasLastSearch) {
             if (shift || event.text === "N") {
                 root.search.findPrevious();
@@ -326,11 +327,11 @@ Terminal {
         } else if (event.key === Qt.Key_Right && shift && !textActive) {
             root.openFollowStream();
         } else if (event.key === Qt.Key_Right && !textActive) {
-            root.controller.followCurrentStream();
+            root.session.followCurrentStream();
         } else if ((event.key === Qt.Key_O || event.key === Qt.Key_F2) && !ctrl && !textActive) {
             settingsPopup.openPopup();
         } else if (event.key === Qt.Key_C && !ctrl && !textActive) {
-            root.controller.clearFilter();
+            root.session.clearFilter();
         } else if (event.key === Qt.Key_Q && !ctrl && !textActive) {
             root.requestGuardedAction("quit", qsTr("quitting"));
         } else if (event.key === Qt.Key_Escape) {
@@ -343,8 +344,8 @@ Terminal {
                 findBar.closeFind();
             } else if (workspaceDock.isZoomed) {
                 workspaceDock.workspace.toggleZoom();
-            } else if (root.controller.filter.length > 0) {
-                root.controller.clearFilter();
+            } else if (root.session.filter.length > 0) {
+                root.session.clearFilter();
             } else {
                 return;
             }
@@ -404,7 +405,7 @@ Terminal {
                 id: headerBar
                 Layout.fillWidth: true
                 Layout.preferredHeight: 3
-                controller: root.controller
+                session: root.session
                 liveCapture: root.liveCapture
                 telemetry: root.telemetry
                 packetBytes: root.packetBytes
@@ -416,29 +417,29 @@ Terminal {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 3
                 suggestionModel: root.suggestionModel
-                appliedFilter: root.controller.filter
+                appliedFilter: root.session.filter
                 filterHistory: root.settings.filterHistory
                 suggestionsPopup: filterSuggestions
                 footerLeft: {
-                    if (root.controller.status.length > 0) {
-                        return root.controller.status;
+                    if (root.session.status.length > 0) {
+                        return root.session.status;
                     }
-                    const stream = root.controller.selectedStream;
+                    const stream = root.session.selectedStream;
                     let text = qsTr("▲▼ Select");
                     if (stream.length > 0) {
                         text += qsTr("  ► %1  ⇧► Follow").arg(stream);
                     }
-                    if (root.controller.filter.length > 0) {
+                    if (root.session.filter.length > 0) {
                         text += qsTr("  ◄ Clear");
-                    } else if (root.controller.logPath.length > 0) {
-                        text += qsTr("  Log: %1").arg(root.controller.logPath);
+                    } else if (root.app.logPath.length > 0) {
+                        text += qsTr("  Log: %1").arg(root.app.logPath);
                     }
                     return text;
                 }
-                footerLeftColor: root.controller.progressActive ? Theme.accentAmber : Theme.textDim
+                footerLeftColor: root.session.progressActive ? Theme.accentAmber : Theme.textDim
                 footerRight: {
-                    if (root.controller.progressActive) {
-                        return root.controller.progressCancellable ? qsTr("[%1: %2% · Esc Cancel]").arg(root.controller.progressTask).arg(root.controller.progressPercent) : qsTr("[%1: %2%]").arg(root.controller.progressTask).arg(root.controller.progressPercent);
+                    if (root.session.progressActive) {
+                        return root.session.progressCancellable ? qsTr("[%1: %2% · Esc Cancel]").arg(root.session.progressTask).arg(root.session.progressPercent) : qsTr("[%1: %2%]").arg(root.session.progressTask).arg(root.session.progressPercent);
                     }
                     if (workspaceDock.resizeMode) {
                         return qsTr("[RESIZE: Arrows/HJKL · Enter/Esc Done]");
@@ -446,15 +447,15 @@ Terminal {
                     if (workspaceDock.isZoomed) {
                         return qsTr("[ZOOM: %1 · Z/Esc]").arg(workspaceDock.zoomedTitle);
                     }
-                    if (root.controller.visibleCount > 0) {
-                        return qsTr("%1/%2 pkts").arg(root.controller.selectedRow >= 0 ? (root.controller.selectedRow + 1) : 0).arg(root.controller.visibleCount);
+                    if (root.session.visibleCount > 0) {
+                        return qsTr("%1/%2 pkts").arg(root.session.selectedRow >= 0 ? (root.session.selectedRow + 1) : 0).arg(root.session.visibleCount);
                     }
                     return "";
                 }
-                footerRightColor: (root.controller.progressActive || workspaceDock.resizeMode) ? Theme.accentAmber : (workspaceDock.isZoomed ? Theme.accentCyan : Theme.hiFg)
+                footerRightColor: (root.session.progressActive || workspaceDock.resizeMode) ? Theme.accentAmber : (workspaceDock.isZoomed ? Theme.accentCyan : Theme.hiFg)
 
                 onFilterAccepted: filterText => {
-                    root.controller.applyFilter(filterText);
+                    root.session.applyFilter(filterText);
                     root.focusFirstVisiblePane();
                 }
                 onFilterCancelled: {
@@ -477,7 +478,7 @@ Terminal {
                 Layout.fillWidth: true
                 Layout.preferredHeight: visible ? 3 : 0
                 search: root.search
-                totalCount: root.controller.totalCount
+                totalCount: root.session.totalCount
                 onClosed: Qt.callLater(root.ensurePaneFocus)
             }
 
@@ -485,15 +486,16 @@ Terminal {
                 id: workspaceDock
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                controller: root.controller
+                session: root.session
                 settings: root.settings
                 liveCapture: root.liveCapture
                 packetBytes: root.packetBytes
+                noMouse: root.app.noMouse
                 wideLayout: cockpit.wideLayout
-                shortcutsEnabled: root.fits && !root.anyTextBarActive() && !root.anyModalOpen() && !root.controller.progressActive
+                shortcutsEnabled: root.fits && !root.anyTextBarActive() && !root.anyModalOpen() && !root.session.progressActive
                 onFollowStreamDialogRequested: root.openFollowStream()
                 onFieldActionRequested: (label, abbrev, filterExpr, value) => {
-                    fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.controller.filter.length > 0);
+                    fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.session.filter.length > 0);
                 }
             }
         }
@@ -525,10 +527,10 @@ Terminal {
             bottom: parent.bottom
         }
         liveCapture: root.liveCapture
-        selectedStream: root.controller.selectedStream
-        hasFilter: root.controller.filter.length > 0
-        isProgressActive: root.controller.progressActive
-        isProgressCancellable: root.controller.progressCancellable
+        selectedStream: root.session.selectedStream
+        hasFilter: root.session.filter.length > 0
+        isProgressActive: root.session.progressActive
+        isProgressCancellable: root.session.progressCancellable
         isFilterActive: filterBar.isFilterActive
         isFindActive: findBar.isInputActive
         isGoToActive: gotoBar.isInputActive
@@ -565,10 +567,10 @@ Terminal {
         id: followStreamPopup
         followModel: root.followModel
         liveCapture: root.liveCapture
-        totalPacketCount: root.controller.totalCount
-        onReportMessage: msg => root.controller.report(msg)
+        totalPacketCount: root.session.totalCount
+        onReportMessage: msg => root.session.report(msg)
         onFilterApplied: flt => {
-            root.controller.applyFilter(flt);
+            root.session.applyFilter(flt);
         }
         onJumpToPacketRequested: frameNumber => {
             root.search.goToFrame(frameNumber);
@@ -581,7 +583,7 @@ Terminal {
     FileDialogPopup {
         id: fileDialogPopup
         objectName: "fileDialogPopup"
-        controller: root.controller
+        session: root.session
         fileBrowser: root.fileBrowser
         settings: root.settings
         onFileOpened: path => {
@@ -629,12 +631,12 @@ Terminal {
         id: fieldActionPopup
         objectName: "fieldActionPopup"
         onApplyFilterRequested: (expr, action) => {
-            const composed = root.search.composeFieldFilter(root.controller.filter, expr, action);
-            root.controller.applyFilter(composed);
+            const composed = root.search.composeFieldFilter(root.session.filter, expr, action);
+            root.session.applyFilter(composed);
             Qt.callLater(root.ensurePaneFocus);
         }
         onPrepareFilterRequested: (expr, action) => {
-            const composed = root.search.composeFieldFilter(root.controller.filter, expr, action);
+            const composed = root.search.composeFieldFilter(root.session.filter, expr, action);
             root.closeInlineBars();
             filterBar.openFilterWithText(composed);
         }
@@ -671,7 +673,7 @@ Terminal {
     }
 
     Connections {
-        target: root.controller
+        target: root.session
         function onMatchedFieldRequested(idx: var): void {
             workspaceDock.revealMatchedField(idx);
         }
@@ -683,8 +685,8 @@ Terminal {
             if (root.pendingGuardedAction !== actionId) {
                 return;
             }
-            if (root.controller.hasUnsavedData) {
-                unsavedCapturePopup.openPrompt(root.controller.totalCount, root.pendingGuardedLabel);
+            if (root.session.hasUnsavedData) {
+                unsavedCapturePopup.openPrompt(root.session.totalCount, root.pendingGuardedLabel);
             } else {
                 const act = root.pendingGuardedAction;
                 root.pendingGuardedAction = "";

@@ -6,10 +6,8 @@
 
 #include <QScopeGuard>
 
-#include "file.h"
 #include <app/application_flavor.h>
 #include <epan/color_filters.h>
-#include <epan/column.h>
 #include <epan/epan.h>
 #include <epan/prefs.h>
 #include <epan/proto.h>
@@ -17,19 +15,19 @@
 #include <ui/alert_box.h>
 #include <ui/qt/models/packet_list_record.h>
 #include <ui/recent.h>
+#include <wiretap/wtap.h>
 #include <wsutil/filesystem.h>
 #include <wsutil/privileges.h>
 #include <wsutil/wslog.h>
 
-bool WiresharkRuntime::initialize(const char *executable, capture_file *capture, TerminalCallbackSink *sink,
-                                  QString &errorOut)
+bool WiresharkRuntime::initialize(const char *executable, QString &errorOut,
+                                  const std::function<void(const QString &)> &onWarning)
 {
     if (initialized_) {
         return true;
     }
 
     errorOut.clear();
-    setTerminalCallbackSink(sink);
 
     bool progdirsInit = false;
     bool wtapInit = false;
@@ -40,7 +38,6 @@ bool WiresharkRuntime::initialize(const char *executable, capture_file *capture,
         if (progdirsInit) {
             free_progdirs();
         }
-        setTerminalCallbackSink(nullptr);
     });
 
     ws_log_init(nullptr, "ptyshark");
@@ -82,17 +79,10 @@ bool WiresharkRuntime::initialize(const char *executable, capture_file *capture,
     timestamp_set_precision(TS_PREC_AUTO);
     timestamp_set_seconds_type(TS_SECONDS_DEFAULT);
 
-    if (capture) {
-        cap_file_init(capture);
-        build_column_format_array(&capture->cinfo, prefs.num_cols, true);
-        boundCapture_ = capture;
-        captureFileCleaned_ = false;
-    }
-
     char *colorError = nullptr;
     if (!color_filters_init(&colorError, nullptr, application_configuration_environment_prefix())) {
-        if (sink) {
-            sink->onTerminalReport(QString::fromUtf8(colorError));
+        if (onWarning && colorError) {
+            onWarning(QString::fromUtf8(colorError));
         }
         g_free(colorError);
     }
@@ -104,27 +94,12 @@ bool WiresharkRuntime::initialize(const char *executable, capture_file *capture,
     return true;
 }
 
-void WiresharkRuntime::cleanupCaptureFile(capture_file *capture)
-{
-    if (!initialized_ || captureFileCleaned_) {
-        return;
-    }
-    capture_file *target = capture ? capture : boundCapture_;
-    if (target) {
-        g_free(target->source);
-        target->source = nullptr;
-        col_cleanup(&target->cinfo);
-    }
-    captureFileCleaned_ = true;
-}
-
 WiresharkRuntime::~WiresharkRuntime()
 {
     setTerminalCallbackSink(nullptr);
     if (!initialized_) {
         return;
     }
-    cleanupCaptureFile(boundCapture_);
     recent_cleanup();
     epan_cleanup();
     wtap_cleanup();

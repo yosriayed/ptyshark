@@ -8,7 +8,7 @@ import Ptyshark
 Item {
     id: root
 
-    required property CaptureController controller
+    required property CaptureSession session
     required property PacketBytesController packetBytes
     property bool syncingByte: false
     readonly property alias scrollItem: bytes
@@ -31,7 +31,7 @@ Item {
         }
         root.syncingByte = true;
         try {
-            const matched = root.controller.selectByteAt(offset);
+            const matched = root.session.selectByteAt(offset);
             root.byteFieldMatched(matched);
         } finally {
             root.syncingByte = false;

@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QModelIndex>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -16,38 +17,33 @@
 #include <ui/qt/models/packet_list_model.h>
 #include <ui/qt/models/packet_list_proxy_model.h>
 
-#include "models/file_browser_model.h"
+#include "core/ptyshark_types.h"
 #include "models/filter_suggestion_model.h"
 #include "models/follow_stream_model.h"
-#include "models/interface_list_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
 #include "models/tui_proto_tree_model.h"
 #include "runtime/terminal_callbacks.h"
-#include "runtime/wireshark_runtime.h"
 #include "services/live_capture_controller.h"
 #include "services/packet_search_controller.h"
-#include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
-#include "core/ptyshark_types.h"
 
-class CaptureController : public QObject, private TerminalCallbackSink
+class AppContext;
+
+class CaptureSession : public QObject, private TerminalCallbackSink
 {
     Q_OBJECT
     QML_ELEMENT
-    QML_UNCREATABLE("CaptureController is instantiated by C++")
-    Q_DISABLE_COPY_MOVE(CaptureController)
+    QML_UNCREATABLE("CaptureSession is instantiated by C++")
+    Q_DISABLE_COPY_MOVE(CaptureSession)
 
     Q_PROPERTY(QAbstractItemModel *packets READ packets CONSTANT FINAL)
     Q_PROPERTY(QAbstractItemModel *protocol READ protocol CONSTANT FINAL)
-    Q_PROPERTY(SettingsStore *settings READ settings CONSTANT FINAL)
     Q_PROPERTY(TrafficTelemetry *telemetry READ telemetry CONSTANT FINAL)
     Q_PROPERTY(PacketBytesController *packetBytes READ packetBytes CONSTANT FINAL)
-    Q_PROPERTY(InterfaceListModel *interfaces READ interfaces CONSTANT FINAL)
     Q_PROPERTY(FilterSuggestionModel *filterSuggestions READ filterSuggestions CONSTANT FINAL)
     Q_PROPERTY(FollowStreamModel *followStream READ followStream CONSTANT FINAL)
     Q_PROPERTY(LiveCaptureController *liveCapture READ liveCapture CONSTANT FINAL)
-    Q_PROPERTY(FileBrowserModel *fileBrowser READ fileBrowser CONSTANT FINAL)
     Q_PROPERTY(PacketSearchController *search READ search CONSTANT FINAL)
 
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
@@ -74,30 +70,29 @@ class CaptureController : public QObject, private TerminalCallbackSink
     Q_PROPERTY(int ignoredCount READ ignoredCount NOTIFY packetFlagsChanged FINAL)
     Q_PROPERTY(bool selectedMarked READ selectedMarked NOTIFY packetFlagsChanged FINAL)
     Q_PROPERTY(bool selectedIgnored READ selectedIgnored NOTIFY packetFlagsChanged FINAL)
-    Q_PROPERTY(QString logPath READ logPath WRITE setLogPath NOTIFY logPathChanged FINAL)
-    Q_PROPERTY(bool noMouse READ noMouse WRITE setNoMouse NOTIFY noMouseChanged FINAL)
 
 public:
-    explicit CaptureController(QObject *parent = nullptr);
-    ~CaptureController() override;
+    explicit CaptureSession(AppContext *app, QObject *parent = nullptr);
+    ~CaptureSession() override;
 
-    bool initialize(const char *executable,
-                    Ptyshark::InterfaceDiscovery discovery = Ptyshark::InterfaceDiscovery::Enabled);
+    bool initialize();
+    bool isInitialized() const;
+
+    AppContext *app() const;
+    TerminalCallbackSink *terminalSink() { return this; }
 
     QAbstractItemModel *packets() { return &packets_; }
     QAbstractItemModel *protocol() { return &protocol_; }
-    SettingsStore *settings() { return &settings_; }
     TrafficTelemetry *telemetry() { return &telemetry_; }
     PacketBytesController *packetBytes() { return &packetBytes_; }
-    InterfaceListModel *interfaces() { return &interfaces_; }
     FilterSuggestionModel *filterSuggestions() { return &filterSuggestions_; }
     FollowStreamModel *followStream() { return &followStream_; }
     LiveCaptureController *liveCapture() { return &liveCapture_; }
-    FileBrowserModel *fileBrowser() { return &fileBrowser_; }
     PacketSearchController *search() { return &search_; }
 
     PacketListModel &packetSource() { return packet_source_; }
     PacketListProxyModel &packetProxy() { return packets_; }
+    TuiPacketColorizer &colorizer() { return colorizer_; }
     capture_file *capture() { return &capture_; }
     const capture_file *capture() const { return &capture_; }
 
@@ -127,12 +122,6 @@ public:
     int ignoredCount() const { return static_cast<int>(capture_.ignored_count); }
     bool selectedMarked() const { return capture_.current_frame && capture_.current_frame->marked; }
     bool selectedIgnored() const { return capture_.current_frame && capture_.current_frame->ignored; }
-
-    QString logPath() const { return logPath_; }
-    void setLogPath(const QString &path);
-
-    bool noMouse() const { return noMouse_; }
-    void setNoMouse(bool value);
 
     Q_INVOKABLE bool open(const QString &path);
     Q_INVOKABLE QVariantMap saveCapture(const QString &path,
@@ -169,6 +158,7 @@ public:
                                    const QString &protocol);
 
     void clearSelection();
+    void handleCaptureFileEvent(int event, const void *data);
 
 signals:
     void busyChanged();
@@ -183,8 +173,6 @@ signals:
     void streamInfoChanged();
     void sortChanged();
     void packetFlagsChanged();
-    void logPathChanged();
-    void noMouseChanged();
     void matchedFieldRequested(const QModelIndex &index);
 
 private:
@@ -210,30 +198,25 @@ private:
     void syncVisibleCount();
     void updateDataSourcesFromEdt(const frame_data *frame);
 
-    // Destruction runs in reverse order: runtime_ is torn down LAST, after
-    // capture_, models, InterfaceListModel's worker thread, and dumpcap.
-    WiresharkRuntime runtime_;
+    QPointer<AppContext> app_;
     capture_file capture_ = {};
+    bool captureInitialized_ = false;
 
     TuiPacketColorizer colorizer_;
     PacketListModel packet_source_;
     PacketListProxyModel packets_;
     TuiProtoTreeModel protocol_;
 
-    SettingsStore settings_;
     TrafficTelemetry telemetry_;
     PacketBytesController packetBytes_;
     FilterSuggestionModel filterSuggestions_;
     FollowStreamModel followStream_;
-    InterfaceListModel interfaces_;
     LiveCaptureController liveCapture_;
-    FileBrowserModel fileBrowser_;
     PacketSearchController search_;
 
     QString status_;
     QString filter_;
     QString filename_;
-    QString logPath_;
     int selectedRow_ = -1;
     int lastVisibleCount_ = 0;
     int sortColumn_ = -1;
@@ -249,7 +232,6 @@ private:
     QString progressStatus_;
     bool *progressStopFlag_ = nullptr;
     QElapsedTimer progressPumpTimer_;
-    bool noMouse_ = false;
     bool cfCallbackRegistered_ = false;
     quint64 reportSerial_ = 0;
 };

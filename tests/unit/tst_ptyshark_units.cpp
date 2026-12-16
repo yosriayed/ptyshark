@@ -165,14 +165,19 @@ private slots:
         QVERIFY(dir.isValid());
         const QString iniPath = dir.filePath(QStringLiteral("ptyshark.ini"));
 
-        TuiPacketColorizer colorizer;
-        SettingsStore store(&colorizer);
+        SettingsStore store;
         QCOMPARE(store.defaultTheme(), Ptyshark::kDefaultTheme);
         QCOMPARE(store.defaultColorMode(), Ptyshark::kDefaultColorMode);
         QCOMPARE(store.defaultLayoutPreset(), Ptyshark::kDefaultLayoutPreset);
         QCOMPARE(store.theme(), Ptyshark::kDefaultTheme);
-        QCOMPARE(colorizer.theme(), Ptyshark::kDefaultTheme);
+        QCOMPARE(store.colorMode(), Ptyshark::kDefaultColorMode);
         store.setSettingsPathOverride(iniPath);
+        // CLI color-mode override updates in-memory state without persisting
+        store.applyCliColorMode(Ptyshark::ColorMode::Off);
+        QCOMPARE(store.colorMode(), Ptyshark::ColorMode::Off);
+        store.flush();
+        QVERIFY(!QFile::exists(iniPath));
+
         store.setTheme(Ptyshark::ThemeId::WiresharkLight);
         store.setColorMode(Ptyshark::ColorMode::Text);
         store.setLayoutPreset(Ptyshark::LayoutPreset::Tabbed);
@@ -180,8 +185,7 @@ private slots:
         store.flush();
 
         // Reload into a fresh store
-        TuiPacketColorizer colorizer2;
-        SettingsStore store2(&colorizer2);
+        SettingsStore store2;
         store2.setSettingsPathOverride(iniPath);
         store2.load();
         QCOMPARE(store2.theme(), Ptyshark::ThemeId::WiresharkLight);
@@ -207,8 +211,7 @@ private slots:
         badFile.write("[General]\nschema_version=1\ntheme=ws-dark\ncolor_mode=classic\nlayout_b64=***not-b64***\n");
         badFile.close();
 
-        TuiPacketColorizer colorizer3;
-        SettingsStore store3(&colorizer3);
+        SettingsStore store3;
         store3.setSettingsPathOverride(iniPath);
         store3.load();
         QCOMPARE(store3.theme(), Ptyshark::ThemeId::WiresharkDark);
@@ -222,8 +225,7 @@ private slots:
         badFile.write("[General]\nschema_version=42\ntheme=ws-dark\ncolor_mode=off\n");
         badFile.close();
 
-        TuiPacketColorizer colorizer4;
-        SettingsStore store4(&colorizer4);
+        SettingsStore store4;
         store4.setSettingsPathOverride(iniPath);
         store4.load();
         QCOMPARE(store4.theme(), Ptyshark::ThemeId::Terminal);
@@ -232,8 +234,7 @@ private slots:
 
     void testResolveTerminalSelectedFg()
     {
-        TuiPacketColorizer colorizer;
-        SettingsStore store(&colorizer);
+        SettingsStore store;
 
         auto makeCaps = [](const char *bgHex, const char *blackHex, const char *blueHex, const char *brightWhiteHex,
                            qmltui::ColorDepth depth = qmltui::ColorDepth::TrueColor) {
@@ -487,8 +488,7 @@ private slots:
         const QString iniPath = dir.filePath(QStringLiteral("ptyshark.ini"));
 
         {
-            TuiPacketColorizer colorizer;
-            SettingsStore store(&colorizer);
+            SettingsStore store;
             store.setSettingsPathOverride(iniPath);
             store.recordFilterHistory(QStringLiteral("tcp"));
             store.recordFilterHistory(QStringLiteral("dns"));
@@ -506,8 +506,7 @@ private slots:
         }
 
         {
-            TuiPacketColorizer colorizer;
-            SettingsStore reloaded(&colorizer);
+            SettingsStore reloaded;
             reloaded.setSettingsPathOverride(iniPath);
             reloaded.load();
             QCOMPARE(reloaded.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));

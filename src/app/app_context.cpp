@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "config.h"
+
+#include "app/app_context.h"
+#include "core/capture_session.h"
+#include "runtime/terminal_callbacks.h"
+
+AppContext::AppContext(QObject *parent) : QObject(parent)
+{
+    connect(&interfaces_, &InterfaceListModel::reportMessage, this, &AppContext::forwardNotice);
+}
+
+AppContext::~AppContext()
+{
+    setActiveSession(nullptr);
+    settings_.flush();
+    interfaces_.shutdown();
+}
+
+bool AppContext::initialize(const char *executable, Ptyshark::InterfaceDiscovery discovery)
+{
+    if (runtime_.isInitialized()) {
+        return true;
+    }
+
+    lastError_.clear();
+    QString initError;
+    if (!runtime_.initialize(executable, initError, [this](const QString &warning) { forwardNotice(warning); })) {
+        lastError_ = initError;
+        forwardNotice(initError);
+        return false;
+    }
+
+    settings_.setPersistenceReady(true);
+    settings_.load();
+
+    if (discovery == Ptyshark::InterfaceDiscovery::Enabled) {
+        interfaces_.refresh();
+    }
+    interfaces_.startStatsIfNeeded();
+    return true;
+}
+
+CaptureSession *AppContext::activeSession() const
+{
+    return activeSession_.data();
+}
+
+void AppContext::setActiveSession(CaptureSession *session)
+{
+    if (activeSession_.data() == session) {
+        return;
+    }
+    activeSession_ = session;
+    setTerminalCallbackSink(activeSession_ ? activeSession_->terminalSink() : nullptr);
+    emit activeSessionChanged();
+}
+
+void AppContext::setLogPath(const QString &path)
+{
+    if (logPath_ != path) {
+        logPath_ = path;
+        emit logPathChanged();
+    }
+}
+
+void AppContext::setNoMouse(bool value)
+{
+    if (noMouse_ != value) {
+        noMouse_ = value;
+        emit noMouseChanged();
+    }
+}
+
+void AppContext::forwardNotice(const QString &message)
+{
+    if (message.isEmpty()) {
+        return;
+    }
+    if (activeSession_) {
+        activeSession_->report(message);
+    }
+}

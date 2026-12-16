@@ -5,7 +5,7 @@
 #include <QCoreApplication>
 #include <QString>
 
-class CaptureController;
+class AppContext;
 class LogRedirection;
 
 namespace PtysharkApp
@@ -35,9 +35,8 @@ void initVersionInfo();
 void addCommonCliOptions(QCommandLineParser &parser);
 QString requestedLogPath(const QCommandLineParser &parser);
 
-bool validateAndApplyColorMode(const QCommandLineParser &parser, CaptureController &controller, QString &errorOut);
-int printInterfaceList(CaptureController &controller, const LogRedirection &log);
-int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const QString &appDir,
-                     const LogRedirection &log);
+bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &appContext, QString &errorOut);
+int printInterfaceList(AppContext &appContext, const LogRedirection &log);
+int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QString &appDir, const LogRedirection &log);
 
 } // namespace PtysharkApp

@@ -2,8 +2,8 @@
 #include "config.h"
 
 #include "app/app_bootstrap.h"
+#include "app/app_context.h"
 #include "app/log_redirection.h"
-#include "core/capture_controller.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -166,7 +166,7 @@ QString requestedLogPath(const QCommandLineParser &parser)
     return QString();
 }
 
-bool validateAndApplyColorMode(const QCommandLineParser &parser, CaptureController &controller, QString &errorOut)
+bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &appContext, QString &errorOut)
 {
     if (!parser.isSet(QStringLiteral("color-mode"))) {
         return true;
@@ -177,13 +177,13 @@ bool validateAndApplyColorMode(const QCommandLineParser &parser, CaptureControll
         errorOut = QStringLiteral("Invalid --color-mode '%1' (expected auto, dark, text, classic, or off)").arg(value);
         return false;
     }
-    controller.settings()->applyCliColorMode(*parsedMode);
+    appContext.settings()->applyCliColorMode(*parsedMode);
     return true;
 }
 
-int printInterfaceList(CaptureController &controller, const LogRedirection &log)
+int printInterfaceList(AppContext &appContext, const LogRedirection &log)
 {
-    auto *ifaces = controller.interfaces();
+    auto *ifaces = appContext.interfaces();
     ifaces->refresh();
     if (!ifaces->lastError().isEmpty()) {
         return log.reportStartupError(2, ifaces->lastError());
@@ -201,8 +201,7 @@ int printInterfaceList(CaptureController &controller, const LogRedirection &log)
     return 0;
 }
 
-int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const QString &appDir,
-                     const LogRedirection &log)
+int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QString &appDir, const LogRedirection &log)
 {
     int ret = 0;
     {
@@ -237,7 +236,7 @@ int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const
             engine.addImportPath(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH));
         }
 #endif
-        engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)}});
+        engine.setInitialProperties({{QStringLiteral("app"), QVariant::fromValue(&appContext)}});
         engine.loadFromModule(QStringLiteral("Ptyshark"), QStringLiteral("Main"));
         if (engine.rootObjects().isEmpty()) {
             return log.reportStartupError(1, QStringLiteral("Failed to load QML root object"));
