@@ -140,3 +140,23 @@ QString findScopeName(FindScope scope);
 QString formatByteSize(qint64 bytes);
 
 } // namespace Ptyshark
+
+struct SaveCaptureResult {
+    Q_GADGET
+    QML_VALUE_TYPE(saveCaptureResult)
+
+    Q_PROPERTY(bool ok MEMBER ok CONSTANT FINAL)
+    Q_PROPERTY(bool exists MEMBER exists CONSTANT FINAL)
+    Q_PROPERTY(int count MEMBER count CONSTANT FINAL)
+    Q_PROPERTY(QString path MEMBER path CONSTANT FINAL)
+    Q_PROPERTY(QString message MEMBER message CONSTANT FINAL)
+    Q_PROPERTY(QString error MEMBER error CONSTANT FINAL)
+
+public:
+    bool ok = false;
+    bool exists = false;
+    int count = 0;
+    QString path;
+    QString message;
+    QString error;
+};

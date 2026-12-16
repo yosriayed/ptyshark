@@ -399,37 +399,54 @@ private slots:
         QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
 
         auto makePayload = [](const QStringList &texts, qint64 totalBytes) {
-            QVariantList lines;
+            FollowStreamPayload payload;
+            payload.valid = true;
+            payload.proto = QStringLiteral("TCP");
+            payload.streamId = 0;
+            payload.streamCount = 1;
+            payload.filter = QStringLiteral("tcp.stream eq 0");
+            payload.clientEndpoint = QStringLiteral("10.0.0.1:1234");
+            payload.serverEndpoint = QStringLiteral("10.0.0.2:80");
+            payload.clientBytes = totalBytes / 2;
+            payload.serverBytes = totalBytes / 2;
+            payload.totalBytes = totalBytes;
             for (int i = 0; i < texts.size(); ++i) {
-                lines.append(QVariantMap{
-                    {QStringLiteral("text"), texts.at(i)},
-                    {QStringLiteral("isServer"), (i % 2) == 1},
-                    {QStringLiteral("packet"), i + 1},
-                });
+                payload.lines.push_back(FollowStreamLine{texts.at(i), (i % 2) == 1, static_cast<unsigned>(i + 1)});
             }
-            return QVariantMap{
-                {QStringLiteral("valid"), true},
-                {QStringLiteral("proto"), QStringLiteral("TCP")},
-                {QStringLiteral("streamId"), 0},
-                {QStringLiteral("streamCount"), 1},
-                {QStringLiteral("filter"), QStringLiteral("tcp.stream eq 0")},
-                {QStringLiteral("clientEndpoint"), QStringLiteral("10.0.0.1:1234")},
-                {QStringLiteral("serverEndpoint"), QStringLiteral("10.0.0.2:80")},
-                {QStringLiteral("clientBytes"), totalBytes / 2},
-                {QStringLiteral("serverBytes"), totalBytes / 2},
-                {QStringLiteral("totalBytes"), totalBytes},
-                {QStringLiteral("lines"), lines},
-            };
+            return payload;
         };
 
+        // JSON codec round-trip preserves payload fields and lines
+        const FollowStreamPayload sample =
+            makePayload({QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK")}, 100);
+        const FollowStreamPayload decoded = FollowStreamPayload::fromJson(sample.toJson());
+        QVERIFY(decoded.valid);
+        QCOMPARE(decoded.proto, sample.proto);
+        QCOMPARE(decoded.streamId, sample.streamId);
+        QCOMPARE(decoded.totalBytes, sample.totalBytes);
+        QCOMPARE(decoded.lines, sample.lines);
+
+        FollowExportResult exportSample;
+        exportSample.ok = true;
+        exportSample.path = QStringLiteral("/tmp/out.txt");
+        exportSample.bytes = 42;
+        exportSample.lines = 2;
+        exportSample.message = QStringLiteral("Exported 42 B to out.txt");
+        const FollowExportResult decodedExport = FollowExportResult::fromJson(exportSample.toJson());
+        QVERIFY(decodedExport.ok);
+        QCOMPARE(decodedExport.path, exportSample.path);
+        QCOMPARE(decodedExport.bytes, exportSample.bytes);
+        QCOMPARE(decodedExport.lines, exportSample.lines);
+        QCOMPARE(decodedExport.message, exportSample.message);
+
         // Initial load triggers a model reset.
-        model.applyPayload(makePayload({QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK")}, 100));
+        model.applyPayload(sample);
         QCOMPARE(model.rowCount(), 2);
         QCOMPARE(resetSpy.size(), 1);
         QCOMPARE(insertSpy.size(), 0);
 
         // Identical live refresh triggers neither reset nor insert.
-        model.applyPayload(makePayload({QStringLiteral("GET / HTTP/1.1"), QStringLiteral("HTTP/1.1 200 OK")}, 100));
+        model.applyPayload(sample);
         QCOMPARE(resetSpy.size(), 1);
         QCOMPARE(insertSpy.size(), 0);
 
@@ -449,12 +466,12 @@ private slots:
         QVERIFY(model.textForRow(99).isEmpty());
 
         // Live-update error preserves existing valid stream lines and sets statusMessage.
-        model.applyPayload(QVariantMap{
-            {QStringLiteral("valid"), false},
-            {QStringLiteral("isLiveUpdate"), true},
-            {QStringLiteral("streamId"), 0},
-            {QStringLiteral("error"), QStringLiteral("Temporary read error")},
-        });
+        FollowStreamPayload liveErr;
+        liveErr.valid = false;
+        liveErr.isLiveUpdate = true;
+        liveErr.streamId = 0;
+        liveErr.error = QStringLiteral("Temporary read error");
+        model.applyPayload(liveErr);
         QVERIFY(model.valid());
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.statusMessage(), QStringLiteral("Temporary read error"));
@@ -588,24 +605,19 @@ private slots:
         FollowStreamModel model;
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
 
-        QVariantList lines;
-        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("GET /alpha HTTP/1.1")},
-                                 {QStringLiteral("isServer"), false},
-                                 {QStringLiteral("packet"), 4}});
-        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("Host: example.com")},
-                                 {QStringLiteral("isServer"), false},
-                                 {QStringLiteral("packet"), 4}});
-        lines.append(QVariantMap{{QStringLiteral("text"), QStringLiteral("HTTP/1.1 200 OK alpha")},
-                                 {QStringLiteral("isServer"), true},
-                                 {QStringLiteral("packet"), 6}});
-        model.applyPayload(QVariantMap{
-            {QStringLiteral("valid"), true},
-            {QStringLiteral("proto"), QStringLiteral("HTTP")},
-            {QStringLiteral("streamId"), 0},
-            {QStringLiteral("streamCount"), 1},
-            {QStringLiteral("filter"), QStringLiteral("tcp.stream eq 0")},
-            {QStringLiteral("lines"), lines},
-        });
+        const QVector<FollowStreamLine> lines = {
+            {QStringLiteral("GET /alpha HTTP/1.1"), false, 4},
+            {QStringLiteral("Host: example.com"), false, 4},
+            {QStringLiteral("HTTP/1.1 200 OK alpha"), true, 6},
+        };
+        FollowStreamPayload httpPayload;
+        httpPayload.valid = true;
+        httpPayload.proto = QStringLiteral("HTTP");
+        httpPayload.streamId = 0;
+        httpPayload.streamCount = 1;
+        httpPayload.filter = QStringLiteral("tcp.stream eq 0");
+        httpPayload.lines = lines;
+        model.applyPayload(httpPayload);
 
         QCOMPARE(model.packetAt(0), 4);
         QCOMPARE(model.packetAt(2), 6);
@@ -637,16 +649,16 @@ private slots:
         QVERIFY(!model.canLoadMore());
         QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-stream-0.txt"));
 
-        model.applyPayload(QVariantMap{
-            {QStringLiteral("valid"), true},
-            {QStringLiteral("proto"), QStringLiteral("HTTP/2")},
-            {QStringLiteral("streamId"), 3},
-            {QStringLiteral("streamCount"), 5},
-            {QStringLiteral("filter"), QStringLiteral("http2.streamid eq 3")},
-            {QStringLiteral("truncated"), true},
-            {QStringLiteral("maxLines"), 5000},
-            {QStringLiteral("lines"), lines},
-        });
+        FollowStreamPayload http2Payload;
+        http2Payload.valid = true;
+        http2Payload.proto = QStringLiteral("HTTP/2");
+        http2Payload.streamId = 3;
+        http2Payload.streamCount = 5;
+        http2Payload.filter = QStringLiteral("http2.streamid eq 3");
+        http2Payload.truncated = true;
+        http2Payload.maxLines = 5000;
+        http2Payload.lines = lines;
+        model.applyPayload(http2Payload);
         QVERIFY(model.truncated());
         QVERIFY(model.canLoadMore());
         QCOMPARE(model.maxLines(), 5000);

@@ -10,7 +10,6 @@
 #include <QPointer>
 #include <QString>
 #include <QVariantList>
-#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <cstdint>
 
@@ -124,9 +123,9 @@ public:
     bool selectedIgnored() const { return capture_.current_frame && capture_.current_frame->ignored; }
 
     Q_INVOKABLE bool open(const QString &path);
-    Q_INVOKABLE QVariantMap saveCapture(const QString &path,
-                                        Ptyshark::SaveScope scope = Ptyshark::SaveScope::AllPackets,
-                                        bool allowOverwrite = false);
+    Q_INVOKABLE SaveCaptureResult saveCapture(const QString &path,
+                                              Ptyshark::SaveScope scope = Ptyshark::SaveScope::AllPackets,
+                                              bool allowOverwrite = false);
     Q_INVOKABLE void close();
     Q_INVOKABLE void selectRow(int row);
     Q_INVOKABLE bool applyFilter(const QString &filter);
@@ -148,14 +147,14 @@ public:
     Q_INVOKABLE bool cancelOperation();
     Q_INVOKABLE QString selectedPacketSummary() const;
 
-    QVariantMap followStreamData(int streamIndex = -1,
-                                 Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both,
-                                 Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii,
-                                 const QString &protocol = QString(),
-                                 int maxLines = FollowStreamService::kDefaultPreviewLines);
-    QVariantMap exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
-                                   Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
-                                   const QString &protocol);
+    FollowStreamPayload followStreamData(int streamIndex = -1,
+                                         Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both,
+                                         Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii,
+                                         const QString &protocol = QString(),
+                                         int maxLines = FollowStreamService::kDefaultPreviewLines);
+    FollowExportResult exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+                                          Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
+                                          const QString &protocol);
 
     void clearSelection();
     void handleCaptureFileEvent(int event, const void *data);

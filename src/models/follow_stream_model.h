@@ -5,24 +5,12 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
 
 #include "services/follow_stream_service.h"
 #include "core/ptyshark_types.h"
-
-struct FollowStreamLine {
-    QString text;
-    bool isServer = false;
-    unsigned packet = 0;
-
-    bool operator==(const FollowStreamLine &other) const
-    {
-        return text == other.text && isServer == other.isServer && packet == other.packet;
-    }
-};
 
 struct FollowStreamContext {
     capture_file *capture = nullptr;
@@ -116,8 +104,9 @@ public:
     QString selectedStream(const capture_file *capture, int selectedRow, int rowCount) const;
     int selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const;
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
-    QVariantMap followStreamData(const FollowStreamRequest &request);
-    QVariantMap exportFollowStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
+    FollowStreamPayload followStreamData(const FollowStreamRequest &request);
+    FollowExportResult exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
+                                          bool allowOverwrite);
 
     void invalidateStreamInfoCache();
     void clearCache();
@@ -152,7 +141,7 @@ public:
     Q_INVOKABLE QString textForRange(int startRow, int endRow) const;
     Q_INVOKABLE QString textForRow(int row) const;
 
-    void applyPayload(const QVariantMap &data);
+    void applyPayload(const FollowStreamPayload &data);
 
 signals:
     void countChanged();
@@ -168,7 +157,7 @@ signals:
 private:
     void setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend);
     void dispatchRequest(Ptyshark::FollowUpdateMode mode);
-    void applyExportResult(const QVariantMap &result);
+    void applyExportResult(const FollowExportResult &result);
     void recomputeSearchMatches(bool emitRowChange);
 
     FollowStreamService service_;

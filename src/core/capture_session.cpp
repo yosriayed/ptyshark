@@ -426,17 +426,17 @@ void CaptureSession::close()
     emit unsavedStateChanged();
 }
 
-QVariantMap CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
+SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
 {
-    auto fail = [this](const QString &msg, bool exists = false) -> QVariantMap {
+    auto fail = [this](const QString &msg, bool exists = false) -> SaveCaptureResult {
         if (!exists && !msg.isEmpty()) {
             report(msg);
         }
-        return QVariantMap{
-            {QStringLiteral("ok"), false},
-            {QStringLiteral("exists"), exists},
-            {QStringLiteral("error"), msg},
-        };
+        SaveCaptureResult res;
+        res.ok = false;
+        res.exists = exists;
+        res.error = msg;
+        return res;
     };
 
     if (!isInitialized() || busy_) {
@@ -548,13 +548,13 @@ QVariantMap CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope
         isDisplayedExport ? QStringLiteral("Exported %1 displayed packets to %2").arg(exportedCount).arg(fi.fileName())
                           : QStringLiteral("Saved %1 packets to %2").arg(capture_.count).arg(fi.fileName());
     report(successMsg);
-    return QVariantMap{
-        {QStringLiteral("ok"), true},
-        {QStringLiteral("exists"), false},
-        {QStringLiteral("path"), resolvedPath},
-        {QStringLiteral("count"), isDisplayedExport ? exportedCount : static_cast<int>(capture_.count)},
-        {QStringLiteral("message"), successMsg},
-    };
+    SaveCaptureResult res;
+    res.ok = true;
+    res.exists = false;
+    res.path = resolvedPath;
+    res.count = isDisplayedExport ? exportedCount : static_cast<int>(capture_.count);
+    res.message = successMsg;
+    return res;
 }
 
 bool CaptureSession::open(const QString &path)
@@ -828,11 +828,14 @@ bool CaptureSession::followCurrentStream()
     return applyFilter(info->filter);
 }
 
-QVariantMap CaptureSession::followStreamData(int streamIndex, Ptyshark::FollowDirection direction,
-                                             Ptyshark::FollowFormat format, const QString &protocol, int maxLines)
+FollowStreamPayload CaptureSession::followStreamData(int streamIndex, Ptyshark::FollowDirection direction,
+                                                     Ptyshark::FollowFormat format, const QString &protocol,
+                                                     int maxLines)
 {
     if (busy_) {
-        return {{QStringLiteral("valid"), false}};
+        FollowStreamPayload res;
+        res.valid = false;
+        return res;
     }
     setBusy(true);
     FollowStreamRequest req;
@@ -851,14 +854,16 @@ QVariantMap CaptureSession::followStreamData(int streamIndex, Ptyshark::FollowDi
     return res;
 }
 
-QVariantMap CaptureSession::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
-                                               Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
-                                               const QString &protocol)
+FollowExportResult CaptureSession::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+                                                      Ptyshark::FollowDirection direction,
+                                                      Ptyshark::FollowFormat format, const QString &protocol)
 {
     if (busy_) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("exists"), false},
-                {QStringLiteral("error"), QStringLiteral("Capture session is busy")}};
+        FollowExportResult res;
+        res.ok = false;
+        res.exists = false;
+        res.error = QStringLiteral("Capture session is busy");
+        return res;
     }
     setBusy(true);
     FollowStreamRequest req;

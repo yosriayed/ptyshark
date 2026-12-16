@@ -2,10 +2,10 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
 #include <QVector>
 #include <optional>
 
@@ -22,6 +22,51 @@ struct StreamInfo {
     QString protocol;
     unsigned streamId = 0;
     QString filter;
+};
+
+struct FollowStreamLine {
+    QString text;
+    bool isServer = false;
+    unsigned packet = 0;
+
+    bool operator==(const FollowStreamLine &other) const
+    {
+        return text == other.text && isServer == other.isServer && packet == other.packet;
+    }
+};
+
+struct FollowStreamPayload {
+    bool valid = false;
+    bool isLiveUpdate = false;
+    bool truncated = false;
+    int streamId = -1;
+    int streamCount = 0;
+    int maxLines = 0;
+    qint64 clientBytes = 0;
+    qint64 serverBytes = 0;
+    qint64 totalBytes = 0;
+    QString proto;
+    QString filter;
+    QString clientEndpoint;
+    QString serverEndpoint;
+    QString error;
+    QVector<FollowStreamLine> lines;
+
+    QJsonObject toJson() const;
+    static FollowStreamPayload fromJson(const QJsonObject &obj, int fallbackStreamId = -1, bool isLiveUpdate = false);
+};
+
+struct FollowExportResult {
+    bool ok = false;
+    bool exists = false;
+    qint64 bytes = 0;
+    qint64 lines = 0;
+    QString path;
+    QString message;
+    QString error;
+
+    QJsonObject toJson() const;
+    static FollowExportResult fromJson(const QJsonObject &obj);
 };
 
 struct FollowStreamRequest {
@@ -66,8 +111,9 @@ public:
 
     void requestFollowStream(const FollowStreamRequest &request);
     void requestExportStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
-    QVariantMap followStreamData(const FollowStreamRequest &request);
-    QVariantMap exportFollowStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
+    FollowStreamPayload followStreamData(const FollowStreamRequest &request);
+    FollowExportResult exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
+                                          bool allowOverwrite);
 
     bool followLoading() const { return followLoading_; }
     bool exporting() const { return exporting_; }
@@ -75,19 +121,19 @@ public:
 signals:
     void followLoadingChanged();
     void exportingChanged();
-    void followStreamReady(const QVariantMap &data);
-    void followExportReady(const QVariantMap &result);
+    void followStreamReady(const FollowStreamPayload &data);
+    void followExportReady(const FollowExportResult &result);
     void reportMessage(const QString &message);
 
 private:
-    static QVariantMap makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate);
-    static QVariantMap makeExportError(const QString &error, bool exists = false);
+    static FollowStreamPayload makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate);
+    static FollowExportResult makeExportError(const QString &error, bool exists = false);
     bool ensureStreamTapped(const FollowStreamRequest &req, QString &outProto, unsigned &outStreamNum,
                             unsigned &outStreamCount, QString &outFilter, QString &outError);
     void dispatchWorkerCommand(const FollowStreamRequest &req, const QString &capturePath, const QByteArray &command,
                                bool isLiveUpdate, bool isExport);
-    void finishFollowRequest(const QVariantMap &data);
-    void finishExportRequest(const QVariantMap &result);
+    void finishFollowRequest(const FollowStreamPayload &data);
+    void finishExportRequest(const FollowExportResult &result);
 
     QProcess *followWorker_ = nullptr;
     QString followWorkerPath_;
@@ -115,5 +161,5 @@ private:
     Ptyshark::FollowFormat followCachedFormat_ = Ptyshark::FollowFormat::Ascii;
     int followCachedMaxLines_ = kDefaultPreviewLines;
     bool followCacheHasFormat_ = false;
-    QVariantMap followCachedResult_;
+    std::optional<FollowStreamPayload> followCachedResult_;
 };

@@ -6,12 +6,12 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSaveFile>
-#include <QVariantList>
 #include <QVector>
 #include <algorithm>
 #include <cstring>
@@ -106,7 +106,7 @@ void FollowStreamService::clearFollowStreamCache()
     followCachedProto_.clear();
     followCachedStreamNum_ = 0;
     followCacheHasFormat_ = false;
-    followCachedResult_.clear();
+    followCachedResult_.reset();
 }
 
 void FollowStreamService::closeFollowStream()
@@ -301,23 +301,23 @@ QString FollowStreamService::selectedStreamProto(const capture_file *capture, in
     return QString();
 }
 
-QVariantMap FollowStreamService::makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate)
+FollowStreamPayload FollowStreamService::makeErrorPayload(const QString &error, int streamId, bool isLiveUpdate)
 {
-    return {
-        {QStringLiteral("valid"), false},
-        {QStringLiteral("error"), error},
-        {QStringLiteral("streamId"), streamId},
-        {QStringLiteral("isLiveUpdate"), isLiveUpdate},
-    };
+    FollowStreamPayload payload;
+    payload.valid = false;
+    payload.error = error;
+    payload.streamId = streamId;
+    payload.isLiveUpdate = isLiveUpdate;
+    return payload;
 }
 
-QVariantMap FollowStreamService::makeExportError(const QString &error, bool exists)
+FollowExportResult FollowStreamService::makeExportError(const QString &error, bool exists)
 {
-    return {
-        {QStringLiteral("ok"), false},
-        {QStringLiteral("exists"), exists},
-        {QStringLiteral("error"), error},
-    };
+    FollowExportResult result;
+    result.ok = false;
+    result.exists = exists;
+    result.error = error;
+    return result;
 }
 
 void FollowStreamService::stopFollowWorker()
@@ -355,7 +355,7 @@ void FollowStreamService::stopFollowWorker()
     }
 }
 
-void FollowStreamService::finishFollowRequest(const QVariantMap &data)
+void FollowStreamService::finishFollowRequest(const FollowStreamPayload &data)
 {
     followRefreshing_ = false;
     activeRequestIsExport_ = false;
@@ -366,7 +366,7 @@ void FollowStreamService::finishFollowRequest(const QVariantMap &data)
     emit followStreamReady(data);
 }
 
-void FollowStreamService::finishExportRequest(const QVariantMap &result)
+void FollowStreamService::finishExportRequest(const FollowExportResult &result)
 {
     activeRequestIsExport_ = false;
     if (exporting_) {
@@ -679,15 +679,12 @@ void FollowStreamService::dispatchWorkerCommand(const FollowStreamRequest &req, 
                 return;
             }
             if (reqVal.toInt(-1) == followRequest_) {
-                QVariantMap payload = dataVal.toObject().toVariantMap();
+                const QJsonObject dataObj = dataVal.toObject();
                 if (response.value(QStringLiteral("action")).toString() == QLatin1String("export")) {
-                    finishExportRequest(payload);
+                    finishExportRequest(FollowExportResult::fromJson(dataObj));
                 } else {
-                    if (!payload.contains(QStringLiteral("streamId"))) {
-                        payload[QStringLiteral("streamId")] = activeRequestStreamId_;
-                    }
-                    payload[QStringLiteral("isLiveUpdate")] = activeRequestIsLive_;
-                    finishFollowRequest(payload);
+                    finishFollowRequest(
+                        FollowStreamPayload::fromJson(dataObj, activeRequestStreamId_, activeRequestIsLive_));
                 }
             }
         }
@@ -856,7 +853,7 @@ bool FollowStreamService::ensureStreamTapped(const FollowStreamRequest &req, QSt
         remove_tap_listener(&follow_info_);
         if (retapStatus != CF_READ_OK) {
             follow_reset_stream(&follow_info_);
-            followCachedResult_.clear();
+            followCachedResult_.reset();
             outError = QStringLiteral("Unable to finish following stream");
             emit reportMessage(outError);
             return false;
@@ -874,10 +871,10 @@ bool FollowStreamService::ensureStreamTapped(const FollowStreamRequest &req, QSt
     return true;
 }
 
-QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req)
+FollowStreamPayload FollowStreamService::followStreamData(const FollowStreamRequest &req)
 {
-    QVariantMap result;
-    result[QStringLiteral("valid")] = false;
+    FollowStreamPayload result;
+    result.valid = false;
 
     QString proto;
     unsigned stream_num = 0;
@@ -886,7 +883,7 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
     QString tapError;
     if (!ensureStreamTapped(req, proto, stream_num, streamCount, filter, tapError)) {
         if (!tapError.isEmpty()) {
-            result[QStringLiteral("error")] = tapError;
+            result.error = tapError;
         }
         return result;
     }
@@ -894,8 +891,8 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
     const int maxLines = std::clamp(req.maxLines > 0 ? req.maxLines : kDefaultPreviewLines, 1, kMaxPreviewLinesCap);
     if (followCacheHasFormat_ && followCachedProto_ == proto && followCachedStreamNum_ == stream_num &&
         followCachedDirection_ == req.direction && followCachedFormat_ == req.format &&
-        followCachedMaxLines_ == maxLines && !followCachedResult_.isEmpty()) {
-        return followCachedResult_;
+        followCachedMaxLines_ == maxLines && followCachedResult_.has_value()) {
+        return *followCachedResult_;
     }
 
     char *c_addr = address_to_display(nullptr, &follow_info_.client_ip);
@@ -915,11 +912,11 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
         wmem_free(nullptr, s_addr);
     }
 
-    const qulonglong clientBytes = static_cast<qulonglong>(follow_info_.bytes_written[0]);
-    const qulonglong serverBytes = static_cast<qulonglong>(follow_info_.bytes_written[1]);
-    const qulonglong totalBytes = clientBytes + serverBytes;
+    const qint64 clientBytes = static_cast<qint64>(follow_info_.bytes_written[0]);
+    const qint64 serverBytes = static_cast<qint64>(follow_info_.bytes_written[1]);
+    const qint64 totalBytes = clientBytes + serverBytes;
 
-    QVariantList lines;
+    QVector<FollowStreamLine> lines;
     uint32_t global_pos = 0;
     bool truncated = false;
 
@@ -954,11 +951,11 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
                 const unsigned chunkLen = (std::min)(16u, len - offset);
                 formatHexLine(hexbuf, pos, data + offset, chunkLen);
 
-                QVariantMap item;
-                item[QStringLiteral("text")] = QString::fromLatin1(hexbuf);
-                item[QStringLiteral("isServer")] = rec->is_server;
-                item[QStringLiteral("packet")] = rec->packet_num;
-                lines.append(item);
+                lines.push_back(FollowStreamLine{
+                    QString::fromLatin1(hexbuf),
+                    rec->is_server != 0,
+                    rec->packet_num,
+                });
             }
             global_pos += len;
         } else {
@@ -987,42 +984,34 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
                     ++offset;
                 }
 
-                QVariantMap item;
-                item[QStringLiteral("text")] = line;
-                item[QStringLiteral("isServer")] = rec->is_server;
-                item[QStringLiteral("packet")] = rec->packet_num;
-                lines.append(item);
+                lines.push_back(FollowStreamLine{
+                    std::move(line),
+                    rec->is_server != 0,
+                    rec->packet_num,
+                });
             } while (offset < rec->data->len);
         }
     }
 
     if (lines.isEmpty()) {
-        QVariantMap item;
-        item[QStringLiteral("text")] = QStringLiteral("[No payload data in this stream]");
-        item[QStringLiteral("isServer")] = false;
-        item[QStringLiteral("packet")] = 0;
-        lines.append(item);
+        lines.push_back(FollowStreamLine{QStringLiteral("[No payload data in this stream]"), false, 0});
     } else if (truncated) {
-        QVariantMap item;
-        item[QStringLiteral("text")] = QStringLiteral("[Stream truncated at %1 lines...]").arg(maxLines);
-        item[QStringLiteral("isServer")] = false;
-        item[QStringLiteral("packet")] = 0;
-        lines.append(item);
+        lines.push_back(FollowStreamLine{QStringLiteral("[Stream truncated at %1 lines...]").arg(maxLines), false, 0});
     }
 
-    result[QStringLiteral("valid")] = true;
-    result[QStringLiteral("proto")] = proto;
-    result[QStringLiteral("streamId")] = static_cast<int>(stream_num);
-    result[QStringLiteral("streamCount")] = static_cast<int>(streamCount);
-    result[QStringLiteral("filter")] = filter;
-    result[QStringLiteral("clientEndpoint")] = clientEndpoint;
-    result[QStringLiteral("serverEndpoint")] = serverEndpoint;
-    result[QStringLiteral("clientBytes")] = clientBytes;
-    result[QStringLiteral("serverBytes")] = serverBytes;
-    result[QStringLiteral("totalBytes")] = totalBytes;
-    result[QStringLiteral("truncated")] = truncated;
-    result[QStringLiteral("maxLines")] = maxLines;
-    result[QStringLiteral("lines")] = lines;
+    result.valid = true;
+    result.proto = proto;
+    result.streamId = static_cast<int>(stream_num);
+    result.streamCount = static_cast<int>(streamCount);
+    result.filter = filter;
+    result.clientEndpoint = clientEndpoint;
+    result.serverEndpoint = serverEndpoint;
+    result.clientBytes = clientBytes;
+    result.serverBytes = serverBytes;
+    result.totalBytes = totalBytes;
+    result.truncated = truncated;
+    result.maxLines = maxLines;
+    result.lines = std::move(lines);
 
     followCachedDirection_ = req.direction;
     followCachedFormat_ = req.format;
@@ -1033,8 +1022,8 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
     return result;
 }
 
-QVariantMap FollowStreamService::exportFollowStream(const FollowStreamRequest &req, const QString &savePath,
-                                                    bool allowOverwrite)
+FollowExportResult FollowStreamService::exportFollowStream(const FollowStreamRequest &req, const QString &savePath,
+                                                           bool allowOverwrite)
 {
     const QString trimmedPath = savePath.trimmed();
     if (trimmedPath.isEmpty()) {
@@ -1128,12 +1117,124 @@ QVariantMap FollowStreamService::exportFollowStream(const FollowStreamRequest &r
     }
 
     const QString successMsg = tr("Exported %1 to %2").arg(Ptyshark::formatByteSize(bytesWritten), fi.fileName());
-    return {
-        {QStringLiteral("ok"), true},
-        {QStringLiteral("exists"), false},
-        {QStringLiteral("path"), absPath},
-        {QStringLiteral("bytes"), bytesWritten},
-        {QStringLiteral("lines"), linesWritten},
-        {QStringLiteral("message"), successMsg},
+    FollowExportResult result;
+    result.ok = true;
+    result.exists = false;
+    result.path = absPath;
+    result.bytes = bytesWritten;
+    result.lines = linesWritten;
+    result.message = successMsg;
+    return result;
+}
+
+QJsonObject FollowStreamPayload::toJson() const
+{
+    if (!valid) {
+        QJsonObject obj;
+        obj[QStringLiteral("valid")] = false;
+        if (!error.isEmpty()) {
+            obj[QStringLiteral("error")] = error;
+        }
+        if (streamId >= 0) {
+            obj[QStringLiteral("streamId")] = streamId;
+        }
+        if (isLiveUpdate) {
+            obj[QStringLiteral("isLiveUpdate")] = true;
+        }
+        return obj;
+    }
+
+    QJsonArray jsonLines;
+    for (const FollowStreamLine &line : lines) {
+        jsonLines.append(QJsonObject{
+            {QStringLiteral("text"), line.text},
+            {QStringLiteral("isServer"), line.isServer},
+            {QStringLiteral("packet"), static_cast<qint64>(line.packet)},
+        });
+    }
+
+    QJsonObject obj{
+        {QStringLiteral("valid"), true},
+        {QStringLiteral("proto"), proto},
+        {QStringLiteral("streamId"), streamId},
+        {QStringLiteral("streamCount"), streamCount},
+        {QStringLiteral("filter"), filter},
+        {QStringLiteral("clientEndpoint"), clientEndpoint},
+        {QStringLiteral("serverEndpoint"), serverEndpoint},
+        {QStringLiteral("clientBytes"), clientBytes},
+        {QStringLiteral("serverBytes"), serverBytes},
+        {QStringLiteral("totalBytes"), totalBytes},
+        {QStringLiteral("truncated"), truncated},
+        {QStringLiteral("maxLines"), maxLines},
+        {QStringLiteral("lines"), jsonLines},
     };
+    return obj;
+}
+
+FollowStreamPayload FollowStreamPayload::fromJson(const QJsonObject &obj, int fallbackStreamId, bool isLiveUpdate)
+{
+    FollowStreamPayload payload;
+    payload.valid = obj.value(QStringLiteral("valid")).toBool(false);
+    payload.isLiveUpdate = isLiveUpdate || obj.value(QStringLiteral("isLiveUpdate")).toBool(false);
+    payload.streamId =
+        obj.contains(QStringLiteral("streamId")) ? obj.value(QStringLiteral("streamId")).toInt(-1) : fallbackStreamId;
+    payload.error = obj.value(QStringLiteral("error")).toString();
+
+    if (!payload.valid) {
+        return payload;
+    }
+
+    payload.proto = obj.value(QStringLiteral("proto")).toString();
+    payload.streamCount = obj.value(QStringLiteral("streamCount")).toInt();
+    payload.filter = obj.value(QStringLiteral("filter")).toString();
+    payload.clientEndpoint = obj.value(QStringLiteral("clientEndpoint")).toString();
+    payload.serverEndpoint = obj.value(QStringLiteral("serverEndpoint")).toString();
+    payload.clientBytes = obj.value(QStringLiteral("clientBytes")).toInteger();
+    payload.serverBytes = obj.value(QStringLiteral("serverBytes")).toInteger();
+    payload.totalBytes = obj.value(QStringLiteral("totalBytes")).toInteger();
+    payload.truncated = obj.value(QStringLiteral("truncated")).toBool(false);
+    payload.maxLines = obj.value(QStringLiteral("maxLines")).toInt();
+
+    const QJsonArray rawLines = obj.value(QStringLiteral("lines")).toArray();
+    payload.lines.reserve(rawLines.size());
+    for (const QJsonValue &val : rawLines) {
+        const QJsonObject item = val.toObject();
+        const qint64 pkt = item.value(QStringLiteral("packet")).toInteger(0);
+        payload.lines.push_back(FollowStreamLine{
+            item.value(QStringLiteral("text")).toString(),
+            item.value(QStringLiteral("isServer")).toBool(false),
+            pkt > 0 ? static_cast<unsigned>(pkt) : 0u,
+        });
+    }
+    return payload;
+}
+
+QJsonObject FollowExportResult::toJson() const
+{
+    QJsonObject obj{
+        {QStringLiteral("ok"), ok},
+        {QStringLiteral("exists"), exists},
+    };
+    if (ok) {
+        obj[QStringLiteral("path")] = path;
+        obj[QStringLiteral("bytes")] = bytes;
+        obj[QStringLiteral("lines")] = lines;
+        obj[QStringLiteral("message")] = message;
+    } else {
+        obj[QStringLiteral("error")] = error;
+    }
+    return obj;
+}
+
+FollowExportResult FollowExportResult::fromJson(const QJsonObject &obj)
+{
+    FollowExportResult result;
+    result.ok = obj.value(QStringLiteral("ok")).toBool(false);
+    result.exists = obj.value(QStringLiteral("exists")).toBool(false);
+    result.path = obj.value(QStringLiteral("path")).toString();
+    result.bytes = obj.value(QStringLiteral("bytes")).toInteger();
+    result.lines = obj.value(QStringLiteral("lines")).toInteger();
+    result.message = obj.value(QStringLiteral("message")).toString();
+    result.error = obj.value(QStringLiteral("error")).toString();
+    return result;
 }

@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStringList>
-#include <QVariantList>
 #include <algorithm>
 
 FollowStreamModel::FollowStreamModel(QObject *parent) : QAbstractListModel(parent)
@@ -106,13 +105,13 @@ QString FollowStreamModel::selectedStreamProto(const capture_file *capture, int 
     return service_.selectedStreamProto(capture, selectedRow, rowCount);
 }
 
-QVariantMap FollowStreamModel::followStreamData(const FollowStreamRequest &request)
+FollowStreamPayload FollowStreamModel::followStreamData(const FollowStreamRequest &request)
 {
     return service_.followStreamData(request);
 }
 
-QVariantMap FollowStreamModel::exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
-                                                  bool allowOverwrite)
+FollowExportResult FollowStreamModel::exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
+                                                         bool allowOverwrite)
 {
     return service_.exportFollowStream(request, savePath, allowOverwrite);
 }
@@ -341,20 +340,16 @@ void FollowStreamModel::exportStream(const QString &path, bool allowOverwrite)
     service_.requestExportStream(req, targetPath, allowOverwrite);
 }
 
-void FollowStreamModel::applyExportResult(const QVariantMap &result)
+void FollowStreamModel::applyExportResult(const FollowExportResult &result)
 {
-    const bool ok = result.value(QStringLiteral("ok")).toBool();
-    const bool exists = result.value(QStringLiteral("exists")).toBool();
-    const QString path = result.value(QStringLiteral("path")).toString();
-    const QString message =
-        ok ? result.value(QStringLiteral("message")).toString() : result.value(QStringLiteral("error")).toString();
-    if (ok && !message.isEmpty()) {
+    const QString message = result.ok ? result.message : result.error;
+    if (result.ok && !message.isEmpty()) {
         setStatusMessage(message);
         emit reportMessage(message);
-    } else if (!exists && !message.isEmpty()) {
+    } else if (!result.exists && !message.isEmpty()) {
         setStatusMessage(message);
     }
-    emit exportFinished(ok, exists, path, message);
+    emit exportFinished(result.ok, result.exists, result.path, message);
 }
 
 void FollowStreamModel::close()
@@ -562,13 +557,13 @@ int FollowStreamModel::packetAt(int row) const
     return static_cast<int>(lines_.at(row).packet);
 }
 
-void FollowStreamModel::applyPayload(const QVariantMap &data)
+void FollowStreamModel::applyPayload(const FollowStreamPayload &data)
 {
     const int prevCount = static_cast<int>(lines_.size());
 
-    if (data.value(QStringLiteral("valid")).toBool()) {
-        const QString newProto = data.value(QStringLiteral("proto")).toString();
-        const int newStreamId = data.value(QStringLiteral("streamId")).toInt();
+    if (data.valid) {
+        const QString newProto = data.proto;
+        const int newStreamId = data.streamId;
         const bool isSameStream = valid_ && proto_ == newProto && streamId_ == newStreamId &&
                                   loadedDirection_ == direction_ && loadedFormat_ == format_;
 
@@ -576,42 +571,29 @@ void FollowStreamModel::applyPayload(const QVariantMap &data)
         proto_ = newProto;
         streamId_ = newStreamId;
         requestedStreamIndex_ = newStreamId;
-        streamCount_ = data.value(QStringLiteral("streamCount")).toInt();
-        filter_ = data.value(QStringLiteral("filter")).toString();
-        clientEndpoint_ = data.value(QStringLiteral("clientEndpoint")).toString();
-        serverEndpoint_ = data.value(QStringLiteral("serverEndpoint")).toString();
-        clientBytes_ = data.value(QStringLiteral("clientBytes")).toLongLong();
-        serverBytes_ = data.value(QStringLiteral("serverBytes")).toLongLong();
-        totalBytes_ = data.value(QStringLiteral("totalBytes")).toLongLong();
-        truncated_ = data.value(QStringLiteral("truncated")).toBool();
-        if (data.contains(QStringLiteral("maxLines"))) {
-            const int reportedMax = data.value(QStringLiteral("maxLines")).toInt();
-            if (reportedMax > 0) {
-                maxLines_ = reportedMax;
-            }
+        streamCount_ = data.streamCount;
+        filter_ = data.filter;
+        clientEndpoint_ = data.clientEndpoint;
+        serverEndpoint_ = data.serverEndpoint;
+        clientBytes_ = data.clientBytes;
+        serverBytes_ = data.serverBytes;
+        totalBytes_ = data.totalBytes;
+        truncated_ = data.truncated;
+        if (data.maxLines > 0) {
+            maxLines_ = data.maxLines;
         }
         loadedDirection_ = direction_;
         loadedFormat_ = format_;
 
-        const QVariantList rawLines = data.value(QStringLiteral("lines")).toList();
-        QVector<FollowStreamLine> nextLines;
-        nextLines.reserve(rawLines.size());
-        for (const QVariant &v : rawLines) {
-            const QVariantMap m = v.toMap();
-            nextLines.push_back(FollowStreamLine{
-                m.value(QStringLiteral("text")).toString(),
-                m.value(QStringLiteral("isServer")).toBool(),
-                m.value(QStringLiteral("packet")).toUInt(),
-            });
-        }
+        QVector<FollowStreamLine> nextLines = data.lines;
         setLines(std::move(nextLines), isSameStream);
         emit metadataChanged();
         emit streamUpdated(isSameStream, prevCount, static_cast<int>(lines_.size()));
         return;
     }
 
-    const bool isLiveUpdate = data.value(QStringLiteral("isLiveUpdate")).toBool();
-    const QString error = data.value(QStringLiteral("error")).toString();
+    const bool isLiveUpdate = data.isLiveUpdate;
+    const QString error = data.error;
     if (isLiveUpdate && valid_) {
         if (!error.isEmpty()) {
             setStatusMessage(error);
@@ -619,8 +601,7 @@ void FollowStreamModel::applyPayload(const QVariantMap &data)
         return;
     }
 
-    const int errStreamId =
-        data.contains(QStringLiteral("streamId")) ? data.value(QStringLiteral("streamId")).toInt() : -1;
+    const int errStreamId = data.streamId;
     if (!valid_ || errStreamId < 0 || requestedStreamIndex_ == errStreamId) {
         valid_ = false;
         truncated_ = false;

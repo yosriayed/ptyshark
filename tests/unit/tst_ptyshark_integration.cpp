@@ -310,26 +310,27 @@ private slots:
         QCOMPARE(session_->visibleCount(), 2);
 
         const QString exportedPath = outDir.filePath(QStringLiteral("displayed.pcapng"));
-        const QVariantMap exportRes = session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
-        QVERIFY2(exportRes.value(QStringLiteral("ok")).toBool(),
-                 qPrintable(exportRes.value(QStringLiteral("error")).toString()));
-        QCOMPARE(exportRes.value(QStringLiteral("count")).toInt(), 2);
+        const SaveCaptureResult exportRes =
+            session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
+        QVERIFY2(exportRes.ok, qPrintable(exportRes.error));
+        QCOMPARE(exportRes.count, 2);
 
         // Overwrite protection rejects when allowOverwrite == false
-        const QVariantMap existsRes = session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
-        QVERIFY(!existsRes.value(QStringLiteral("ok")).toBool());
-        QVERIFY(existsRes.value(QStringLiteral("exists")).toBool());
+        const SaveCaptureResult existsRes =
+            session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
+        QVERIFY(!existsRes.ok);
+        QVERIFY(existsRes.exists);
 
         // allowOverwrite == true succeeds
-        const QVariantMap overwriteRes =
+        const SaveCaptureResult overwriteRes =
             session_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, true);
-        QVERIFY(overwriteRes.value(QStringLiteral("ok")).toBool());
+        QVERIFY(overwriteRes.ok);
 
         // Save All to .pcap
         const QString savedAllPath = outDir.filePath(QStringLiteral("all.pcap"));
-        const QVariantMap saveAllRes = session_->saveCapture(savedAllPath, Ptyshark::SaveScope::AllPackets, false);
-        QVERIFY2(saveAllRes.value(QStringLiteral("ok")).toBool(),
-                 qPrintable(saveAllRes.value(QStringLiteral("error")).toString()));
+        const SaveCaptureResult saveAllRes =
+            session_->saveCapture(savedAllPath, Ptyshark::SaveScope::AllPackets, false);
+        QVERIFY2(saveAllRes.ok, qPrintable(saveAllRes.error));
         QCOMPARE(session_->filename(), QStringLiteral("all.pcap"));
 
         // Verify exported displayed file really has 2 packets and saved-all has 4 packets
@@ -417,56 +418,49 @@ private slots:
         }
         QVERIFY(hasTcp);
 
-        const QVariantMap httpData = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
-                                                                Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
-        QVERIFY(httpData.value(QStringLiteral("valid")).toBool());
-        QCOMPARE(httpData.value(QStringLiteral("proto")).toString(), QStringLiteral("HTTP"));
+        const FollowStreamPayload httpData = session_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        QVERIFY(httpData.valid);
+        QCOMPARE(httpData.proto, QStringLiteral("HTTP"));
 
-        const QVariantMap tcpData = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
-                                                               Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"));
-        QVERIFY(tcpData.value(QStringLiteral("valid")).toBool());
-        QCOMPARE(tcpData.value(QStringLiteral("proto")).toString(), QStringLiteral("TCP"));
+        const FollowStreamPayload tcpData = session_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"));
+        QVERIFY(tcpData.valid);
+        QCOMPARE(tcpData.proto, QStringLiteral("TCP"));
 
         // Paging with tight maxLines reports truncated=true and exact sentinel line
-        const QVariantMap paged = session_->followStreamData(0, Ptyshark::FollowDirection::Both,
-                                                             Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
-        QVERIFY(paged.value(QStringLiteral("valid")).toBool());
-        QVERIFY(paged.value(QStringLiteral("truncated")).toBool());
-        QCOMPARE(paged.value(QStringLiteral("maxLines")).toInt(), 2);
-        const QVariantList pagedLines = paged.value(QStringLiteral("lines")).toList();
-        QCOMPARE(pagedLines.size(), 3);
-        QVERIFY(pagedLines.last()
-                    .toMap()
-                    .value(QStringLiteral("text"))
-                    .toString()
-                    .contains(QStringLiteral("Stream truncated at 2 lines")));
+        const FollowStreamPayload paged = session_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
+        QVERIFY(paged.valid);
+        QVERIFY(paged.truncated);
+        QCOMPARE(paged.maxLines, 2);
+        QCOMPARE(paged.lines.size(), 3);
+        QVERIFY(paged.lines.last().text.contains(QStringLiteral("Stream truncated at 2 lines")));
 
         // Full export (ASCII & HexDump) + overwrite protection
         QTemporaryDir outDir;
         QVERIFY(outDir.isValid());
         const QString asciiOut = outDir.filePath(QStringLiteral("stream.txt"));
-        const QVariantMap expRes = session_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
-                                                                Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
-        QVERIFY2(expRes.value(QStringLiteral("ok")).toBool(),
-                 qPrintable(expRes.value(QStringLiteral("error")).toString()));
-        QVERIFY(expRes.value(QStringLiteral("bytes")).toLongLong() > 0);
+        const FollowExportResult expRes = session_->exportFollowStream(
+            asciiOut, false, 0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        QVERIFY2(expRes.ok, qPrintable(expRes.error));
+        QVERIFY(expRes.bytes > 0);
         QFile f(asciiOut);
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readAll().contains("HTTP"));
         f.close();
 
         // Overwrite rejected unless allowOverwrite is true
-        const QVariantMap dupRes =
+        const FollowExportResult dupRes =
             session_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
                                          Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
-        QVERIFY(!dupRes.value(QStringLiteral("ok")).toBool());
-        QVERIFY(dupRes.value(QStringLiteral("exists")).toBool());
+        QVERIFY(!dupRes.ok);
+        QVERIFY(dupRes.exists);
 
-        const QVariantMap hexRes =
+        const FollowExportResult hexRes =
             session_->exportFollowStream(asciiOut, true, 0, Ptyshark::FollowDirection::Both,
                                          Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
-        QVERIFY2(hexRes.value(QStringLiteral("ok")).toBool(),
-                 qPrintable(hexRes.value(QStringLiteral("error")).toString()));
+        QVERIFY2(hexRes.ok, qPrintable(hexRes.error));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readAll().startsWith("00000000  "));
         f.close();

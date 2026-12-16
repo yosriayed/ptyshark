@@ -158,14 +158,14 @@ int runInspectOutput(AppContext &appContext, CaptureSession &session, const Insp
             QObject::connect(&session, &CaptureSession::totalCountChanged, &session, [&updates] { ++updates; });
         QElapsedTimer timer;
         timer.start();
-        result[QStringLiteral("follow")] = QJsonObject::fromVariantMap(session.followStreamData());
+        result[QStringLiteral("follow")] = session.followStreamData().toJson();
         result[QStringLiteral("follow_ms")] = timer.elapsed();
         result[QStringLiteral("follow_updates")] = updates;
         QObject::disconnect(c1);
         QObject::disconnect(c2);
         QObject::disconnect(c3);
-        result[QStringLiteral("follow_hex")] = QJsonObject::fromVariantMap(
-            session.followStreamData(-1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::HexDump));
+        result[QStringLiteral("follow_hex")] =
+            session.followStreamData(-1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::HexDump).toJson();
         session.followStream()->close();
     }
 

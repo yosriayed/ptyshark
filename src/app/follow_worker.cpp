@@ -10,7 +10,6 @@
 #include <QJsonValue>
 #include <QScopeGuard>
 #include <QString>
-#include <QVariantMap>
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -219,7 +218,7 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
                 }
             }
 
-            QVariantMap data;
+            QJsonObject dataObj;
             bool tailFailed = false;
             if (targetFrames > static_cast<qint64>(cf->count)) {
                 session.followStream()->clearCache();
@@ -229,34 +228,38 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
                                                 ? QStringLiteral("Unable to reload capture frames")
                                                 : session.status();
                     if (isExport) {
-                        data = {
-                            {QStringLiteral("ok"), false},
-                            {QStringLiteral("exists"), false},
-                            {QStringLiteral("error"), errText},
-                        };
+                        FollowExportResult err;
+                        err.ok = false;
+                        err.exists = false;
+                        err.error = errText;
+                        dataObj = err.toJson();
                     } else {
-                        data = {
-                            {QStringLiteral("valid"), false},
-                            {QStringLiteral("error"), errText},
-                            {QStringLiteral("streamId"), static_cast<int>(stream)},
-                        };
+                        FollowStreamPayload err;
+                        err.valid = false;
+                        err.error = errText;
+                        err.streamId = static_cast<int>(stream);
+                        dataObj = err.toJson();
                     }
                 }
             }
             if (!tailFailed) {
                 if (isExport) {
-                    data = session.exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
+                    dataObj = session
+                                  .exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
                                                       static_cast<Ptyshark::FollowDirection>(direction),
-                                                      static_cast<Ptyshark::FollowFormat>(format), proto);
+                                                      static_cast<Ptyshark::FollowFormat>(format), proto)
+                                  .toJson();
                 } else {
-                    data = session.followStreamData(
-                        static_cast<int>(stream), static_cast<Ptyshark::FollowDirection>(direction),
-                        static_cast<Ptyshark::FollowFormat>(format), proto, static_cast<int>(maxLines));
+                    dataObj = session
+                                  .followStreamData(
+                                      static_cast<int>(stream), static_cast<Ptyshark::FollowDirection>(direction),
+                                      static_cast<Ptyshark::FollowFormat>(format), proto, static_cast<int>(maxLines))
+                                  .toJson();
                 }
             }
             QJsonObject replyObj{
                 {QStringLiteral("request"), requestId},
-                {QStringLiteral("data"), QJsonObject::fromVariantMap(data)},
+                {QStringLiteral("data"), dataObj},
             };
             if (isExport) {
                 replyObj[QStringLiteral("action")] = QStringLiteral("export");
