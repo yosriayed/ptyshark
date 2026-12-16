@@ -34,10 +34,12 @@ curl -fsSL https://raw.githubusercontent.com/yosriayed/wireshark-tui/main/instal
 
 Installs a self-contained bundle to `~/.local/share/wireshark-tui` and symlinks `~/.local/bin/wstui` (no `sudo`, no system Qt required). Downloads are SHA-256 verified against `SHA256SUMS.txt`.
 
-- Pin a version: `WIRESHARK_TUI_VERSION=v0.1.0 curl -fsSL ... | sh`
+Prebuilt bundles target **Linux `x86_64`** (`glibc >= 2.35`), **Linux `arm64`** (`glibc >= 2.39`), and **macOS `arm64`** (`>= 14.0`).
+
+- Pin a version: `WIRESHARK_TUI_VERSION=v0.2.0 curl -fsSL ... | sh`
 - Custom install dir: `WIRESHARK_TUI_INSTALL_DIR=/opt/wireshark-tui ...`
+- Offline / air-gapped install: download `install.sh` and the release `.tar.gz` (plus `SHA256SUMS.txt` to verify offline) from [GitHub Releases](https://github.com/yosriayed/wireshark-tui/releases), copy them to the target host, and run `sh install.sh --from-file wstui-*.tar.gz`
 - Uninstall: `curl -fsSL https://raw.githubusercontent.com/yosriayed/wireshark-tui/main/install.sh | sh -s -- --uninstall`
-- Manual install: download the `.tar.gz` and `SHA256SUMS.txt` directly from [GitHub Releases](https://github.com/yosriayed/wireshark-tui/releases).
 
 ### Windows
 
