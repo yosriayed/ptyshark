@@ -5,9 +5,9 @@
 
 class CaptureController;
 
-namespace WstuiApp
+namespace PtysharkApp
 {
 
 int runFollowWorker(CaptureController &controller, const QJsonObject &source);
 
-} // namespace WstuiApp
+} // namespace PtysharkApp

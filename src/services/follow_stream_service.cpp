@@ -456,9 +456,9 @@ void FollowStreamService::requestExportStream(const FollowStreamRequest &req, co
 
 void FollowStreamService::requestFollowStream(const FollowStreamRequest &req)
 {
-    const bool isLiveUpdate = (req.updateMode == Wstui::FollowUpdateMode::LiveRefresh);
-    if (!Wstui::followDirectionFromInt(static_cast<int>(req.direction)).has_value() ||
-        !Wstui::followFormatFromInt(static_cast<int>(req.format)).has_value()) {
+    const bool isLiveUpdate = (req.updateMode == Ptyshark::FollowUpdateMode::LiveRefresh);
+    if (!Ptyshark::followDirectionFromInt(static_cast<int>(req.direction)).has_value() ||
+        !Ptyshark::followFormatFromInt(static_cast<int>(req.format)).has_value()) {
         if (!isLiveUpdate) {
             finishFollowRequest(makeErrorPayload(tr("Invalid stream direction or format"), req.streamIndex, false));
         }
@@ -589,7 +589,7 @@ void FollowStreamService::dispatchWorkerCommand(const FollowStreamRequest &req, 
     auto environment = QProcessEnvironment::systemEnvironment();
     const QStringList keys = environment.keys();
     for (const QString &key : keys) {
-        if (key.startsWith(QStringLiteral("QMLTUI_RUNNER_")) || key == QStringLiteral("WIRESHARK_TUI_LOG")) {
+        if (key.startsWith(QStringLiteral("QMLTUI_RUNNER_")) || key == QStringLiteral("PTYSHARK_LOG")) {
             environment.remove(key);
         }
     }
@@ -755,8 +755,8 @@ bool FollowStreamService::ensureStreamTapped(const FollowStreamRequest &req, QSt
         return false;
     }
 
-    if (!Wstui::followDirectionFromInt(static_cast<int>(req.direction)).has_value() ||
-        !Wstui::followFormatFromInt(static_cast<int>(req.format)).has_value()) {
+    if (!Ptyshark::followDirectionFromInt(static_cast<int>(req.direction)).has_value() ||
+        !Ptyshark::followFormatFromInt(static_cast<int>(req.format)).has_value()) {
         outError = tr("Invalid stream direction or format");
         return false;
     }
@@ -933,14 +933,14 @@ QVariantMap FollowStreamService::followStreamData(const FollowStreamRequest &req
             continue;
         }
 
-        if (req.direction == Wstui::FollowDirection::ClientToServer && rec->is_server) {
+        if (req.direction == Ptyshark::FollowDirection::ClientToServer && rec->is_server) {
             continue;
         }
-        if (req.direction == Wstui::FollowDirection::ServerToClient && !rec->is_server) {
+        if (req.direction == Ptyshark::FollowDirection::ServerToClient && !rec->is_server) {
             continue;
         }
 
-        if (req.format == Wstui::FollowFormat::HexDump) {
+        if (req.format == Ptyshark::FollowFormat::HexDump) {
             const auto *data = rec->data->data;
             const unsigned len = rec->data->len;
 
@@ -1075,16 +1075,16 @@ QVariantMap FollowStreamService::exportFollowStream(const FollowStreamRequest &r
         if (!rec || !rec->data) {
             continue;
         }
-        if (req.direction == Wstui::FollowDirection::ClientToServer && rec->is_server) {
+        if (req.direction == Ptyshark::FollowDirection::ClientToServer && rec->is_server) {
             continue;
         }
-        if (req.direction == Wstui::FollowDirection::ServerToClient && !rec->is_server) {
+        if (req.direction == Ptyshark::FollowDirection::ServerToClient && !rec->is_server) {
             continue;
         }
 
         const auto *data = rec->data->data;
         const unsigned len = rec->data->len;
-        if (req.format == Wstui::FollowFormat::HexDump) {
+        if (req.format == Ptyshark::FollowFormat::HexDump) {
             for (unsigned offset = 0; offset < len; offset += 16) {
                 char hexbuf[130];
                 const uint32_t pos = global_pos + static_cast<uint32_t>(offset);
@@ -1127,7 +1127,7 @@ QVariantMap FollowStreamService::exportFollowStream(const FollowStreamRequest &r
         return makeExportError(tr("Failed to finalize %1: %2").arg(fi.fileName(), out.errorString()));
     }
 
-    const QString successMsg = tr("Exported %1 to %2").arg(Wstui::formatByteSize(bytesWritten), fi.fileName());
+    const QString successMsg = tr("Exported %1 to %2").arg(Ptyshark::formatByteSize(bytesWritten), fi.fileName());
     return {
         {QStringLiteral("ok"), true},
         {QStringLiteral("exists"), false},

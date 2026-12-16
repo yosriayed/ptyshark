@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import QmlTui
 import QmlTui.Controls
-import WiresharkTerminal
+import Ptyshark
 
 Panel {
     id: root
@@ -24,7 +24,7 @@ Panel {
         spacing: 1
 
         Text {
-            text: qsTr("Wireshark TUI")
+            text: qsTr("ptyshark")
             textFormat: Text.PlainText
             color: Theme.title
         }

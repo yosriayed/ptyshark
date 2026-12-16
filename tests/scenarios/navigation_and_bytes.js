@@ -3,7 +3,7 @@
 // hex/ASCII reverse byte lookup (keyboard & mouse), and contextual clipboard copy.
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("Frame 1:");
     app.press("Down");
     app.expectText("Frame 2:");

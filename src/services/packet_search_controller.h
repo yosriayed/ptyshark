@@ -11,7 +11,7 @@
 
 #include <epan/cfile.h>
 
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 struct field_info;
 
@@ -38,8 +38,8 @@ class PacketSearchController : public QObject
     QML_UNCREATABLE("PacketSearchController is owned by CaptureController")
     Q_DISABLE_COPY_MOVE(PacketSearchController)
 
-    Q_PROPERTY(Wstui::FindMode mode READ mode WRITE setMode NOTIFY optionsChanged FINAL)
-    Q_PROPERTY(Wstui::FindScope scope READ scope WRITE setScope NOTIFY optionsChanged FINAL)
+    Q_PROPERTY(Ptyshark::FindMode mode READ mode WRITE setMode NOTIFY optionsChanged FINAL)
+    Q_PROPERTY(Ptyshark::FindScope scope READ scope WRITE setScope NOTIFY optionsChanged FINAL)
     Q_PROPERTY(bool caseSensitive READ caseSensitive WRITE setCaseSensitive NOTIFY optionsChanged FINAL)
     Q_PROPERTY(QString lastQuery READ lastQuery NOTIFY lastSearchChanged FINAL)
     Q_PROPERTY(bool hasLastSearch READ hasLastSearch NOTIFY lastSearchChanged FINAL)
@@ -52,11 +52,11 @@ public:
 
     void bindHost(PacketSearchHost host) { host_ = std::move(host); }
 
-    Wstui::FindMode mode() const { return mode_; }
-    void setMode(Wstui::FindMode mode);
+    Ptyshark::FindMode mode() const { return mode_; }
+    void setMode(Ptyshark::FindMode mode);
 
-    Wstui::FindScope scope() const { return scope_; }
-    void setScope(Wstui::FindScope scope);
+    Ptyshark::FindScope scope() const { return scope_; }
+    void setScope(Ptyshark::FindScope scope);
 
     bool caseSensitive() const { return caseSensitive_; }
     void setCaseSensitive(bool caseSensitive);
@@ -71,14 +71,14 @@ public:
     Q_INVOKABLE void toggleCaseSensitive();
 
     Q_INVOKABLE bool find(const QString &query, bool forward = true);
-    Q_INVOKABLE bool findWithOptions(const QString &query, Wstui::FindMode mode, Wstui::FindScope scope,
+    Q_INVOKABLE bool findWithOptions(const QString &query, Ptyshark::FindMode mode, Ptyshark::FindScope scope,
                                      bool caseSensitive, bool forward = true);
     Q_INVOKABLE bool findNext();
     Q_INVOKABLE bool findPrevious();
     Q_INVOKABLE bool goToFrame(int frameNumber);
 
     Q_INVOKABLE static QString composeFieldFilter(const QString &currentFilter, const QString &fieldExpr,
-                                                  Wstui::FieldFilterAction action);
+                                                  Ptyshark::FieldFilterAction action);
 
 signals:
     void optionsChanged();
@@ -88,8 +88,8 @@ private:
     void setSearchResult(bool found, const QString &error);
 
     PacketSearchHost host_;
-    Wstui::FindMode mode_ = Wstui::FindMode::DisplayFilter;
-    Wstui::FindScope scope_ = Wstui::FindScope::PacketDetails;
+    Ptyshark::FindMode mode_ = Ptyshark::FindMode::DisplayFilter;
+    Ptyshark::FindScope scope_ = Ptyshark::FindScope::PacketDetails;
     bool caseSensitive_ = false;
     QString lastQuery_;
     bool lastMatchFound_ = true;

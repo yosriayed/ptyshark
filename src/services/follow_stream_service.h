@@ -14,7 +14,7 @@
 #include <epan/cfile.h>
 #include <epan/follow.h>
 
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 class QProcess;
 
@@ -31,9 +31,9 @@ struct FollowStreamRequest {
     bool busy = false;
     bool initialized = false;
     int streamIndex = -1;
-    Wstui::FollowDirection direction = Wstui::FollowDirection::Both;
-    Wstui::FollowFormat format = Wstui::FollowFormat::Ascii;
-    Wstui::FollowUpdateMode updateMode = Wstui::FollowUpdateMode::Initial;
+    Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both;
+    Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii;
+    Ptyshark::FollowUpdateMode updateMode = Ptyshark::FollowUpdateMode::Initial;
     QString protocol;
     int maxLines = 5000;
 };
@@ -111,8 +111,8 @@ private:
     bool followInfoValid_ = false;
     QString followCachedProto_;
     unsigned followCachedStreamNum_ = 0;
-    Wstui::FollowDirection followCachedDirection_ = Wstui::FollowDirection::Both;
-    Wstui::FollowFormat followCachedFormat_ = Wstui::FollowFormat::Ascii;
+    Ptyshark::FollowDirection followCachedDirection_ = Ptyshark::FollowDirection::Both;
+    Ptyshark::FollowFormat followCachedFormat_ = Ptyshark::FollowFormat::Ascii;
     int followCachedMaxLines_ = kDefaultPreviewLines;
     bool followCacheHasFormat_ = false;
     QVariantMap followCachedResult_;

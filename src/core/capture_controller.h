@@ -29,7 +29,7 @@
 #include "services/packet_search_controller.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 class CaptureController : public QObject, private TerminalCallbackSink
 {
@@ -81,7 +81,8 @@ public:
     explicit CaptureController(QObject *parent = nullptr);
     ~CaptureController() override;
 
-    bool initialize(const char *executable, Wstui::InterfaceDiscovery discovery = Wstui::InterfaceDiscovery::Enabled);
+    bool initialize(const char *executable,
+                    Ptyshark::InterfaceDiscovery discovery = Ptyshark::InterfaceDiscovery::Enabled);
 
     QAbstractItemModel *packets() { return &packets_; }
     QAbstractItemModel *protocol() { return &protocol_; }
@@ -134,7 +135,8 @@ public:
     void setNoMouse(bool value);
 
     Q_INVOKABLE bool open(const QString &path);
-    Q_INVOKABLE QVariantMap saveCapture(const QString &path, Wstui::SaveScope scope = Wstui::SaveScope::AllPackets,
+    Q_INVOKABLE QVariantMap saveCapture(const QString &path,
+                                        Ptyshark::SaveScope scope = Ptyshark::SaveScope::AllPackets,
                                         bool allowOverwrite = false);
     Q_INVOKABLE void close();
     Q_INVOKABLE void selectRow(int row);
@@ -157,12 +159,13 @@ public:
     Q_INVOKABLE bool cancelOperation();
     Q_INVOKABLE QString selectedPacketSummary() const;
 
-    QVariantMap followStreamData(int streamIndex = -1, Wstui::FollowDirection direction = Wstui::FollowDirection::Both,
-                                 Wstui::FollowFormat format = Wstui::FollowFormat::Ascii,
+    QVariantMap followStreamData(int streamIndex = -1,
+                                 Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both,
+                                 Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii,
                                  const QString &protocol = QString(),
                                  int maxLines = FollowStreamService::kDefaultPreviewLines);
     QVariantMap exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
-                                   Wstui::FollowDirection direction, Wstui::FollowFormat format,
+                                   Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
                                    const QString &protocol);
 
     void clearSelection();

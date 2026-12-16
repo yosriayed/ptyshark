@@ -209,7 +209,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
     result.suggestions.reserve(kMaxFieldSuggestions);
 
     auto addSuggestion = [&](const QString &sText, const QString &sName, const QString &sType,
-                             Wstui::SuggestionCategory category) {
+                             Ptyshark::SuggestionCategory category) {
         if (sText.isEmpty() || seenTexts.contains(sText)) {
             return;
         }
@@ -227,7 +227,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
             const QString opStr = QString::fromLatin1(def.op);
             if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
                 addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Operator"),
-                              Wstui::SuggestionCategory::Operator);
+                              Ptyshark::SuggestionCategory::Operator);
             }
         }
     }
@@ -243,7 +243,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
             const QString opStr = QString::fromLatin1(def.op);
             if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
                 addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Logical"),
-                              Wstui::SuggestionCategory::Logical);
+                              Ptyshark::SuggestionCategory::Logical);
             }
         }
     }
@@ -255,7 +255,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
             protocol_t *prot = (pid != -1) ? find_protocol_by_id(pid) : nullptr;
             const char *sName = prot ? proto_get_protocol_short_name(prot) : "";
             addSuggestion(QString::fromLatin1(pName), QString::fromUtf8(sName ? sName : ""), QStringLiteral("Protocol"),
-                          Wstui::SuggestionCategory::Protocol);
+                          Ptyshark::SuggestionCategory::Protocol);
         }
     }
 
@@ -283,7 +283,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                     continue;
                 }
                 addSuggestion(protoIt->filterName, protoIt->shortName, QStringLiteral("Protocol"),
-                              Wstui::SuggestionCategory::Protocol);
+                              Ptyshark::SuggestionCategory::Protocol);
             }
 
             // B. Search Display Filter Functions via sorted binary search
@@ -295,7 +295,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                     break;
                 }
                 addSuggestion(funcIt->displayText, QStringLiteral("Display filter function"),
-                              QStringLiteral("Function"), Wstui::SuggestionCategory::Function);
+                              QStringLiteral("Function"), Ptyshark::SuggestionCategory::Function);
             }
         } else {
             // C. Search Header Fields within the specified protocol
@@ -316,7 +316,8 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                     }
                     if (tokenLen == 0 || g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
                         addSuggestion(QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
-                                      QString::fromUtf8(ftype_pretty_name(hf->type)), Wstui::SuggestionCategory::Field);
+                                      QString::fromUtf8(ftype_pretty_name(hf->type)),
+                                      Ptyshark::SuggestionCategory::Field);
                     }
                 }
             } else {
@@ -348,7 +349,7 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                         if (g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
                             addSuggestion(QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
                                           QString::fromUtf8(ftype_pretty_name(hf->type)),
-                                          Wstui::SuggestionCategory::Field);
+                                          Ptyshark::SuggestionCategory::Field);
                         }
                     }
                 }

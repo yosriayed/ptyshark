@@ -51,7 +51,7 @@ QJsonArray treeLabels(QAbstractItemModel *model)
 
 } // namespace
 
-namespace WstuiTest
+namespace PtysharkTest
 {
 
 bool runExerciseChecks(CaptureController &controller, const QString &inputFile)
@@ -142,8 +142,8 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
         {QStringLiteral("selected_stream_proto"), controller.selectedStreamProto()},
         {QStringLiteral("available_follow_protocols"), followProtos},
         {QStringLiteral("color_mode"), settings->colorModeName()},
-        {QStringLiteral("theme"), Wstui::themeKey(settings->theme())},
-        {QStringLiteral("layout_preset"), Wstui::layoutPresetKey(settings->layoutPreset())},
+        {QStringLiteral("theme"), Ptyshark::themeKey(settings->theme())},
+        {QStringLiteral("layout_preset"), Ptyshark::layoutPresetKey(settings->layoutPreset())},
         {QStringLiteral("no_mouse"), controller.noMouse()},
     };
 
@@ -164,7 +164,7 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
         QObject::disconnect(c2);
         QObject::disconnect(c3);
         result[QStringLiteral("follow_hex")] = QJsonObject::fromVariantMap(
-            controller.followStreamData(-1, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump));
+            controller.followStreamData(-1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::HexDump));
         controller.followStream()->close();
     }
 
@@ -201,4 +201,4 @@ int runInspectOutput(CaptureController &controller, const InspectOptions &option
     return 0;
 }
 
-} // namespace WstuiTest
+} // namespace PtysharkTest

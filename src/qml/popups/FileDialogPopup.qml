@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Popup {
     id: root
@@ -12,16 +12,16 @@ Popup {
     required property FileBrowserModel fileBrowser
     required property SettingsStore settings
 
-    property int dialogMode: Wstui.FileDialogMode.Open
+    property int dialogMode: Ptyshark.FileDialogMode.Open
     property int openTab: 0 // 0 = Browse, 1 = Recent Files
-    property int saveScope: Wstui.SaveScope.AllPackets
+    property int saveScope: Ptyshark.SaveScope.AllPackets
     property int selectedIndex: 0
     property int recentSelectedIndex: 0
     property bool overwritePending: false
     property string pendingOverwritePath: ""
     property string errorText: ""
 
-    readonly property bool isSaveMode: root.dialogMode === Wstui.FileDialogMode.Save
+    readonly property bool isSaveMode: root.dialogMode === Ptyshark.FileDialogMode.Save
     readonly property bool showingRecent: !root.isSaveMode && root.openTab === 1
 
     signal fileOpened(string path)
@@ -29,7 +29,7 @@ Popup {
     signal cancelled
 
     function openForLoad(): void {
-        root.dialogMode = Wstui.FileDialogMode.Open;
+        root.dialogMode = Ptyshark.FileDialogMode.Open;
         root.openTab = 0;
         root.overwritePending = false;
         root.pendingOverwritePath = "";
@@ -43,9 +43,9 @@ Popup {
     }
 
     function openForSave(): void {
-        root.dialogMode = Wstui.FileDialogMode.Save;
+        root.dialogMode = Ptyshark.FileDialogMode.Save;
         root.openTab = 0;
-        root.saveScope = Wstui.SaveScope.AllPackets;
+        root.saveScope = Ptyshark.SaveScope.AllPackets;
         root.overwritePending = false;
         root.pendingOverwritePath = "";
         root.errorText = "";
@@ -70,7 +70,7 @@ Popup {
         if (!root.isSaveMode) {
             return;
         }
-        root.saveScope = (root.saveScope === Wstui.SaveScope.AllPackets) ? Wstui.SaveScope.DisplayedPackets : Wstui.SaveScope.AllPackets;
+        root.saveScope = (root.saveScope === Ptyshark.SaveScope.AllPackets) ? Ptyshark.SaveScope.DisplayedPackets : Ptyshark.SaveScope.AllPackets;
         root.overwritePending = false;
         root.errorText = "";
     }
@@ -491,20 +491,20 @@ Popup {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: root.saveScope === Wstui.SaveScope.AllPackets ? Theme.selectedBg : "transparent"
+                        color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedBg : "transparent"
                     }
                     Text {
                         id: allScopeText
                         anchors.centerIn: parent
-                        text: (root.saveScope === Wstui.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.controller.totalCount)
+                        text: (root.saveScope === Ptyshark.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.controller.totalCount)
                         textFormat: Text.PlainText
-                        color: root.saveScope === Wstui.SaveScope.AllPackets ? Theme.selectedFg : Theme.textDim
-                        bold: root.saveScope === Wstui.SaveScope.AllPackets
+                        color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedFg : Theme.textDim
+                        bold: root.saveScope === Ptyshark.SaveScope.AllPackets
                     }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            root.saveScope = Wstui.SaveScope.AllPackets;
+                            root.saveScope = Ptyshark.SaveScope.AllPackets;
                             root.overwritePending = false;
                         }
                     }
@@ -518,20 +518,20 @@ Popup {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: root.saveScope === Wstui.SaveScope.DisplayedPackets ? Theme.selectedBg : "transparent"
+                        color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedBg : "transparent"
                     }
                     Text {
                         id: dispScopeText
                         anchors.centerIn: parent
-                        text: (root.saveScope === Wstui.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.controller.visibleCount)
+                        text: (root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.controller.visibleCount)
                         textFormat: Text.PlainText
-                        color: root.saveScope === Wstui.SaveScope.DisplayedPackets ? Theme.selectedFg : Theme.textDim
-                        bold: root.saveScope === Wstui.SaveScope.DisplayedPackets
+                        color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedFg : Theme.textDim
+                        bold: root.saveScope === Ptyshark.SaveScope.DisplayedPackets
                     }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            root.saveScope = Wstui.SaveScope.DisplayedPackets;
+                            root.saveScope = Ptyshark.SaveScope.DisplayedPackets;
                             root.overwritePending = false;
                         }
                     }

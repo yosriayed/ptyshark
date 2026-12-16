@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include "services/traffic_telemetry.h"
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 #include <algorithm>
 #include <chrono>
@@ -29,7 +29,7 @@ QString TrafficTelemetry::formatBytes(qint64 bytes)
     if (bytes < 0) {
         return QStringLiteral("0 B");
     }
-    return Wstui::formatByteSize(bytes);
+    return Ptyshark::formatByteSize(bytes);
 }
 
 QString TrafficTelemetry::totalBytesFormatted() const

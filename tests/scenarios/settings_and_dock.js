@@ -3,7 +3,7 @@
 // responsive viewport breakpoints, and QmlTui.Dock workspace operations.
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
 
     // Settings popup: two-column Categories/Options navigation, Terminal-theme opaque occlusion,
     // Reset All, and modal key trap.
@@ -50,7 +50,7 @@ function main(app) {
     app.resize(60, 18);
     app.expectText("Resize terminal");
     app.resize(80, 24);
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.captureText("80x24.txt");
     app.resize(140, 40);
     app.captureText("140x40.txt");

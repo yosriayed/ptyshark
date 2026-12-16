@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Smoke-test a relocatable wstui release bundle installed via install.sh."""
+"""Smoke-test a relocatable ptyshark release bundle installed via install.sh."""
 import argparse
 import fcntl
 import os
@@ -31,8 +31,8 @@ ANSI_OTHER_RE = re.compile(rb"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]
 
 
 def visible_text(raw: bytes) -> bytes:
-    # TerminalDefault skips default-background space cells via cursor moves
-    # (e.g. "Wireshark\x1b[1;14HTUI"), so turn cursor jumps into spaces before stripping SGR/OSC.
+    # TerminalDefault skips default-background space cells via cursor moves,
+    # so turn cursor jumps into spaces before stripping SGR/OSC sequences.
     return ANSI_OTHER_RE.sub(b"", ANSI_CURSOR_RE.sub(b" ", raw))
 
 
@@ -90,7 +90,7 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
         deadline = time.time() + 10.0
         while time.time() < deadline:
             drain(0.05)
-            if b"\x1b[?1049h" in output and b"Wireshark TUI" in visible_text(bytes(output)):
+            if b"\x1b[?1049h" in output and b"ptyshark" in visible_text(bytes(output)):
                 started = True
                 break
             if proc.poll() is not None:
@@ -112,20 +112,20 @@ def verify_interactive_pty(binary: Path, capture: Path, home: Path, env: dict[st
         f"started={started} rc={proc.returncode} out={len(output)}\n{log_text}"
     )
     assert b"\x1b[?1049l" in output, f"Missing alt-screen exit sequence\n{log_text}"
-    assert "=== wstui session started at " in log_text, log_text
+    assert "=== ptyshark session started at " in log_text, log_text
     for message in ("Wireshark Terminal UI started", "Wireshark Terminal UI stopped"):
         assert message not in log_text, log_text
         assert message.encode("utf-8") not in output, output
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Smoke-test a packaged wstui tarball")
+    parser = argparse.ArgumentParser(description="Smoke-test a packaged ptyshark tarball")
     parser.add_argument("--tarball", required=True)
     parser.add_argument("--capture", required=True)
     parser.add_argument("--installer", default="./install.sh")
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="wstui-smoke-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ptyshark-smoke-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
         install_env = clean_env(home)
@@ -135,19 +135,19 @@ def main() -> int:
             check=True,
         )
 
-        wstui = home / ".local" / "bin" / "wstui"
-        assert wstui.exists(), f"Missing installed binary: {wstui}"
+        ptyshark = home / ".local" / "bin" / "ptyshark"
+        assert ptyshark.exists(), f"Missing installed binary: {ptyshark}"
 
-        verify_linkage(wstui.resolve(), install_env)
+        verify_linkage(ptyshark.resolve(), install_env)
 
-        ver = subprocess.run([str(wstui), "--version"], env=install_env, text=True, capture_output=True, timeout=30)
-        assert ver.returncode == 0 and "Wireshark TUI" in ver.stdout, (ver.returncode, ver.stdout, ver.stderr)
+        ver = subprocess.run([str(ptyshark), "--version"], env=install_env, text=True, capture_output=True, timeout=30)
+        assert ver.returncode == 0 and "ptyshark" in ver.stdout, (ver.returncode, ver.stdout, ver.stderr)
 
         # Production bundle must not expose test-harness flags
-        bad = subprocess.run([str(wstui), "--inspect"], env=install_env, text=True, capture_output=True, timeout=30)
-        assert bad.returncode != 0, "Production wstui unexpectedly accepted --inspect"
+        bad = subprocess.run([str(ptyshark), "--inspect"], env=install_env, text=True, capture_output=True, timeout=30)
+        assert bad.returncode != 0, "Production ptyshark unexpectedly accepted --inspect"
 
-        verify_interactive_pty(wstui, Path(args.capture), home, install_env)
+        verify_interactive_pty(ptyshark, Path(args.capture), home, install_env)
         print("Bundle smoke test passed:", args.tarball)
     return 0
 

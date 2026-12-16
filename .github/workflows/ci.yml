@@ -17,7 +17,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout wireshark-tui
+      - name: Checkout ptyshark
         uses: actions/checkout@v4
 
       - name: Install lint and formatting tools
@@ -44,7 +44,7 @@ jobs:
   linux-test:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout wireshark-tui
+      - name: Checkout ptyshark
         uses: actions/checkout@v4
 
       - name: Load dependency versions
@@ -70,9 +70,9 @@ jobs:
             done < <(find src/qml -name '*.qml' -print0)
           fi
 
-      - name: Build wstui, wstui_harness, unit tests, tshark, and dumpcap
+      - name: Build ptyshark, ptyshark_harness, unit tests, tshark, and dumpcap
         env:
-          WSTUI_USE_LOCAL_SIBLINGS: "0"
+          PTYSHARK_USE_LOCAL_SIBLINGS: "0"
         run: |
           ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
@@ -80,23 +80,23 @@ jobs:
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
-      - name: Run Unit and WiresharkTUI CTest suites
+      - name: Run Unit and Ptyshark CTest suites
         run: |
           ctest --test-dir "${RUNNER_TEMP}/build" \
-            -L "Unit|WiresharkTUI" --output-on-failure
+            -L "Unit|Ptyshark" --output-on-failure
 
-      - name: Verify zero forbidden linkage on production wstui
+      - name: Verify zero forbidden linkage on production ptyshark
         run: |
-          ldd "${RUNNER_TEMP}/build/run/wstui"
-          if ldd "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'Qt6Gui|Qt6Widgets|Qt6Test|QmlTuiRunner'; then
-            echo "ERROR: production wstui unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner" >&2
+          ldd "${RUNNER_TEMP}/build/run/ptyshark"
+          if ldd "${RUNNER_TEMP}/build/run/ptyshark" | grep -qiE 'Qt6Gui|Qt6Widgets|Qt6Test|QmlTuiRunner'; then
+            echo "ERROR: production ptyshark unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner" >&2
             exit 1
           fi
 
   macos-test:
     runs-on: macos-15
     steps:
-      - name: Checkout wireshark-tui
+      - name: Checkout ptyshark
         uses: actions/checkout@v4
 
       - name: Load dependency versions
@@ -113,10 +113,10 @@ jobs:
           wireshark-dir: ${{ runner.temp }}/wireshark
           qt-version: ${{ steps.versions.outputs.qt_version }}
 
-      - name: Build wstui, wstui_harness, unit tests, tshark, and dumpcap
+      - name: Build ptyshark, ptyshark_harness, unit tests, tshark, and dumpcap
         env:
           CMAKE_OSX_DEPLOYMENT_TARGET: "14.0"
-          WSTUI_USE_LOCAL_SIBLINGS: "0"
+          PTYSHARK_USE_LOCAL_SIBLINGS: "0"
         run: |
           ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build" \
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
@@ -124,23 +124,23 @@ jobs:
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
-      - name: Run Unit and WiresharkTUI CTest suites
+      - name: Run Unit and Ptyshark CTest suites
         run: |
           ctest --test-dir "${RUNNER_TEMP}/build" \
-            -L "Unit|WiresharkTUI" --output-on-failure
+            -L "Unit|Ptyshark" --output-on-failure
 
-      - name: Verify zero forbidden linkage on production wstui
+      - name: Verify zero forbidden linkage on production ptyshark
         run: |
-          otool -L "${RUNNER_TEMP}/build/run/wstui"
-          if otool -L "${RUNNER_TEMP}/build/run/wstui" | grep -qiE 'QtGui|QtWidgets|QtTest|QmlTuiRunner'; then
-            echo "ERROR: production wstui unexpectedly links QtGui, QtWidgets, QtTest, or QmlTuiRunner" >&2
+          otool -L "${RUNNER_TEMP}/build/run/ptyshark"
+          if otool -L "${RUNNER_TEMP}/build/run/ptyshark" | grep -qiE 'QtGui|QtWidgets|QtTest|QmlTuiRunner'; then
+            echo "ERROR: production ptyshark unexpectedly links QtGui, QtWidgets, QtTest, or QmlTuiRunner" >&2
             exit 1
           fi
 
   windows-test:
     runs-on: windows-2022
     steps:
-      - name: Checkout wireshark-tui
+      - name: Checkout ptyshark
         uses: actions/checkout@v4
 
       - name: Load dependency versions
@@ -170,48 +170,48 @@ jobs:
           key: ws-win-libs-${{ steps.versions.outputs.wireshark_ref }}
           restore-keys: ws-win-libs-
 
-      - name: Configure and build wstui, wstui_harness, unit tests, tshark, and dumpcap
+      - name: Configure and build ptyshark, ptyshark_harness, unit tests, tshark, and dumpcap
         shell: pwsh
         env:
           WIRESHARK_BASE_DIR: ${{ runner.temp }}\ws-libs
-          WSTUI_USE_LOCAL_SIBLINGS: "0"
+          PTYSHARK_USE_LOCAL_SIBLINGS: "0"
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path $env:WIRESHARK_BASE_DIR | Out-Null
           cmake -S . -B "$env:RUNNER_TEMP\build" -G Ninja `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DENABLE_WERROR=OFF `
-            -DENABLE_WIRESHARK_TUI_TESTS=ON `
-            -DWSTUI_BUILD_TSHARK=ON `
-            -DWSTUI_USE_LOCAL_SIBLINGS=OFF `
+            -DENABLE_PTYSHARK_TESTS=ON `
+            -DPTYSHARK_BUILD_TSHARK=ON `
+            -DPTYSHARK_USE_LOCAL_SIBLINGS=OFF `
             -DWIRESHARK_SOURCE_DIR="$env:RUNNER_TEMP\wireshark" `
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" `
             -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" `
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" `
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
-          cmake --build "$env:RUNNER_TEMP\build" --target wstui wstui_harness wstui_qmllint tst_wstui_units tst_wstui_integration
+          cmake --build "$env:RUNNER_TEMP\build" --target ptyshark ptyshark_harness ptyshark_qmllint tst_ptyshark_units tst_ptyshark_integration
 
-      - name: Run Unit and WiresharkTUI CTest suites
+      - name: Run Unit and Ptyshark CTest suites
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ctest --test-dir "$env:RUNNER_TEMP\build" -L "Unit|WiresharkTUI" --output-on-failure
+          ctest --test-dir "$env:RUNNER_TEMP\build" -L "Unit|Ptyshark" --output-on-failure
 
-      - name: Verify zero forbidden linkage on production wstui.exe
+      - name: Verify zero forbidden linkage on production ptyshark.exe
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $deps = dumpbin /dependents "$env:RUNNER_TEMP\build\run\wstui.exe"
+          $deps = dumpbin /dependents "$env:RUNNER_TEMP\build\run\ptyshark.exe"
           $deps | Write-Host
           if ($deps -match 'Qt6Gui|Qt6Widgets|Qt6Test|QmlTuiRunner') {
-            throw 'ERROR: production wstui.exe unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner'
+            throw 'ERROR: production ptyshark.exe unexpectedly links Qt6Gui, Qt6Widgets, Qt6Test, or QmlTuiRunner'
           }
 
   coverage:
     name: coverage (linux / clang / llvm-cov)
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout wireshark-tui
+      - name: Checkout ptyshark
         uses: actions/checkout@v4
 
       - name: Ensure Clang coverage tools
@@ -237,13 +237,13 @@ jobs:
       - name: Build instrumented targets (Clang)
         env:
           CMAKE_BUILD_TYPE: Debug
-          WSTUI_USE_LOCAL_SIBLINGS: "0"
+          PTYSHARK_USE_LOCAL_SIBLINGS: "0"
         run: |
           ./scripts/build.sh "${RUNNER_TEMP}/wireshark" "${RUNNER_TEMP}/build-coverage" \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DENABLE_WERROR=OFF \
-            -DWSTUI_ENABLE_COVERAGE=ON \
+            -DPTYSHARK_ENABLE_COVERAGE=ON \
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
             -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \

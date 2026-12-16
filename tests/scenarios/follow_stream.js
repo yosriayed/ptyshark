@@ -3,7 +3,7 @@
 // (ASCII/HexDump, direction cycling, copy stream/line/selection, mouse mode, modal key trap).
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("udp.stream eq 0");
 
     // Quick stream filter toggle

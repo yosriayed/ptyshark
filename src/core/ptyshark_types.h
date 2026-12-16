@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace Wstui
+namespace Ptyshark
 {
 Q_NAMESPACE
 QML_ELEMENT
@@ -139,4 +139,4 @@ QString findScopeName(FindScope scope);
 
 QString formatByteSize(qint64 bytes);
 
-} // namespace Wstui
+} // namespace Ptyshark

@@ -11,7 +11,7 @@
 #include <functional>
 
 #include "services/follow_stream_service.h"
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 struct FollowStreamLine {
     QString text;
@@ -56,8 +56,8 @@ class FollowStreamModel : public QAbstractListModel
     Q_PROPERTY(qint64 serverBytes READ serverBytes NOTIFY metadataChanged FINAL)
     Q_PROPERTY(qint64 totalBytes READ totalBytes NOTIFY metadataChanged FINAL)
     Q_PROPERTY(QString statusMessage READ statusMessage WRITE setStatusMessage NOTIFY statusMessageChanged FINAL)
-    Q_PROPERTY(Wstui::FollowDirection direction READ direction NOTIFY metadataChanged FINAL)
-    Q_PROPERTY(Wstui::FollowFormat format READ format NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(Ptyshark::FollowDirection direction READ direction NOTIFY metadataChanged FINAL)
+    Q_PROPERTY(Ptyshark::FollowFormat format READ format NOTIFY metadataChanged FINAL)
     Q_PROPERTY(QStringList availableProtocols READ availableProtocols NOTIFY metadataChanged FINAL)
     Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY searchChanged FINAL)
     Q_PROPERTY(int searchMatchCount READ searchMatchCount NOTIFY searchChanged FINAL)
@@ -102,8 +102,8 @@ public:
     qint64 totalBytes() const { return totalBytes_; }
     QString statusMessage() const { return statusMessage_; }
     void setStatusMessage(const QString &msg);
-    Wstui::FollowDirection direction() const { return direction_; }
-    Wstui::FollowFormat format() const { return format_; }
+    Ptyshark::FollowDirection direction() const { return direction_; }
+    Ptyshark::FollowFormat format() const { return format_; }
     QStringList availableProtocols() const { return availableProtocols_; }
     QString searchQuery() const { return searchQuery_; }
     int searchMatchCount() const { return static_cast<int>(searchMatchRows_.size()); }
@@ -126,7 +126,7 @@ public:
 
     // QML interactive actions
     Q_INVOKABLE void openForCurrentPacket();
-    Q_INVOKABLE void request(int streamIndex, Wstui::FollowDirection direction, Wstui::FollowFormat format);
+    Q_INVOKABLE void request(int streamIndex, Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void prevStream();
     Q_INVOKABLE void nextStream(bool allowBeyondCount);
@@ -167,7 +167,7 @@ signals:
 
 private:
     void setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend);
-    void dispatchRequest(Wstui::FollowUpdateMode mode);
+    void dispatchRequest(Ptyshark::FollowUpdateMode mode);
     void applyExportResult(const QVariantMap &result);
     void recomputeSearchMatches(bool emitRowChange);
 
@@ -177,10 +177,10 @@ private:
 
     int requestedStreamIndex_ = -1;
     QString requestedProtocol_;
-    Wstui::FollowDirection direction_ = Wstui::FollowDirection::Both;
-    Wstui::FollowFormat format_ = Wstui::FollowFormat::Ascii;
-    Wstui::FollowDirection loadedDirection_ = Wstui::FollowDirection::Both;
-    Wstui::FollowFormat loadedFormat_ = Wstui::FollowFormat::Ascii;
+    Ptyshark::FollowDirection direction_ = Ptyshark::FollowDirection::Both;
+    Ptyshark::FollowFormat format_ = Ptyshark::FollowFormat::Ascii;
+    Ptyshark::FollowDirection loadedDirection_ = Ptyshark::FollowDirection::Both;
+    Ptyshark::FollowFormat loadedFormat_ = Ptyshark::FollowFormat::Ascii;
 
     bool valid_ = false;
     bool truncated_ = false;

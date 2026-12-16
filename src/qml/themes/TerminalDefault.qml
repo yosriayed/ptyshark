@@ -2,10 +2,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQml
-import WiresharkTerminal
+import Ptyshark
 
 Base {
-    themeId: Wstui.ThemeId.Terminal
+    themeId: Ptyshark.ThemeId.Terminal
     name: qsTr("Terminal Default")
     shortName: qsTr("Terminal")
     description: qsTr("Adapts seamlessly to your native terminal background and palette.")

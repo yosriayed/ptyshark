@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Box {
     id: root
@@ -41,9 +41,9 @@ Box {
     heading: qsTr("Find Packet")
     headingColor: Theme.accentCyan
     badge: {
-        const modeName = root.search.mode === Wstui.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Wstui.FindMode.String ? qsTr("String") : qsTr("Hex"));
-        if (root.search.mode === Wstui.FindMode.String) {
-            const scopeName = root.search.scope === Wstui.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Wstui.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"));
+        const modeName = root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Ptyshark.FindMode.String ? qsTr("String") : qsTr("Hex"));
+        if (root.search.mode === Ptyshark.FindMode.String) {
+            const scopeName = root.search.scope === Ptyshark.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Ptyshark.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"));
             return "[" + modeName + ":" + scopeName + (root.search.caseSensitive ? " Aa]" : "]");
         }
         return "[" + modeName + "]";
@@ -77,7 +77,7 @@ Box {
             Text {
                 id: modeText
                 anchors.centerIn: parent
-                text: root.search.mode === Wstui.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Wstui.FindMode.String ? qsTr("String") : qsTr("Hex"))
+                text: root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Ptyshark.FindMode.String ? qsTr("String") : qsTr("Hex"))
                 textFormat: Text.PlainText
                 color: Theme.selectedFg
                 bold: true
@@ -93,7 +93,7 @@ Box {
 
         // Scope pill (String mode only)
         Item {
-            visible: root.search.mode === Wstui.FindMode.String
+            visible: root.search.mode === Ptyshark.FindMode.String
             implicitWidth: scopeText.implicitWidth + 2
             implicitHeight: 1
             Layout.minimumWidth: visible ? implicitWidth : 0
@@ -106,7 +106,7 @@ Box {
             Text {
                 id: scopeText
                 anchors.centerIn: parent
-                text: "[" + (root.search.scope === Wstui.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Wstui.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"))) + "]"
+                text: "[" + (root.search.scope === Ptyshark.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Ptyshark.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"))) + "]"
                 textFormat: Text.PlainText
                 color: Theme.accentCyan
                 bold: true
@@ -122,7 +122,7 @@ Box {
 
         // Case-sensitivity pill (String mode only)
         Item {
-            visible: root.search.mode === Wstui.FindMode.String
+            visible: root.search.mode === Ptyshark.FindMode.String
             implicitWidth: caseText.implicitWidth + 2
             implicitHeight: 1
             Layout.minimumWidth: visible ? implicitWidth : 0
@@ -154,7 +154,7 @@ Box {
             Layout.preferredHeight: 1
             color: Theme.title
             cursorVisible: true
-            placeholderText: root.search.mode === Wstui.FindMode.DisplayFilter ? qsTr("Display filter expression (e.g. tcp.flags.syn == 1)") : (root.search.mode === Wstui.FindMode.HexBytes ? qsTr("Hex bytes (e.g. 47 45 54 or 47:45:54)") : qsTr("Search text…"))
+            placeholderText: root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Display filter expression (e.g. tcp.flags.syn == 1)") : (root.search.mode === Ptyshark.FindMode.HexBytes ? qsTr("Hex bytes (e.g. 47 45 54 or 47:45:54)") : qsTr("Search text…"))
 
             Keys.onPressed: event => {
                 const alt = (event.modifiers & Qt.AltModifier) !== 0;
@@ -165,10 +165,10 @@ Box {
                 } else if (event.key === Qt.Key_M && alt) {
                     root.search.nextMode();
                     event.accepted = true;
-                } else if (event.key === Qt.Key_S && alt && root.search.mode === Wstui.FindMode.String) {
+                } else if (event.key === Qt.Key_S && alt && root.search.mode === Ptyshark.FindMode.String) {
                     root.search.nextScope();
                     event.accepted = true;
-                } else if (event.key === Qt.Key_C && alt && root.search.mode === Wstui.FindMode.String) {
+                } else if (event.key === Qt.Key_C && alt && root.search.mode === Ptyshark.FindMode.String) {
                     root.search.toggleCaseSensitive();
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {

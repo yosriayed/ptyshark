@@ -8,7 +8,7 @@
 #include <QVariant>
 #include <cstdint>
 
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 class PacketListModel;
 class PacketListRecord;
@@ -25,14 +25,14 @@ public:
     void attach(PacketListModel *model);
     void detach();
 
-    Wstui::ColorMode colorMode() const { return color_mode_; }
-    void setColorMode(Wstui::ColorMode mode);
+    Ptyshark::ColorMode colorMode() const { return color_mode_; }
+    void setColorMode(Ptyshark::ColorMode mode);
     void nextColorMode();
     void prevColorMode();
     QString colorModeName() const;
 
-    Wstui::ThemeId theme() const { return theme_; }
-    void setTheme(Wstui::ThemeId theme);
+    Ptyshark::ThemeId theme() const { return theme_; }
+    void setTheme(Ptyshark::ThemeId theme);
 
     QVariant styleData(const PacketListRecord *record, int column, int role) const;
 
@@ -49,8 +49,8 @@ private:
     const CachedStyle &resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB, int fgR, int fgG, int fgB) const;
 
     QPointer<PacketListModel> model_;
-    Wstui::ColorMode color_mode_ = Wstui::kDefaultColorMode;
-    Wstui::ThemeId theme_ = Wstui::kDefaultTheme;
+    Ptyshark::ColorMode color_mode_ = Ptyshark::kDefaultColorMode;
+    Ptyshark::ThemeId theme_ = Ptyshark::kDefaultTheme;
     QVariant marked_bg_;
     QVariant marked_fg_;
     QVariant ignored_bg_;

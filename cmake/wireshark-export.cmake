@@ -2,7 +2,7 @@
 #
 # Zero-mutation Wireshark CMake export hook used by `cmake/wireshark-deps.cmake`.
 #
-# Passed as `-DCMAKE_PROJECT_INCLUDE=<wireshark-tui>/cmake/wireshark-export.cmake`
+# Passed as `-DCMAKE_PROJECT_INCLUDE=<ptyshark>/cmake/wireshark-export.cmake`
 # when configuring Wireshark into a sub-build directory. After Wireshark defines
 # all of its targets, this hook:
 #   1. Ensures `qtcore_models` is built (without QtGui/QtWidgets). If the
@@ -12,10 +12,10 @@
 #      there without mutating the Wireshark source tree, and defines
 #      `qtcore_models`.
 #   2. Aggregates Wireshark's internal OBJECT targets and core C/C++ helpers
-#      into a static `wstui_ws_bridge` archive inside Wireshark's build.
+#      into a static `ptyshark_ws_bridge` archive inside Wireshark's build.
 #   3. Emits `${CMAKE_BINARY_DIR}/WiresharkTuiBridge.cmake` exporting an
 #      IMPORTED `Wireshark::TuiBridge` target plus runtime paths for `dumpcap`,
-#      `tshark`, and Wireshark data files so `wireshark-tui/CMakeLists.txt` can
+#      `tshark`, and Wireshark data files so `ptyshark/CMakeLists.txt` can
 #      be opened directly as a top-level project in Qt Creator, VS Code, CLion,
 #      and other IDEs.
 
@@ -25,9 +25,9 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     return()
 endif()
 
-set(_WSTUI_EXPORT_DIR "${CMAKE_CURRENT_LIST_DIR}")
-get_filename_component(_WSTUI_DEFAULT_PATCH_FILE
-    "${_WSTUI_EXPORT_DIR}/../patches/wireshark-qtcore-models.patch" ABSOLUTE)
+set(_PTYSHARK_EXPORT_DIR "${CMAKE_CURRENT_LIST_DIR}")
+get_filename_component(_PTYSHARK_DEFAULT_PATCH_FILE
+    "${_PTYSHARK_EXPORT_DIR}/../patches/wireshark-qtcore-models.patch" ABSOLUTE)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core)
 
@@ -37,10 +37,10 @@ if(APPLE AND EXISTS /opt/homebrew/opt/gettext/include)
     link_directories(/opt/homebrew/opt/gettext/lib)
 endif()
 
-set_property(GLOBAL PROPERTY _WSTUI_EXPORT_ATTACHED FALSE)
+set_property(GLOBAL PROPERTY _PTYSHARK_EXPORT_ATTACHED FALSE)
 
 # Unwrap simple CMake generator expressions used in Wireshark's link/include lists.
-function(_wstui_unwrap_genex raw_item out_var)
+function(_ptyshark_unwrap_genex raw_item out_var)
     set(_item "${raw_item}")
     string(STRIP "${_item}" _item)
 
@@ -82,18 +82,18 @@ endfunction()
 # Recursively collect transitive link items, include dirs, system include dirs,
 # and compile definitions from Wireshark targets in topological order (dependents
 # before dependencies when reversed).
-function(_wstui_walk_target tgt)
-    get_property(_visited GLOBAL PROPERTY _WSTUI_WALK_VISITED)
+function(_ptyshark_walk_target tgt)
+    get_property(_visited GLOBAL PROPERTY _PTYSHARK_WALK_VISITED)
     if("${tgt}" IN_LIST _visited)
         return()
     endif()
-    set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_VISITED "${tgt}")
+    set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_VISITED "${tgt}")
 
     if(NOT TARGET "${tgt}")
         return()
     endif()
 
-    # Qt6 targets are provided natively by find_package(Qt6 ...) in wireshark-tui.
+    # Qt6 targets are provided natively by find_package(Qt6 ...) in ptyshark.
     if("${tgt}" MATCHES "^Qt6::" OR "${tgt}" MATCHES "^Qt::")
         return()
     endif()
@@ -105,12 +105,12 @@ function(_wstui_walk_target tgt)
     get_target_property(_inc_dirs "${tgt}" INTERFACE_INCLUDE_DIRECTORIES)
     if(_inc_dirs)
         foreach(_raw_inc IN LISTS _inc_dirs)
-            _wstui_unwrap_genex("${_raw_inc}" _inc)
+            _ptyshark_unwrap_genex("${_raw_inc}" _inc)
             if(_inc)
                 if(_imported)
-                    set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_SYS_INCLUDES "${_inc}")
+                    set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_SYS_INCLUDES "${_inc}")
                 else()
-                    set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_INCLUDES "${_inc}")
+                    set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_INCLUDES "${_inc}")
                 endif()
             endif()
         endforeach()
@@ -119,9 +119,9 @@ function(_wstui_walk_target tgt)
     get_target_property(_sys_inc_dirs "${tgt}" INTERFACE_SYSTEM_INCLUDE_DIRECTORIES)
     if(_sys_inc_dirs)
         foreach(_raw_inc IN LISTS _sys_inc_dirs)
-            _wstui_unwrap_genex("${_raw_inc}" _inc)
+            _ptyshark_unwrap_genex("${_raw_inc}" _inc)
             if(_inc)
-                set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_SYS_INCLUDES "${_inc}")
+                set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_SYS_INCLUDES "${_inc}")
             endif()
         endforeach()
     endif()
@@ -130,9 +130,9 @@ function(_wstui_walk_target tgt)
     get_target_property(_defs "${tgt}" INTERFACE_COMPILE_DEFINITIONS)
     if(_defs)
         foreach(_raw_def IN LISTS _defs)
-            _wstui_unwrap_genex("${_raw_def}" _def)
+            _ptyshark_unwrap_genex("${_raw_def}" _def)
             if(_def)
-                set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_DEFS "${_def}")
+                set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_DEFS "${_def}")
             endif()
         endforeach()
     endif()
@@ -159,25 +159,25 @@ function(_wstui_walk_target tgt)
         list(REVERSE _raw_links)
     endif()
     foreach(_raw_link IN LISTS _raw_links)
-        _wstui_unwrap_genex("${_raw_link}" _link)
+        _ptyshark_unwrap_genex("${_raw_link}" _link)
         if(NOT _link)
             continue()
         endif()
         if(TARGET "${_link}")
-            _wstui_walk_target("${_link}")
+            _ptyshark_walk_target("${_link}")
         else()
-            set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_LIBS_POSTORDER "${_link}")
+            set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_LIBS_POSTORDER "${_link}")
         endif()
     endforeach()
 
     # Emit this target's linker artifact in post-order (reversed at the end so
     # dependents always precede dependencies on the linker command line).
     if(_type STREQUAL "STATIC_LIBRARY" OR _type STREQUAL "SHARED_LIBRARY" OR _type STREQUAL "UNKNOWN_LIBRARY")
-        set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_LIBS_POSTORDER "$<TARGET_LINKER_FILE:${tgt}>")
+        set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_LIBS_POSTORDER "$<TARGET_LINKER_FILE:${tgt}>")
         if(NOT _imported)
-            set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_BUILT_BYPRODUCTS "$<TARGET_FILE:${tgt}>")
+            set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_BUILT_BYPRODUCTS "$<TARGET_FILE:${tgt}>")
             if(_type STREQUAL "SHARED_LIBRARY")
-                set_property(GLOBAL APPEND PROPERTY _WSTUI_WALK_BUILT_BYPRODUCTS "$<TARGET_LINKER_FILE:${tgt}>")
+                set_property(GLOBAL APPEND PROPERTY _PTYSHARK_WALK_BUILT_BYPRODUCTS "$<TARGET_LINKER_FILE:${tgt}>")
             endif()
         endif()
     endif()
@@ -187,11 +187,11 @@ endfunction()
 # Wireshark checkout by copying only the 8 model files into a build-dir overlay
 # and applying patches/wireshark-qtcore-models.patch there (never mutating the
 # Wireshark source tree).
-function(_wstui_create_patched_qtcore_models out_overlay_dir)
-    if(WSTUI_QTCORE_MODELS_PATCH)
-        get_filename_component(_patch_file "${WSTUI_QTCORE_MODELS_PATCH}" ABSOLUTE)
+function(_ptyshark_create_patched_qtcore_models out_overlay_dir)
+    if(PTYSHARK_QTCORE_MODELS_PATCH)
+        get_filename_component(_patch_file "${PTYSHARK_QTCORE_MODELS_PATCH}" ABSOLUTE)
     else()
-        set(_patch_file "${_WSTUI_DEFAULT_PATCH_FILE}")
+        set(_patch_file "${_PTYSHARK_DEFAULT_PATCH_FILE}")
     endif()
     if(NOT EXISTS "${_patch_file}")
         message(FATAL_ERROR
@@ -225,13 +225,13 @@ function(_wstui_create_patched_qtcore_models out_overlay_dir)
         if(NOT EXISTS "${CMAKE_SOURCE_DIR}/${_rel}")
             message(FATAL_ERROR
                 "Wireshark source at ${CMAKE_SOURCE_DIR} is missing required file '${_rel}'. "
-                "wireshark-tui requires Wireshark >= 4.7 (post-0b9f92bfa2 with PacketListProxyModel and epan/cfile.h).")
+                "ptyshark requires Wireshark >= 4.7 (post-0b9f92bfa2 with PacketListProxyModel and epan/cfile.h).")
         endif()
     endforeach()
 
     find_package(Git REQUIRED)
 
-    set(_overlay_dir "${CMAKE_BINARY_DIR}/wstui_overlay")
+    set(_overlay_dir "${CMAKE_BINARY_DIR}/ptyshark_overlay")
     file(REMOVE_RECURSE "${_overlay_dir}")
     file(MAKE_DIRECTORY
         "${_overlay_dir}/ui/qt/models"
@@ -243,7 +243,7 @@ function(_wstui_create_patched_qtcore_models out_overlay_dir)
 
     # Initialize a throwaway git dir inside the build-dir overlay so `git apply`
     # never walks up into a parent repository (e.g. when build/ sits inside
-    # wireshark-tui/), then remove .git immediately after applying.
+    # the ptyshark repo), then remove .git immediately after applying.
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" init -q "${_overlay_dir}"
         RESULT_VARIABLE _git_init_rc
@@ -337,15 +337,15 @@ function(_wstui_create_patched_qtcore_models out_overlay_dir)
     set(${out_overlay_dir} "${_overlay_dir}" PARENT_SCOPE)
 endfunction()
 
-function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
+function(_ptyshark_export_on_cpack _var _access _value _list_file _stack)
     if(NOT _access STREQUAL "MODIFIED_ACCESS")
         return()
     endif()
-    get_property(_attached GLOBAL PROPERTY _WSTUI_EXPORT_ATTACHED)
+    get_property(_attached GLOBAL PROPERTY _PTYSHARK_EXPORT_ATTACHED)
     if(_attached)
         return()
     endif()
-    set_property(GLOBAL PROPERTY _WSTUI_EXPORT_ATTACHED TRUE)
+    set_property(GLOBAL PROPERTY _PTYSHARK_EXPORT_ATTACHED TRUE)
 
     # Upstream wsutil/CMakeLists.txt links GCrypt::GCrypt to wsutil (not
     # wsutil-objs), which misses <gcrypt.h> on Apple Silicon Homebrew.
@@ -358,7 +358,7 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
     # native ui/qt/models/CMakeLists.txt when present (MR !28864 merged or
     # fork branch), otherwise build `qtcore_models` from a patched build-dir
     # overlay against vanilla upstream Wireshark.
-    set(_wstui_overlay_dir "")
+    set(_ptyshark_overlay_dir "")
     if(NOT TARGET qtcore_models)
         if(EXISTS "${CMAKE_SOURCE_DIR}/ui/qt/models/CMakeLists.txt")
             add_subdirectory(
@@ -366,7 +366,7 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
                 "${CMAKE_BINARY_DIR}/ui/qt/models"
             )
         else()
-            _wstui_create_patched_qtcore_models(_wstui_overlay_dir)
+            _ptyshark_create_patched_qtcore_models(_ptyshark_overlay_dir)
         endif()
     endif()
 
@@ -410,14 +410,14 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
     )
 
-    add_library(wstui_ws_bridge STATIC
+    add_library(ptyshark_ws_bridge STATIC
         $<TARGET_OBJECTS:extcap_support>
         $<TARGET_OBJECTS:qtcore_models>
         ${_bridge_c_srcs}
         ${_bridge_cxx_srcs}
         ${_bridge_headers}
     )
-    set_target_properties(wstui_ws_bridge PROPERTIES
+    set_target_properties(ptyshark_ws_bridge PROPERTIES
         AUTOMOC ON
         AUTOUIC OFF
         AUTORCC OFF
@@ -426,10 +426,10 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         POSITION_INDEPENDENT_CODE ON
     )
     set(_bridge_public_includes)
-    if(_wstui_overlay_dir)
+    if(_ptyshark_overlay_dir)
         list(APPEND _bridge_public_includes
-            "${_wstui_overlay_dir}"
-            "${_wstui_overlay_dir}/ui/qt"
+            "${_ptyshark_overlay_dir}"
+            "${_ptyshark_overlay_dir}/ui/qt"
         )
     endif()
     list(APPEND _bridge_public_includes
@@ -438,11 +438,11 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         "${CMAKE_BINARY_DIR}"
         "${CMAKE_SOURCE_DIR}/ui/qt"
     )
-    target_include_directories(wstui_ws_bridge
+    target_include_directories(ptyshark_ws_bridge
         PUBLIC
             ${_bridge_public_includes}
     )
-    target_link_libraries(wstui_ws_bridge
+    target_link_libraries(ptyshark_ws_bridge
         PUBLIC
             Qt6::Core
             ui
@@ -459,10 +459,10 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
     if(_bridge_needs_glib_moc)
         qt_wrap_cpp(_bridge_glib_moc
             "${CMAKE_SOURCE_DIR}/ui/qt/glib_mainloop_on_qeventloop.h"
-            TARGET wstui_ws_bridge
+            TARGET ptyshark_ws_bridge
             OPTIONS -b glib.h
         )
-        target_sources(wstui_ws_bridge PRIVATE ${_bridge_glib_moc})
+        target_sources(ptyshark_ws_bridge PRIVATE ${_bridge_glib_moc})
     endif()
 
     # Keep dumpcap relocatable alongside libwsutil on Linux.
@@ -473,31 +473,31 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         )
     endif()
 
-    # Generate Wireshark's Win32 .rc manifest for wstui when targeting Windows.
-    set(_wstui_win32_rc "")
+    # Generate Wireshark's Win32 .rc manifest for ptyshark when targeting Windows.
+    set(_ptyshark_win32_rc "")
     if(WIN32 AND COMMAND set_executable_resources)
-        set(wstui_FILES)
-        set_executable_resources(wstui "Wireshark TUI")
-        if(wstui_FILES)
-            list(GET wstui_FILES 0 _wstui_win32_rc)
+        set(ptyshark_FILES)
+        set_executable_resources(ptyshark "ptyshark")
+        if(ptyshark_FILES)
+            list(GET ptyshark_FILES 0 _ptyshark_win32_rc)
         endif()
     endif()
 
-    # Walk transitive dependencies of wstui_ws_bridge.
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_VISITED "")
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_INCLUDES "")
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_SYS_INCLUDES "")
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_DEFS "")
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_LIBS_POSTORDER "")
-    set_property(GLOBAL PROPERTY _WSTUI_WALK_BUILT_BYPRODUCTS "")
+    # Walk transitive dependencies of ptyshark_ws_bridge.
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_VISITED "")
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_INCLUDES "")
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_SYS_INCLUDES "")
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_DEFS "")
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_LIBS_POSTORDER "")
+    set_property(GLOBAL PROPERTY _PTYSHARK_WALK_BUILT_BYPRODUCTS "")
 
-    _wstui_walk_target(wstui_ws_bridge)
+    _ptyshark_walk_target(ptyshark_ws_bridge)
 
-    get_property(_walk_includes GLOBAL PROPERTY _WSTUI_WALK_INCLUDES)
-    get_property(_walk_sys_includes GLOBAL PROPERTY _WSTUI_WALK_SYS_INCLUDES)
-    get_property(_walk_defs GLOBAL PROPERTY _WSTUI_WALK_DEFS)
-    get_property(_walk_libs_post GLOBAL PROPERTY _WSTUI_WALK_LIBS_POSTORDER)
-    get_property(_walk_byproducts GLOBAL PROPERTY _WSTUI_WALK_BUILT_BYPRODUCTS)
+    get_property(_walk_includes GLOBAL PROPERTY _PTYSHARK_WALK_INCLUDES)
+    get_property(_walk_sys_includes GLOBAL PROPERTY _PTYSHARK_WALK_SYS_INCLUDES)
+    get_property(_walk_defs GLOBAL PROPERTY _PTYSHARK_WALK_DEFS)
+    get_property(_walk_libs_post GLOBAL PROPERTY _PTYSHARK_WALK_LIBS_POSTORDER)
+    get_property(_walk_byproducts GLOBAL PROPERTY _PTYSHARK_WALK_BUILT_BYPRODUCTS)
 
     # Also propagate Wireshark's top-level directory compile definitions (e.g.
     # G_DISABLE_DEPRECATED, G_DISABLE_SINGLE_INCLUDES, CARES_NO_DEPRECATED).
@@ -543,7 +543,7 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         list(REMOVE_DUPLICATES _walk_defs)
     endif()
 
-    set(_ws_build_targets wstui_ws_bridge)
+    set(_ws_build_targets ptyshark_ws_bridge)
     set(_ws_dumpcap_file "")
     if(TARGET dumpcap)
         list(APPEND _ws_build_targets dumpcap)
@@ -581,7 +581,7 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
     endif()
 
     # Format list contents safely as quoted CMake arguments.
-    function(_wstui_format_cmake_list in_list out_var)
+    function(_ptyshark_format_cmake_list in_list out_var)
         set(_lines "")
         foreach(_el IN LISTS in_list)
             string(REPLACE "\\" "\\\\" _esc "${_el}")
@@ -591,39 +591,39 @@ function(_wireshark_tui_export_on_cpack _var _access _value _list_file _stack)
         set(${out_var} "${_lines}" PARENT_SCOPE)
     endfunction()
 
-    _wstui_format_cmake_list("${_walk_libs}" _fmt_libs)
-    _wstui_format_cmake_list("${_walk_includes}" _fmt_includes)
-    _wstui_format_cmake_list("${_walk_sys_includes}" _fmt_sys_includes)
-    _wstui_format_cmake_list("${_walk_defs}" _fmt_defs)
-    _wstui_format_cmake_list("${_walk_byproducts}" _fmt_byproducts)
-    _wstui_format_cmake_list("${_ws_build_targets}" _fmt_targets)
+    _ptyshark_format_cmake_list("${_walk_libs}" _fmt_libs)
+    _ptyshark_format_cmake_list("${_walk_includes}" _fmt_includes)
+    _ptyshark_format_cmake_list("${_walk_sys_includes}" _fmt_sys_includes)
+    _ptyshark_format_cmake_list("${_walk_defs}" _fmt_defs)
+    _ptyshark_format_cmake_list("${_walk_byproducts}" _fmt_byproducts)
+    _ptyshark_format_cmake_list("${_ws_build_targets}" _fmt_targets)
 
     set(_bridge_body
-"# Auto-generated by wireshark-tui/cmake/wireshark-export.cmake — do not edit.
-set(WSTUI_WS_SOURCE_DIR \"${CMAKE_SOURCE_DIR}\")
-set(WSTUI_WS_BINARY_DIR \"${CMAKE_BINARY_DIR}\")
-set(WSTUI_WS_RUNTIME_DIR \"$<TARGET_FILE_DIR:epan>\")
-set(WSTUI_WS_DATA_DIR \"${_ws_data_dir}\")
-set(WSTUI_WS_DUMPCAP_FILE \"${_ws_dumpcap_file}\")
-set(WSTUI_WS_TSHARK_FILE \"${_ws_tshark_file}\")
-set(WSTUI_WS_WERROR_FLAGS \"${WERROR_COMMON_FLAGS}\")
-set(WSTUI_WS_WIN32_RC_FILE \"${_wstui_win32_rc}\")
-set(WSTUI_WS_BUILD_TARGETS
+"# Auto-generated by ptyshark/cmake/wireshark-export.cmake — do not edit.
+set(PTYSHARK_WS_SOURCE_DIR \"${CMAKE_SOURCE_DIR}\")
+set(PTYSHARK_WS_BINARY_DIR \"${CMAKE_BINARY_DIR}\")
+set(PTYSHARK_WS_RUNTIME_DIR \"$<TARGET_FILE_DIR:epan>\")
+set(PTYSHARK_WS_DATA_DIR \"${_ws_data_dir}\")
+set(PTYSHARK_WS_DUMPCAP_FILE \"${_ws_dumpcap_file}\")
+set(PTYSHARK_WS_TSHARK_FILE \"${_ws_tshark_file}\")
+set(PTYSHARK_WS_WERROR_FLAGS \"${WERROR_COMMON_FLAGS}\")
+set(PTYSHARK_WS_WIN32_RC_FILE \"${_ptyshark_win32_rc}\")
+set(PTYSHARK_WS_BUILD_TARGETS
 ${_fmt_targets})
-set(WSTUI_WS_BYPRODUCTS
+set(PTYSHARK_WS_BYPRODUCTS
 ${_fmt_byproducts})
-set(WSTUI_WS_LINK_LIBRARIES
+set(PTYSHARK_WS_LINK_LIBRARIES
 ${_fmt_libs})
-set(WSTUI_WS_INCLUDE_DIRECTORIES
+set(PTYSHARK_WS_INCLUDE_DIRECTORIES
 ${_fmt_includes})
-set(WSTUI_WS_SYSTEM_INCLUDE_DIRECTORIES
+set(PTYSHARK_WS_SYSTEM_INCLUDE_DIRECTORIES
 ${_fmt_sys_includes})
-set(WSTUI_WS_COMPILE_DEFINITIONS
+set(PTYSHARK_WS_COMPILE_DEFINITIONS
 ${_fmt_defs})
-list(FILTER WSTUI_WS_COMPILE_DEFINITIONS EXCLUDE REGEX \"^$\")
-list(FILTER WSTUI_WS_BYPRODUCTS EXCLUDE REGEX \"^$\")
-if(WSTUI_WS_BYPRODUCTS)
-    list(REMOVE_DUPLICATES WSTUI_WS_BYPRODUCTS)
+list(FILTER PTYSHARK_WS_COMPILE_DEFINITIONS EXCLUDE REGEX \"^$\")
+list(FILTER PTYSHARK_WS_BYPRODUCTS EXCLUDE REGEX \"^$\")
+if(PTYSHARK_WS_BYPRODUCTS)
+    list(REMOVE_DUPLICATES PTYSHARK_WS_BYPRODUCTS)
 endif()
 "
     )
@@ -634,55 +634,55 @@ endif()
             CONTENT "${_bridge_body}"
         )
         set(_master_content "# Auto-generated multi-config wrapper by wireshark-export.cmake\n")
-        string(APPEND _master_content "set(WSTUI_WS_MULTI_CONFIG TRUE)\n")
-        string(APPEND _master_content "set(WSTUI_WS_CONFIGS \"${CMAKE_CONFIGURATION_TYPES}\")\n")
+        string(APPEND _master_content "set(PTYSHARK_WS_MULTI_CONFIG TRUE)\n")
+        string(APPEND _master_content "set(PTYSHARK_WS_CONFIGS \"${CMAKE_CONFIGURATION_TYPES}\")\n")
         string(APPEND _master_content "if(NOT TARGET Wireshark::TuiBridge)\n")
         string(APPEND _master_content "    add_library(Wireshark::TuiBridge INTERFACE IMPORTED)\n")
         string(APPEND _master_content "endif()\n")
-        string(APPEND _master_content "set(_wstui_mc_byproducts)\n")
-        string(APPEND _master_content "set(_wstui_mc_runtime_dir \"\")\n")
-        string(APPEND _master_content "set(_wstui_mc_data_dir \"\")\n")
-        string(APPEND _master_content "set(_wstui_mc_dumpcap_file \"\")\n")
-        string(APPEND _master_content "set(_wstui_mc_tshark_file \"\")\n")
+        string(APPEND _master_content "set(_ptyshark_mc_byproducts)\n")
+        string(APPEND _master_content "set(_ptyshark_mc_runtime_dir \"\")\n")
+        string(APPEND _master_content "set(_ptyshark_mc_data_dir \"\")\n")
+        string(APPEND _master_content "set(_ptyshark_mc_dumpcap_file \"\")\n")
+        string(APPEND _master_content "set(_ptyshark_mc_tshark_file \"\")\n")
         foreach(_cfg IN LISTS CMAKE_CONFIGURATION_TYPES)
             string(APPEND _master_content
 "include(\"\${CMAKE_CURRENT_LIST_DIR}/WiresharkTuiBridge-${_cfg}.cmake\")
-set(WSTUI_WS_RUNTIME_DIR_${_cfg} \"\${WSTUI_WS_RUNTIME_DIR}\")
-set(WSTUI_WS_DATA_DIR_${_cfg} \"\${WSTUI_WS_DATA_DIR}\")
-set(WSTUI_WS_DUMPCAP_FILE_${_cfg} \"\${WSTUI_WS_DUMPCAP_FILE}\")
-set(WSTUI_WS_TSHARK_FILE_${_cfg} \"\${WSTUI_WS_TSHARK_FILE}\")
-string(APPEND _wstui_mc_runtime_dir \"\$<\$<CONFIG:${_cfg}>:\${WSTUI_WS_RUNTIME_DIR_${_cfg}}>\")
-string(APPEND _wstui_mc_data_dir \"\$<\$<CONFIG:${_cfg}>:\${WSTUI_WS_DATA_DIR_${_cfg}}>\")
-if(WSTUI_WS_DUMPCAP_FILE_${_cfg})
-    string(APPEND _wstui_mc_dumpcap_file \"\$<\$<CONFIG:${_cfg}>:\${WSTUI_WS_DUMPCAP_FILE_${_cfg}}>\")
+set(PTYSHARK_WS_RUNTIME_DIR_${_cfg} \"\${PTYSHARK_WS_RUNTIME_DIR}\")
+set(PTYSHARK_WS_DATA_DIR_${_cfg} \"\${PTYSHARK_WS_DATA_DIR}\")
+set(PTYSHARK_WS_DUMPCAP_FILE_${_cfg} \"\${PTYSHARK_WS_DUMPCAP_FILE}\")
+set(PTYSHARK_WS_TSHARK_FILE_${_cfg} \"\${PTYSHARK_WS_TSHARK_FILE}\")
+string(APPEND _ptyshark_mc_runtime_dir \"\$<\$<CONFIG:${_cfg}>:\${PTYSHARK_WS_RUNTIME_DIR_${_cfg}}>\")
+string(APPEND _ptyshark_mc_data_dir \"\$<\$<CONFIG:${_cfg}>:\${PTYSHARK_WS_DATA_DIR_${_cfg}}>\")
+if(PTYSHARK_WS_DUMPCAP_FILE_${_cfg})
+    string(APPEND _ptyshark_mc_dumpcap_file \"\$<\$<CONFIG:${_cfg}>:\${PTYSHARK_WS_DUMPCAP_FILE_${_cfg}}>\")
 endif()
-if(WSTUI_WS_TSHARK_FILE_${_cfg})
-    string(APPEND _wstui_mc_tshark_file \"\$<\$<CONFIG:${_cfg}>:\${WSTUI_WS_TSHARK_FILE_${_cfg}}>\")
+if(PTYSHARK_WS_TSHARK_FILE_${_cfg})
+    string(APPEND _ptyshark_mc_tshark_file \"\$<\$<CONFIG:${_cfg}>:\${PTYSHARK_WS_TSHARK_FILE_${_cfg}}>\")
 endif()
-foreach(_bp IN LISTS WSTUI_WS_BYPRODUCTS)
-    list(APPEND _wstui_mc_byproducts \"\$<\$<CONFIG:${_cfg}>:\${_bp}>\")
+foreach(_bp IN LISTS PTYSHARK_WS_BYPRODUCTS)
+    list(APPEND _ptyshark_mc_byproducts \"\$<\$<CONFIG:${_cfg}>:\${_bp}>\")
 endforeach()
-foreach(_item IN LISTS WSTUI_WS_LINK_LIBRARIES)
+foreach(_item IN LISTS PTYSHARK_WS_LINK_LIBRARIES)
     target_link_libraries(Wireshark::TuiBridge INTERFACE \"\$<\$<CONFIG:${_cfg}>:\${_item}>\")
 endforeach()
-foreach(_item IN LISTS WSTUI_WS_INCLUDE_DIRECTORIES)
+foreach(_item IN LISTS PTYSHARK_WS_INCLUDE_DIRECTORIES)
     target_include_directories(Wireshark::TuiBridge INTERFACE \"\$<\$<CONFIG:${_cfg}>:\${_item}>\")
 endforeach()
-foreach(_item IN LISTS WSTUI_WS_SYSTEM_INCLUDE_DIRECTORIES)
+foreach(_item IN LISTS PTYSHARK_WS_SYSTEM_INCLUDE_DIRECTORIES)
     target_include_directories(Wireshark::TuiBridge SYSTEM INTERFACE \"\$<\$<CONFIG:${_cfg}>:\${_item}>\")
 endforeach()
-foreach(_item IN LISTS WSTUI_WS_COMPILE_DEFINITIONS)
+foreach(_item IN LISTS PTYSHARK_WS_COMPILE_DEFINITIONS)
     target_compile_definitions(Wireshark::TuiBridge INTERFACE \"\$<\$<CONFIG:${_cfg}>:\${_item}>\")
 endforeach()
 "
             )
         endforeach()
         string(APPEND _master_content
-"set(WSTUI_WS_BYPRODUCTS \${_wstui_mc_byproducts})
-set(WSTUI_WS_RUNTIME_DIR \"\${_wstui_mc_runtime_dir}\")
-set(WSTUI_WS_DATA_DIR \"\${_wstui_mc_data_dir}\")
-set(WSTUI_WS_DUMPCAP_FILE \"\${_wstui_mc_dumpcap_file}\")
-set(WSTUI_WS_TSHARK_FILE \"\${_wstui_mc_tshark_file}\")
+"set(PTYSHARK_WS_BYPRODUCTS \${_ptyshark_mc_byproducts})
+set(PTYSHARK_WS_RUNTIME_DIR \"\${_ptyshark_mc_runtime_dir}\")
+set(PTYSHARK_WS_DATA_DIR \"\${_ptyshark_mc_data_dir}\")
+set(PTYSHARK_WS_DUMPCAP_FILE \"\${_ptyshark_mc_dumpcap_file}\")
+set(PTYSHARK_WS_TSHARK_FILE \"\${_ptyshark_mc_tshark_file}\")
 "
         )
         file(WRITE "${CMAKE_BINARY_DIR}/WiresharkTuiBridge.cmake" "${_master_content}")
@@ -692,14 +692,14 @@ set(WSTUI_WS_TSHARK_FILE \"\${_wstui_mc_tshark_file}\")
             CONTENT "${_bridge_body}
 if(NOT TARGET Wireshark::TuiBridge)
     add_library(Wireshark::TuiBridge INTERFACE IMPORTED)
-    target_link_libraries(Wireshark::TuiBridge INTERFACE \${WSTUI_WS_LINK_LIBRARIES})
-    target_include_directories(Wireshark::TuiBridge INTERFACE \${WSTUI_WS_INCLUDE_DIRECTORIES})
-    target_include_directories(Wireshark::TuiBridge SYSTEM INTERFACE \${WSTUI_WS_SYSTEM_INCLUDE_DIRECTORIES})
-    target_compile_definitions(Wireshark::TuiBridge INTERFACE \${WSTUI_WS_COMPILE_DEFINITIONS})
+    target_link_libraries(Wireshark::TuiBridge INTERFACE \${PTYSHARK_WS_LINK_LIBRARIES})
+    target_include_directories(Wireshark::TuiBridge INTERFACE \${PTYSHARK_WS_INCLUDE_DIRECTORIES})
+    target_include_directories(Wireshark::TuiBridge SYSTEM INTERFACE \${PTYSHARK_WS_SYSTEM_INCLUDE_DIRECTORIES})
+    target_compile_definitions(Wireshark::TuiBridge INTERFACE \${PTYSHARK_WS_COMPILE_DEFINITIONS})
 endif()
 "
         )
     endif()
 endfunction()
 
-variable_watch(CPACK_PACKAGE_NAME _wireshark_tui_export_on_cpack)
+variable_watch(CPACK_PACKAGE_NAME _ptyshark_export_on_cpack)

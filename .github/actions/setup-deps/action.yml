@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: Setup wireshark-tui build environment
+name: Setup ptyshark build environment
 description: Install OS build dependencies, Qt 6, and checkout Wireshark source
 
 inputs:

@@ -16,7 +16,7 @@
 
 PacketSearchController::PacketSearchController(QObject *parent) : QObject(parent) {}
 
-void PacketSearchController::setMode(Wstui::FindMode mode)
+void PacketSearchController::setMode(Ptyshark::FindMode mode)
 {
     if (mode_ != mode) {
         mode_ = mode;
@@ -24,7 +24,7 @@ void PacketSearchController::setMode(Wstui::FindMode mode)
     }
 }
 
-void PacketSearchController::setScope(Wstui::FindScope scope)
+void PacketSearchController::setScope(Ptyshark::FindScope scope)
 {
     if (scope_ != scope) {
         scope_ = scope;
@@ -42,14 +42,14 @@ void PacketSearchController::setCaseSensitive(bool caseSensitive)
 
 void PacketSearchController::nextMode()
 {
-    const int next = (static_cast<int>(mode_) + 1) % Wstui::kFindModeCount;
-    setMode(static_cast<Wstui::FindMode>(next));
+    const int next = (static_cast<int>(mode_) + 1) % Ptyshark::kFindModeCount;
+    setMode(static_cast<Ptyshark::FindMode>(next));
 }
 
 void PacketSearchController::nextScope()
 {
-    const int next = (static_cast<int>(scope_) + 1) % Wstui::kFindScopeCount;
-    setScope(static_cast<Wstui::FindScope>(next));
+    const int next = (static_cast<int>(scope_) + 1) % Ptyshark::kFindScopeCount;
+    setScope(static_cast<Ptyshark::FindScope>(next));
 }
 
 void PacketSearchController::toggleCaseSensitive()
@@ -85,7 +85,7 @@ bool PacketSearchController::findPrevious()
     return findWithOptions(lastQuery_, mode_, scope_, caseSensitive_, false);
 }
 
-bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMode mode, Wstui::FindScope scope,
+bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::FindMode mode, Ptyshark::FindScope scope,
                                              bool caseSensitive, bool forward)
 {
     setMode(mode);
@@ -103,7 +103,7 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
         return false;
     }
 
-    const QString effectiveQuery = (mode == Wstui::FindMode::String) ? query : query.trimmed();
+    const QString effectiveQuery = (mode == Ptyshark::FindMode::String) ? query : query.trimmed();
     if (effectiveQuery.isEmpty()) {
         setSearchResult(false, QStringLiteral("Enter a search query"));
         if (host_.report) {
@@ -137,7 +137,7 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
         g_free(searchStr);
     });
 
-    if (mode == Wstui::FindMode::DisplayFilter) {
+    if (mode == Ptyshark::FindMode::DisplayFilter) {
         df_error_t *dfErr = nullptr;
         if (!dfilter_compile(queryUtf8.constData(), &dfp, &dfErr)) {
             const QString msg =
@@ -158,7 +158,7 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
             }
             return false;
         }
-    } else if (mode == Wstui::FindMode::HexBytes) {
+    } else if (mode == Ptyshark::FindMode::HexBytes) {
         hexBytes = convert_string_to_hex(queryUtf8.constData(), &hexLen);
         if (!hexBytes || hexLen == 0) {
             lastQuery_ = effectiveQuery;
@@ -198,9 +198,9 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
     });
 
     bool found = false;
-    if (mode == Wstui::FindMode::DisplayFilter) {
+    if (mode == Ptyshark::FindMode::DisplayFilter) {
         found = cf_find_packet_dfilter(cf, dfp, cf->dir, true);
-    } else if (mode == Wstui::FindMode::HexBytes) {
+    } else if (mode == Ptyshark::FindMode::HexBytes) {
         cf->hex = true;
         cf->packet_data = true;
         found = cf_find_packet_data(cf, hexBytes, hexLen, cf->dir, false);
@@ -208,10 +208,10 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
         cf->string = true;
         cf->case_type = !caseSensitive;
         searchStr = convert_string_case(queryUtf8.constData(), cf->case_type);
-        if (scope == Wstui::FindScope::PacketList) {
+        if (scope == Ptyshark::FindScope::PacketList) {
             cf->summary_data = true;
             found = cf_find_packet_summary_line(cf, searchStr, cf->dir);
-        } else if (scope == Wstui::FindScope::PacketBytes) {
+        } else if (scope == Ptyshark::FindScope::PacketBytes) {
             cf->packet_data = true;
             found = cf_find_packet_data(cf, reinterpret_cast<const uint8_t *>(searchStr), std::strlen(searchStr),
                                         cf->dir, false);
@@ -222,16 +222,16 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
     }
 
     if (found) {
-        if (mode == Wstui::FindMode::String && scope == Wstui::FindScope::PacketDetails && cf->edt && cf->edt->tree &&
-            host_.selectMatchedField) {
+        if (mode == Ptyshark::FindMode::String && scope == Ptyshark::FindScope::PacketDetails && cf->edt &&
+            cf->edt->tree && host_.selectMatchedField) {
             if (field_info *fi = cf_find_string_protocol_tree(cf, cf->edt->tree)) {
                 host_.selectMatchedField(fi);
             }
-        } else if ((mode == Wstui::FindMode::HexBytes ||
-                    (mode == Wstui::FindMode::String && scope == Wstui::FindScope::PacketBytes)) &&
+        } else if ((mode == Ptyshark::FindMode::HexBytes ||
+                    (mode == Ptyshark::FindMode::String && scope == Ptyshark::FindScope::PacketBytes)) &&
                    host_.packetBytes) {
             const int fallbackLen =
-                (mode == Wstui::FindMode::HexBytes) ? static_cast<int>(hexLen) : static_cast<int>(queryUtf8.size());
+                (mode == Ptyshark::FindMode::HexBytes) ? static_cast<int>(hexLen) : static_cast<int>(queryUtf8.size());
             const int matchLen = (cf->search_len > 0) ? static_cast<int>(cf->search_len) : fallbackLen;
             const int pos = static_cast<int>(cf->search_pos);
             if (pos >= 0 && matchLen > 0 && pos < host_.packetBytes->byteCount()) {
@@ -257,12 +257,12 @@ bool PacketSearchController::findWithOptions(const QString &query, Wstui::FindMo
     }
 
     QString notFoundMsg;
-    if (mode == Wstui::FindMode::DisplayFilter) {
+    if (mode == Ptyshark::FindMode::DisplayFilter) {
         notFoundMsg = QStringLiteral("No packet matched filter: %1").arg(effectiveQuery);
-    } else if (mode == Wstui::FindMode::HexBytes) {
+    } else if (mode == Ptyshark::FindMode::HexBytes) {
         notFoundMsg = QStringLiteral("No packet contained hex bytes: %1").arg(effectiveQuery);
     } else {
-        notFoundMsg = QStringLiteral("No match for \"%1\" in %2").arg(effectiveQuery, Wstui::findScopeName(scope));
+        notFoundMsg = QStringLiteral("No match for \"%1\" in %2").arg(effectiveQuery, Ptyshark::findScopeName(scope));
     }
     setSearchResult(false, notFoundMsg);
     if (host_.report) {
@@ -315,7 +315,7 @@ bool PacketSearchController::goToFrame(int frameNumber)
 }
 
 QString PacketSearchController::composeFieldFilter(const QString &currentFilter, const QString &fieldExpr,
-                                                   Wstui::FieldFilterAction action)
+                                                   Ptyshark::FieldFilterAction action)
 {
     const QString expr = fieldExpr.trimmed();
     if (expr.isEmpty()) {
@@ -324,17 +324,17 @@ QString PacketSearchController::composeFieldFilter(const QString &currentFilter,
     const QString cur = currentFilter.trimmed();
 
     switch (action) {
-    case Wstui::FieldFilterAction::Selected:
+    case Ptyshark::FieldFilterAction::Selected:
         return expr;
-    case Wstui::FieldFilterAction::NotSelected:
+    case Ptyshark::FieldFilterAction::NotSelected:
         return QStringLiteral("!(%1)").arg(expr);
-    case Wstui::FieldFilterAction::AndSelected:
+    case Ptyshark::FieldFilterAction::AndSelected:
         return cur.isEmpty() ? expr : QStringLiteral("(%1) && (%2)").arg(cur, expr);
-    case Wstui::FieldFilterAction::OrSelected:
+    case Ptyshark::FieldFilterAction::OrSelected:
         return cur.isEmpty() ? expr : QStringLiteral("(%1) || (%2)").arg(cur, expr);
-    case Wstui::FieldFilterAction::AndNotSelected:
+    case Ptyshark::FieldFilterAction::AndNotSelected:
         return cur.isEmpty() ? QStringLiteral("!(%1)").arg(expr) : QStringLiteral("(%1) && !(%2)").arg(cur, expr);
-    case Wstui::FieldFilterAction::OrNotSelected:
+    case Ptyshark::FieldFilterAction::OrNotSelected:
         return cur.isEmpty() ? QStringLiteral("!(%1)").arg(expr) : QStringLiteral("(%1) || !(%2)").arg(cur, expr);
     }
     return expr;

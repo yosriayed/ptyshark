@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Cross-platform staging helper run during build to expose Wireshark's
 # dumpcap, runtime data files (coloring_rules.jsonc, wka, dfilters, ...),
-# and (on Windows) runtime DLLs alongside wstui in `${DEST_RUN_DIR}`.
+# and (on Windows) runtime DLLs alongside ptyshark in `${DEST_RUN_DIR}`.
 
 if(NOT DEST_RUN_DIR)
     message(FATAL_ERROR "DEST_RUN_DIR is required")

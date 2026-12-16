@@ -2,10 +2,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQml
-import WiresharkTerminal
+import Ptyshark
 
 Base {
-    themeId: Wstui.ThemeId.WiresharkLight
+    themeId: Ptyshark.ThemeId.WiresharkLight
     name: qsTr("Wireshark Light")
     shortName: qsTr("WS Light")
     description: qsTr("Classic desktop Wireshark crisp light theme with ocean blue highlights.")

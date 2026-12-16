@@ -1,30 +1,30 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Installer for Wireshark TUI (wstui) on Windows (x86_64).
+# Installer for ptyshark on Windows (x86_64).
 # NOTE: Prebuilt Windows release bundles are planned for a future release once
 # verified on Windows CI. Until then, pass -FromFile with a locally built
 # archive or build from source (see README.md).
 
 param(
-    [string]$Version = $(if ($env:WIRESHARK_TUI_VERSION) { $env:WIRESHARK_TUI_VERSION } else { "latest" }),
-    [string]$InstallDir = $(if ($env:WIRESHARK_TUI_INSTALL_DIR) { $env:WIRESHARK_TUI_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\wstui" }),
+    [string]$Version = $(if ($env:PTYSHARK_VERSION) { $env:PTYSHARK_VERSION } else { "latest" }),
+    [string]$InstallDir = $(if ($env:PTYSHARK_INSTALL_DIR) { $env:PTYSHARK_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\ptyshark" }),
     [string]$FromFile = "",
     [switch]$InsecureSkipVerify,
     [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = if ($env:WIRESHARK_TUI_REPO) { $env:WIRESHARK_TUI_REPO } else { "yosriayed/wireshark-tui" }
+$Repo = if ($env:PTYSHARK_REPO) { $env:PTYSHARK_REPO } else { "yosriayed/ptyshark" }
 
 if ($Uninstall) {
     Write-Host "Removing $InstallDir..."
     if (Test-Path $InstallDir) {
         Remove-Item -Recurse -Force $InstallDir
     }
-    Write-Host "wstui uninstalled. You may remove '$InstallDir' from your user PATH if desired."
+    Write-Host "ptyshark uninstalled. You may remove '$InstallDir' from your user PATH if desired."
     exit 0
 }
 
-$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("wstui-install-" + [System.Guid]::NewGuid().ToString("N"))
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ptyshark-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir | Out-Null
 
 try {
@@ -33,15 +33,15 @@ try {
             throw "Local bundle not found: $FromFile"
         }
         $ZipPath = $FromFile
-        Write-Host "Installing wstui from local bundle: $ZipPath"
+        Write-Host "Installing ptyshark from local bundle: $ZipPath"
     } else {
         if ($Version -eq "latest") {
             Write-Host "Resolving latest release from github.com/$Repo..."
-            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "wstui-installer" }
+            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "ptyshark-installer" }
             $Version = $release.tag_name
         }
 
-        $ArchiveName = "wstui-$Version-windows-x86_64.zip"
+        $ArchiveName = "ptyshark-$Version-windows-x86_64.zip"
         $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
         $ZipPath = Join-Path $TmpDir $ArchiveName
         Write-Host "Downloading $ArchiveName..."
@@ -74,14 +74,14 @@ try {
     Expand-Archive -Path $ZipPath -DestinationPath $ExtractDir -Force
 
     $BundleRoot = $ExtractDir
-    if (-not (Test-Path (Join-Path $BundleRoot "wstui.exe"))) {
+    if (-not (Test-Path (Join-Path $BundleRoot "ptyshark.exe"))) {
         $sub = Get-ChildItem -Path $ExtractDir -Directory | Select-Object -First 1
-        if ($sub -and (Test-Path (Join-Path $sub.FullName "wstui.exe"))) {
+        if ($sub -and (Test-Path (Join-Path $sub.FullName "ptyshark.exe"))) {
             $BundleRoot = $sub.FullName
         }
     }
-    if (-not (Test-Path (Join-Path $BundleRoot "wstui.exe"))) {
-        throw "Archive did not contain wstui.exe"
+    if (-not (Test-Path (Join-Path $BundleRoot "ptyshark.exe"))) {
+        throw "Archive did not contain ptyshark.exe"
     }
 
     $ParentDir = Split-Path -Parent $InstallDir
@@ -105,8 +105,8 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Installed wstui to $InstallDir"
-    Write-Host "Run 'wstui --version' to verify. (Install Npcap for live packet capture.)"
+    Write-Host "Installed ptyshark to $InstallDir"
+    Write-Host "Run 'ptyshark --version' to verify. (Install Npcap for live packet capture.)"
 } finally {
     if (Test-Path $TmpDir) {
         Remove-Item -Recurse -Force $TmpDir

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import QmlTui
 import QmlTui.Controls
-import WiresharkTerminal
+import Ptyshark
 
 Panel {
     id: root

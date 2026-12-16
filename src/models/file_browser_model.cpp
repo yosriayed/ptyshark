@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include "models/file_browser_model.h"
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -76,7 +76,7 @@ bool FileBrowserModel::isCaptureFileName(const QString &fileName)
 
 QString FileBrowserModel::formatFileSize(qint64 bytes)
 {
-    return Wstui::formatByteSize(bytes);
+    return Ptyshark::formatByteSize(bytes);
 }
 
 void FileBrowserModel::setErrorMessage(const QString &msg)

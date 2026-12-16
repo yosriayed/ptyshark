@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Item {
     id: root

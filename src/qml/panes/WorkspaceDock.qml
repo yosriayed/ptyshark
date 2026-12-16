@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import QmlTui
 import QmlTui.Dock
-import WiresharkTerminal
+import Ptyshark
 
 Item {
     id: root
@@ -125,7 +125,7 @@ Item {
         const json = LayoutMetrics.buildPresetLayoutJson(preset, root.wideLayout, [], curActive);
         dockWorkspace.restoreLayout(json);
         root.applyingLayout = false;
-        if (preset === Wstui.LayoutPreset.Auto) {
+        if (preset === Ptyshark.LayoutPreset.Auto) {
             root.settings.resetLayout();
         } else {
             root.settings.layoutPreset = preset;
@@ -140,7 +140,7 @@ Item {
         if (!root.workspaceReady || root.applyingLayout) {
             return;
         }
-        root.settings.layoutPreset = Wstui.LayoutPreset.Custom;
+        root.settings.layoutPreset = Ptyshark.LayoutPreset.Custom;
         root.settings.layout = dockWorkspace.saveLayout();
     }
 
@@ -155,7 +155,7 @@ Item {
     }
 
     function saveCustomLayoutOnExit(): void {
-        if (root.workspaceReady && root.settings.layoutPreset === Wstui.LayoutPreset.Custom) {
+        if (root.workspaceReady && root.settings.layoutPreset === Ptyshark.LayoutPreset.Custom) {
             root.settings.layout = dockWorkspace.saveLayout();
         }
     }
@@ -181,11 +181,11 @@ Item {
     }
 
     onWideLayoutChanged: {
-        if (root.workspaceReady && root.settings.layoutPreset === Wstui.LayoutPreset.Auto) {
+        if (root.workspaceReady && root.settings.layoutPreset === Ptyshark.LayoutPreset.Auto) {
             const curActive = root.activePaneId();
             const hadFocus = root.activePaneItem() !== null;
             root.applyingLayout = true;
-            dockWorkspace.restoreLayout(LayoutMetrics.buildPresetLayoutJson(Wstui.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive));
+            dockWorkspace.restoreLayout(LayoutMetrics.buildPresetLayoutJson(Ptyshark.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive));
             root.applyingLayout = false;
             if (hadFocus) {
                 dockWorkspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");

@@ -10,7 +10,7 @@
 #include <QmlTui/Core/Primitives/Color.h>
 #include <QmlTui/Core/Primitives/TerminalCapabilities.h>
 
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 class TuiPacketColorizer;
 
@@ -21,14 +21,14 @@ class SettingsStore : public QObject
     QML_UNCREATABLE("SettingsStore is owned by CaptureController")
     Q_DISABLE_COPY_MOVE(SettingsStore)
 
-    Q_PROPERTY(Wstui::ThemeId theme READ theme WRITE setTheme NOTIFY themeChanged FINAL)
-    Q_PROPERTY(Wstui::ThemeId defaultTheme READ defaultTheme CONSTANT FINAL)
-    Q_PROPERTY(Wstui::ColorMode colorMode READ colorMode WRITE setColorMode NOTIFY colorModeChanged FINAL)
-    Q_PROPERTY(Wstui::ColorMode defaultColorMode READ defaultColorMode CONSTANT FINAL)
+    Q_PROPERTY(Ptyshark::ThemeId theme READ theme WRITE setTheme NOTIFY themeChanged FINAL)
+    Q_PROPERTY(Ptyshark::ThemeId defaultTheme READ defaultTheme CONSTANT FINAL)
+    Q_PROPERTY(Ptyshark::ColorMode colorMode READ colorMode WRITE setColorMode NOTIFY colorModeChanged FINAL)
+    Q_PROPERTY(Ptyshark::ColorMode defaultColorMode READ defaultColorMode CONSTANT FINAL)
     Q_PROPERTY(QString colorModeName READ colorModeName NOTIFY colorModeChanged FINAL)
     Q_PROPERTY(
-        Wstui::LayoutPreset layoutPreset READ layoutPreset WRITE setLayoutPreset NOTIFY layoutPresetChanged FINAL)
-    Q_PROPERTY(Wstui::LayoutPreset defaultLayoutPreset READ defaultLayoutPreset CONSTANT FINAL)
+        Ptyshark::LayoutPreset layoutPreset READ layoutPreset WRITE setLayoutPreset NOTIFY layoutPresetChanged FINAL)
+    Q_PROPERTY(Ptyshark::LayoutPreset defaultLayoutPreset READ defaultLayoutPreset CONSTANT FINAL)
     Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged FINAL)
     Q_PROPERTY(QStringList recentFiles READ recentFiles NOTIFY recentFilesChanged FINAL)
     Q_PROPERTY(QStringList filterHistory READ filterHistory NOTIFY filterHistoryChanged FINAL)
@@ -40,23 +40,23 @@ public:
     void setPersistenceReady(bool ready) { persistenceReady_ = ready; }
     void setSettingsPathOverride(const QString &path) { pathOverride_ = path; }
 
-    Wstui::ThemeId theme() const { return theme_; }
-    void setTheme(Wstui::ThemeId theme);
-    Wstui::ThemeId defaultTheme() const { return Wstui::kDefaultTheme; }
+    Ptyshark::ThemeId theme() const { return theme_; }
+    void setTheme(Ptyshark::ThemeId theme);
+    Ptyshark::ThemeId defaultTheme() const { return Ptyshark::kDefaultTheme; }
     Q_INVOKABLE qmltui::Color resolveTerminalSelectedFg(const qmltui::TerminalCapabilities &caps) const;
 
-    Wstui::ColorMode colorMode() const;
-    void setColorMode(Wstui::ColorMode mode);
-    void applyCliColorMode(Wstui::ColorMode mode);
-    Wstui::ColorMode defaultColorMode() const { return Wstui::kDefaultColorMode; }
+    Ptyshark::ColorMode colorMode() const;
+    void setColorMode(Ptyshark::ColorMode mode);
+    void applyCliColorMode(Ptyshark::ColorMode mode);
+    Ptyshark::ColorMode defaultColorMode() const { return Ptyshark::kDefaultColorMode; }
     QString colorModeName() const;
     Q_INVOKABLE void nextColorMode();
     Q_INVOKABLE void prevColorMode();
     Q_INVOKABLE void resetAppearance();
 
-    Wstui::LayoutPreset layoutPreset() const { return layoutPreset_; }
-    void setLayoutPreset(Wstui::LayoutPreset preset);
-    Wstui::LayoutPreset defaultLayoutPreset() const { return Wstui::kDefaultLayoutPreset; }
+    Ptyshark::LayoutPreset layoutPreset() const { return layoutPreset_; }
+    void setLayoutPreset(Ptyshark::LayoutPreset preset);
+    Ptyshark::LayoutPreset defaultLayoutPreset() const { return Ptyshark::kDefaultLayoutPreset; }
 
     QString layout() const { return layout_; }
     void setLayout(const QString &layout);
@@ -91,8 +91,8 @@ private:
     QString pathOverride_;
     bool persistenceReady_ = false;
 
-    Wstui::ThemeId theme_ = Wstui::kDefaultTheme;
-    Wstui::LayoutPreset layoutPreset_ = Wstui::kDefaultLayoutPreset;
+    Ptyshark::ThemeId theme_ = Ptyshark::kDefaultTheme;
+    Ptyshark::LayoutPreset layoutPreset_ = Ptyshark::kDefaultLayoutPreset;
     QString layout_;
     QStringList recentFiles_;
     QStringList filterHistory_;

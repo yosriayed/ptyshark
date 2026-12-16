@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Column {
     id: root
@@ -110,7 +110,7 @@ Column {
 
         ActionPill {
             keyText: "[D]"
-            labelText: root.followModel.direction === Wstui.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Wstui.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
+            labelText: root.followModel.direction === Ptyshark.FollowDirection.Both ? qsTr("Both Hosts") : (root.followModel.direction === Ptyshark.FollowDirection.ClientToServer ? qsTr("Client → Server") : qsTr("Server → Client"))
             labelColor: Theme.hiFg
             labelBold: true
             onActivated: root.toggleDirectionRequested()
@@ -118,7 +118,7 @@ Column {
 
         ActionPill {
             keyText: "[H]"
-            labelText: root.followModel.format === Wstui.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
+            labelText: root.followModel.format === Ptyshark.FollowFormat.Ascii ? qsTr("ASCII") : qsTr("Hex Dump")
             labelColor: Theme.hiFg
             labelBold: true
             onActivated: root.toggleFormatRequested()

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Item {
     id: root
@@ -71,13 +71,13 @@ Item {
     }
 
     function categoryColor(cat: int): color {
-        if (cat === Wstui.SuggestionCategory.Operator || cat === Wstui.SuggestionCategory.Logical) {
+        if (cat === Ptyshark.SuggestionCategory.Operator || cat === Ptyshark.SuggestionCategory.Logical) {
             return Theme.accentAmber;
         }
-        if (cat === Wstui.SuggestionCategory.Function) {
+        if (cat === Ptyshark.SuggestionCategory.Function) {
             return Theme.accentPurple;
         }
-        if (cat === Wstui.SuggestionCategory.Protocol) {
+        if (cat === Ptyshark.SuggestionCategory.Protocol) {
             return Theme.accentCyan;
         }
         return Theme.accentGreen;

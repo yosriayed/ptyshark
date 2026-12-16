@@ -20,16 +20,16 @@
 
 int main(int argc, char **argv)
 {
-    WstuiApp::PlatformGuard platformGuard;
+    PtysharkApp::PlatformGuard platformGuard;
 
     QCoreApplication app(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("wstui_harness"));
+    QCoreApplication::setApplicationName(QStringLiteral("ptyshark_harness"));
 
-    const WstuiApp::AppPaths paths = WstuiApp::resolveAppPaths(argv[0]);
-    WstuiApp::configureBundledDataDir(paths.appDir);
+    const PtysharkApp::AppPaths paths = PtysharkApp::resolveAppPaths(argv[0]);
+    PtysharkApp::configureBundledDataDir(paths.appDir);
 
     QCommandLineParser parser;
-    WstuiApp::addCommonCliOptions(parser);
+    PtysharkApp::addCommonCliOptions(parser);
     auto addHiddenOption = [&](QCommandLineOption option) {
         option.setFlags(QCommandLineOption::HiddenFromHelp);
         parser.addOption(option);
@@ -49,7 +49,7 @@ int main(int argc, char **argv)
         {QStringLiteral("benchmark"), QStringLiteral("Measure cached model reads and navigation (with --inspect)")});
     parser.process(app);
 
-    WstuiApp::initVersionInfo();
+    PtysharkApp::initVersionInfo();
     if (parser.isSet(QStringLiteral("version"))) {
         show_version();
         return 0;
@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     const auto logMode =
         isInspect ? LogRedirection::Mode::Inspect
                   : (isInteractive ? LogRedirection::Mode::Interactive : LogRedirection::Mode::NonInteractive);
-    if (!log.setup(WstuiApp::requestedLogPath(parser), logMode, resolvedLogPath, logError)) {
+    if (!log.setup(PtysharkApp::requestedLogPath(parser), logMode, resolvedLogPath, logError)) {
         std::fprintf(stderr, "%s\n", qPrintable(logError));
         return 2;
     }
@@ -97,7 +97,8 @@ int main(int argc, char **argv)
     startup.start();
     CaptureController controller;
     controller.setLogPath(resolvedLogPath);
-    const auto discovery = isFollowWorker ? Wstui::InterfaceDiscovery::Disabled : Wstui::InterfaceDiscovery::Enabled;
+    const auto discovery =
+        isFollowWorker ? Ptyshark::InterfaceDiscovery::Disabled : Ptyshark::InterfaceDiscovery::Enabled;
     if (!controller.initialize(paths.executableUtf8.constData(), discovery)) {
         return log.reportStartupError(1, controller.status());
     }
@@ -108,16 +109,16 @@ int main(int argc, char **argv)
         if (!doc.isObject()) {
             return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
         }
-        return WstuiApp::runFollowWorker(controller, doc.object());
+        return PtysharkApp::runFollowWorker(controller, doc.object());
     }
 
     QString colorError;
-    if (!WstuiApp::validateAndApplyColorMode(parser, controller, colorError)) {
+    if (!PtysharkApp::validateAndApplyColorMode(parser, controller, colorError)) {
         return log.reportStartupError(2, colorError);
     }
 
     if (isListInterfaces) {
-        return WstuiApp::printInterfaceList(controller, log);
+        return PtysharkApp::printInterfaceList(controller, log);
     }
 
     if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
@@ -164,7 +165,7 @@ int main(int argc, char **argv)
     const qint64 loadMs = startup.elapsed() - initMs;
 
     if (parser.isSet(exerciseOption) && !inputFile.isEmpty()) {
-        if (!WstuiTest::runExerciseChecks(controller, inputFile)) {
+        if (!PtysharkTest::runExerciseChecks(controller, inputFile)) {
             return 3;
         }
     }
@@ -184,15 +185,15 @@ int main(int argc, char **argv)
     }
 
     if (isInspect) {
-        WstuiTest::InspectOptions opts;
+        PtysharkTest::InspectOptions opts;
         opts.inputFile = inputFile;
         opts.inspectFollow = parser.isSet(inspectFollowOption);
         opts.benchmark = parser.isSet(benchmarkOption);
         opts.initMs = initMs;
         opts.loadMs = loadMs;
         opts.filterMs = filterMs;
-        return WstuiTest::runInspectOutput(controller, opts, log);
+        return PtysharkTest::runInspectOutput(controller, opts, log);
     }
 
-    return WstuiApp::runInteractiveUi(app, controller, paths.appDir, log);
+    return PtysharkApp::runInteractiveUi(app, controller, paths.appDir, log);
 }

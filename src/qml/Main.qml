@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Terminal {
     id: root
@@ -26,7 +26,7 @@ Terminal {
     property bool terminalColorsQueried: false
 
     function ensureTerminalColorsQueried(): void {
-        if (!root.terminalColorsQueried && root.settings.theme === Wstui.ThemeId.Terminal) {
+        if (!root.terminalColorsQueried && root.settings.theme === Ptyshark.ThemeId.Terminal) {
             root.terminalColorsQueried = true;
             root.queryColors();
         }

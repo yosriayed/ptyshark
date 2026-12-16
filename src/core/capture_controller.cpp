@@ -280,7 +280,7 @@ bool CaptureController::hasUnsavedData() const
     return cf_has_unsaved_data(const_cast<capture_file *>(&capture_));
 }
 
-bool CaptureController::initialize(const char *executable, Wstui::InterfaceDiscovery discovery)
+bool CaptureController::initialize(const char *executable, Ptyshark::InterfaceDiscovery discovery)
 {
     if (runtime_.isInitialized()) {
         return true;
@@ -298,7 +298,7 @@ bool CaptureController::initialize(const char *executable, Wstui::InterfaceDisco
     cfCallbackRegistered_ = true;
 
     liveCapture_.initializeSession();
-    if (discovery == Wstui::InterfaceDiscovery::Enabled) {
+    if (discovery == Ptyshark::InterfaceDiscovery::Enabled) {
         interfaces_.refresh();
     }
 
@@ -413,7 +413,7 @@ void CaptureController::close()
     emit unsavedStateChanged();
 }
 
-QVariantMap CaptureController::saveCapture(const QString &path, Wstui::SaveScope scope, bool allowOverwrite)
+QVariantMap CaptureController::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
 {
     auto fail = [this](const QString &msg, bool exists = false) -> QVariantMap {
         if (!exists && !msg.isEmpty()) {
@@ -450,7 +450,7 @@ QVariantMap CaptureController::saveCapture(const QString &path, Wstui::SaveScope
     }
 
     const QByteArray encodedPath = resolvedPath.toUtf8();
-    const bool isDisplayedExport = (scope == Wstui::SaveScope::DisplayedPackets);
+    const bool isDisplayedExport = (scope == Ptyshark::SaveScope::DisplayedPackets);
 
     if (isDisplayedExport && capture_.filename && files_identical(capture_.filename, encodedPath.constData())) {
         return fail(QStringLiteral("Cannot export displayed packets onto the currently open capture file"));
@@ -810,8 +810,8 @@ bool CaptureController::followCurrentStream()
     return applyFilter(info->filter);
 }
 
-QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDirection direction,
-                                                Wstui::FollowFormat format, const QString &protocol, int maxLines)
+QVariantMap CaptureController::followStreamData(int streamIndex, Ptyshark::FollowDirection direction,
+                                                Ptyshark::FollowFormat format, const QString &protocol, int maxLines)
 {
     if (busy_) {
         return {{QStringLiteral("valid"), false}};
@@ -834,7 +834,7 @@ QVariantMap CaptureController::followStreamData(int streamIndex, Wstui::FollowDi
 }
 
 QVariantMap CaptureController::exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
-                                                  Wstui::FollowDirection direction, Wstui::FollowFormat format,
+                                                  Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
                                                   const QString &protocol)
 {
     if (busy_) {

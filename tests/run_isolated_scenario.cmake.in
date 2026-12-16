@@ -4,4 +4,4 @@ file(REMOVE_RECURSE "${ARTIFACT_DIR}/profile")
 file(MAKE_DIRECTORY "${ARTIFACT_DIR}/profile")
 set(ENV{WIRESHARK_CONFIG_DIR} "${ARTIFACT_DIR}/profile")
 
-include("@_wstui_upstream_scenario_driver@")
+include("@_ptyshark_upstream_scenario_driver@")

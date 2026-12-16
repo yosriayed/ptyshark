@@ -5,13 +5,13 @@
 #include <QString>
 #include <QVector>
 
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 struct FilterSuggestion {
     QString text;
     QString name;
     QString type;
-    Wstui::SuggestionCategory category = Wstui::SuggestionCategory::Field;
+    Ptyshark::SuggestionCategory category = Ptyshark::SuggestionCategory::Field;
 };
 
 struct FilterSuggestionResult {

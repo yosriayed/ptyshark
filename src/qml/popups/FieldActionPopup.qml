@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Popup {
     id: root
@@ -23,14 +23,14 @@ Popup {
                 section: qsTr("Apply as Filter"),
                 key: "1",
                 label: qsTr("Selected"),
-                action: Wstui.FieldFilterAction.Selected
+                action: Ptyshark.FieldFilterAction.Selected
             });
             list.push({
                 id: "apply_not",
                 section: qsTr("Apply as Filter"),
                 key: "2",
                 label: qsTr("Not Selected"),
-                action: Wstui.FieldFilterAction.NotSelected
+                action: Ptyshark.FieldFilterAction.NotSelected
             });
             if (root.hasActiveFilter) {
                 list.push({
@@ -38,28 +38,28 @@ Popup {
                     section: qsTr("Apply as Filter"),
                     key: "3",
                     label: qsTr("… and Selected"),
-                    action: Wstui.FieldFilterAction.AndSelected
+                    action: Ptyshark.FieldFilterAction.AndSelected
                 });
                 list.push({
                     id: "apply_or",
                     section: qsTr("Apply as Filter"),
                     key: "4",
                     label: qsTr("… or Selected"),
-                    action: Wstui.FieldFilterAction.OrSelected
+                    action: Ptyshark.FieldFilterAction.OrSelected
                 });
                 list.push({
                     id: "apply_and_not",
                     section: qsTr("Apply as Filter"),
                     key: "5",
                     label: qsTr("… and not Selected"),
-                    action: Wstui.FieldFilterAction.AndNotSelected
+                    action: Ptyshark.FieldFilterAction.AndNotSelected
                 });
                 list.push({
                     id: "apply_or_not",
                     section: qsTr("Apply as Filter"),
                     key: "6",
                     label: qsTr("… or not Selected"),
-                    action: Wstui.FieldFilterAction.OrNotSelected
+                    action: Ptyshark.FieldFilterAction.OrNotSelected
                 });
             }
             list.push({
@@ -67,7 +67,7 @@ Popup {
                 section: qsTr("Prepare a Filter"),
                 key: "P",
                 label: qsTr("Prepare Selected"),
-                action: Wstui.FieldFilterAction.Selected
+                action: Ptyshark.FieldFilterAction.Selected
             });
             if (root.hasActiveFilter) {
                 list.push({
@@ -75,14 +75,14 @@ Popup {
                     section: qsTr("Prepare a Filter"),
                     key: "A",
                     label: qsTr("Prepare … and Selected"),
-                    action: Wstui.FieldFilterAction.AndSelected
+                    action: Ptyshark.FieldFilterAction.AndSelected
                 });
                 list.push({
                     id: "prepare_or",
                     section: qsTr("Prepare a Filter"),
                     key: "O",
                     label: qsTr("Prepare … or Selected"),
-                    action: Wstui.FieldFilterAction.OrSelected
+                    action: Ptyshark.FieldFilterAction.OrSelected
                 });
             }
             list.push({

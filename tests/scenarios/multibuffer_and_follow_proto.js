@@ -5,7 +5,7 @@
 // and Jump-to-Packet (J).
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("GET /test.txt");
 
     // Jump to Frame #6 (HTTP/1.1 200 OK with Brotli-decompressed secondary buffer)

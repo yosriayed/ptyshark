@@ -3,7 +3,7 @@
 // click on suggestion item, and live syntax validation.
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.press("/");
     app.typeText("udp.");
     app.expectText("Suggestions");

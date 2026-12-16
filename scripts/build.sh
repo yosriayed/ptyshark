@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Standalone headless build helper for wireshark-tui against an unmodified
+# Standalone headless build helper for ptyshark against an unmodified
 # upstream Wireshark source tree (>= 4.7; applies patches/wireshark-qtcore-models.patch
 # in a build-directory overlay when ui/qt/models/CMakeLists.txt is not yet upstream).
 set -euo pipefail
@@ -30,7 +30,7 @@ QMLTUI_GIT_TAG="${_caller_qt_ref:-${QMLTUI_GIT_REF}}"
 QMLTUI_DOCK_GIT_REPOSITORY="${_caller_dock_url:-${QMLTUI_DOCK_GIT_URL}}"
 QMLTUI_DOCK_GIT_TAG="${_caller_dock_ref:-${QMLTUI_DOCK_GIT_REF}}"
 
-USE_LOCAL_SIBLINGS="${WSTUI_USE_LOCAL_SIBLINGS:-1}"
+USE_LOCAL_SIBLINGS="${PTYSHARK_USE_LOCAL_SIBLINGS:-1}"
 
 if [[ -n "${WIRESHARK_SRC}" ]]; then
     if [[ ! -f "${WIRESHARK_SRC}/CMakeLists.txt" ]]; then
@@ -64,7 +64,7 @@ fi
 
 EXTRA_CMAKE_ARGS=(
     "-DWIRESHARK_SOURCE_DIR=${WIRESHARK_SRC}"
-    "-DWSTUI_USE_LOCAL_SIBLINGS=${CMAKE_USE_SIBLINGS}"
+    "-DPTYSHARK_USE_LOCAL_SIBLINGS=${CMAKE_USE_SIBLINGS}"
     "-DQMLTUI_GIT_REPOSITORY=${QMLTUI_GIT_REPOSITORY}"
     "-DQMLTUI_GIT_TAG=${QMLTUI_GIT_TAG}"
     "-DQMLTUI_DOCK_GIT_REPOSITORY=${QMLTUI_DOCK_GIT_REPOSITORY}"
@@ -87,13 +87,13 @@ BUILD_TESTS="${BUILD_TESTS:-ON}"
 cmake -S "${TUI_DIR}" -B "${BUILD_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-RelWithDebInfo}" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS="${CMAKE_EXPORT_COMPILE_COMMANDS:-ON}" \
-    -DENABLE_WIRESHARK_TUI_TESTS="${BUILD_TESTS}" \
-    -DWSTUI_BUILD_TSHARK="${BUILD_TSHARK}" \
+    -DENABLE_PTYSHARK_TESTS="${BUILD_TESTS}" \
+    -DPTYSHARK_BUILD_TSHARK="${BUILD_TSHARK}" \
     "${EXTRA_CMAKE_ARGS[@]}" \
     ${1+"$@"}
 
-TARGETS=(wstui)
+TARGETS=(ptyshark)
 if [[ "${BUILD_TESTS}" == "ON" ]]; then
-    TARGETS+=(wstui_harness wstui_qmllint tst_wstui_units tst_wstui_integration)
+    TARGETS+=(ptyshark_harness ptyshark_qmllint tst_ptyshark_units tst_ptyshark_integration)
 fi
 cmake --build "${BUILD_DIR}" --target "${TARGETS[@]}"

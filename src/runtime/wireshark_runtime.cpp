@@ -43,7 +43,7 @@ bool WiresharkRuntime::initialize(const char *executable, capture_file *capture,
         setTerminalCallbackSink(nullptr);
     });
 
-    ws_log_init(nullptr, "wstui");
+    ws_log_init(nullptr, "ptyshark");
     init_process_policies();
     relinquish_special_privs_perm();
     if (char *error = configuration_init(executable, "wireshark")) {
@@ -54,7 +54,7 @@ bool WiresharkRuntime::initialize(const char *executable, capture_file *capture,
     progdirsInit = true;
 
     init_terminal_callbacks();
-    init_report_alert_box("wstui");
+    init_report_alert_box("ptyshark");
 
     const file_extension_info *extensions = nullptr;
     unsigned count = 0;

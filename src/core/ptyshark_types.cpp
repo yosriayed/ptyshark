@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
-namespace Wstui
+namespace Ptyshark
 {
 
 QString colorModeKey(ColorMode mode)
@@ -192,4 +192,4 @@ QString formatByteSize(qint64 bytes)
     return QStringLiteral("%1 GiB").arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
 }
 
-} // namespace Wstui
+} // namespace Ptyshark

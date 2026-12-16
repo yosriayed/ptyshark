@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Compare wireshark-tui models, CLI validation, and follow-worker IPC with tshark."""
+"""Compare ptyshark models, CLI validation, and follow-worker IPC with tshark."""
 import json
 import os
 import struct
@@ -15,9 +15,9 @@ TSHARK = ""
 CAPTURES = Path()
 
 
-class WstuiModelTestCase(unittest.TestCase):
+class PtysharkModelTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="wstui-model-test-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="ptyshark-model-test-")
         self.tmpdir = Path(self._tmp.name)
         self.env = dict(os.environ, WIRESHARK_CONFIG_DIR=str(self.tmpdir))
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
@@ -47,12 +47,12 @@ class WstuiModelTestCase(unittest.TestCase):
         return json.loads(result.stdout)
 
 
-class TestCliValidation(WstuiModelTestCase):
+class TestCliValidation(PtysharkModelTestCase):
     def test_version_and_help(self) -> None:
         for flag in ("-v", "--version"):
             ver = self.run_frontend(flag, timeout=30)
             self.assertEqual(ver.returncode, 0, (flag, ver.stderr))
-            self.assertIn("Wireshark TUI", ver.stdout)
+            self.assertIn("ptyshark", ver.stdout)
 
         help_res = self.run_frontend("--help", timeout=30)
         self.assertEqual(help_res.returncode, 0, help_res.stderr)
@@ -116,7 +116,7 @@ class TestCliValidation(WstuiModelTestCase):
                 self.assertTrue(res.stderr.strip())
 
 
-class TestTsharkParity(WstuiModelTestCase):
+class TestTsharkParity(PtysharkModelTestCase):
     def test_packet_counts_trees_and_bytes(self) -> None:
         for filename in ("dhcp.pcap", "dhcp.pcapng", "http.pcap", "dns_port.pcap"):
             with self.subTest(capture=filename):
@@ -166,7 +166,7 @@ class TestTsharkParity(WstuiModelTestCase):
         self.assertEqual(dns_2["selected_stream_proto"], "UDP")
 
 
-class TestFollowStreamAndWorker(WstuiModelTestCase):
+class TestFollowStreamAndWorker(PtysharkModelTestCase):
     def _make_large_capture(self) -> Path:
         large = self.tmpdir / "large-follow.pcap"
         subprocess.run(
@@ -198,7 +198,7 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
                 "QMLTUI_RUNNER_COLUMNS": "120",
                 "QMLTUI_RUNNER_ROWS": "32",
                 "QMLTUI_RUNNER_TIMEOUT_MS": "15000",
-                "WIRESHARK_TUI_LOG": str(follow_log),
+                "PTYSHARK_LOG": str(follow_log),
             },
         )
         result_path = artifacts / "result.json"
@@ -212,7 +212,7 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
         self.assertEqual(scenario_result["status"], "passed", scenario_result)
 
         session_log = follow_log.read_text(encoding="utf-8")
-        self.assertEqual(session_log.count("=== wstui session started at "), 1, session_log)
+        self.assertEqual(session_log.count("=== ptyshark session started at "), 1, session_log)
         self.assertNotIn("Destroyed while process", session_log)
         for message in ("Wireshark Terminal UI started", "Wireshark Terminal UI stopped"):
             self.assertNotIn(message, session_log)
@@ -367,7 +367,7 @@ class TestFollowStreamAndWorker(WstuiModelTestCase):
         self.assertEqual([line["text"] for line in wrapping_data["lines"]], expected)
 
 
-class TestColorModesAndSettings(WstuiModelTestCase):
+class TestColorModesAndSettings(PtysharkModelTestCase):
     def test_color_modes_and_alerts(self) -> None:
         auto_http = self.inspect(CAPTURES / "http.pcap")
         self.assertEqual(auto_http["color_mode"], "Auto")
@@ -404,7 +404,7 @@ class TestColorModesAndSettings(WstuiModelTestCase):
         self.assertEqual(bad_tcp_dark["rows"][5]["fg"], "#f78787")
 
     def test_schema_v1_settings_persistence(self) -> None:
-        settings_file = self.tmpdir / "tui_settings.ini"
+        settings_file = self.tmpdir / "ptyshark.ini"
         settings_file.write_text(
             "[General]\nschema_version=1\ncolor_mode=auto\ntheme=ws-dark\nlayout_preset=auto\n",
             encoding="utf-8",
@@ -480,7 +480,7 @@ class TestColorModesAndSettings(WstuiModelTestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        sys.exit("Usage: check_models.py <wstui_harness> <tshark> <captures_dir> [unittest args...]")
+        sys.exit("Usage: check_models.py <ptyshark_harness> <tshark> <captures_dir> [unittest args...]")
     FRONTEND, TSHARK, _captures = sys.argv[1:4]
     CAPTURES = Path(_captures)
     unittest.main(argv=[sys.argv[0], *sys.argv[4:]], verbosity=2)

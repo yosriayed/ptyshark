@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Collect, rewrite, verify, and ad-hoc sign non-system macOS dylibs for wstui bundles."""
+"""Collect, rewrite, verify, and ad-hoc sign non-system macOS dylibs for ptyshark bundles."""
 import argparse
 import os
 import platform
@@ -112,7 +112,7 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
 
     qt_lib_dirs = discover_qt_lib_dirs()
     root_rpaths: list[str] = []
-    for root_bin in (os.path.join(run_dir, "wstui"), os.path.join(run_dir, "dumpcap")):
+    for root_bin in (os.path.join(run_dir, "ptyshark"), os.path.join(run_dir, "dumpcap")):
         for rp in otool_rpaths(root_bin, run_dir, run_dir):
             if rp not in root_rpaths:
                 root_rpaths.append(rp)
@@ -155,7 +155,7 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
         queue.append(staged_file)
         orig_path[staged_file] = os.path.realpath(source_file) if os.path.exists(source_file) else source_file
 
-    enqueue(os.path.join(stage, "bin", "wstui"), os.path.join(run_dir, "wstui"))
+    enqueue(os.path.join(stage, "bin", "ptyshark"), os.path.join(run_dir, "ptyshark"))
     if os.path.exists(os.path.join(stage, "bin", "dumpcap")):
         enqueue(os.path.join(stage, "bin", "dumpcap"), os.path.join(run_dir, "dumpcap"))
 
@@ -251,7 +251,7 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Bundle macOS dylibs for wstui release tarballs")
+    parser = argparse.ArgumentParser(description="Bundle macOS dylibs for ptyshark release tarballs")
     parser.add_argument("--stage", required=True)
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--qt-qml-dir", required=True)

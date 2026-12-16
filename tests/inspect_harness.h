@@ -6,7 +6,7 @@
 class CaptureController;
 class LogRedirection;
 
-namespace WstuiTest
+namespace PtysharkTest
 {
 
 struct InspectOptions {
@@ -21,4 +21,4 @@ struct InspectOptions {
 bool runExerciseChecks(CaptureController &controller, const QString &inputFile);
 int runInspectOutput(CaptureController &controller, const InspectOptions &options, const LogRedirection &log);
 
-} // namespace WstuiTest
+} // namespace PtysharkTest

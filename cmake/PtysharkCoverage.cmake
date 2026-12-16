@@ -1,23 +1,23 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 include_guard(GLOBAL)
 
-# Source-based Clang code coverage for wireshark-tui targets.
-# Enabled with -DWSTUI_ENABLE_COVERAGE=ON when building with Clang.
+# Source-based Clang code coverage for ptyshark targets.
+# Enabled with -DPTYSHARK_ENABLE_COVERAGE=ON when building with Clang.
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR
-        "WSTUI_ENABLE_COVERAGE requires a Clang C++ compiler "
+        "PTYSHARK_ENABLE_COVERAGE requires a Clang C++ compiler "
         "(CMAKE_CXX_COMPILER_ID is '${CMAKE_CXX_COMPILER_ID}'). "
         "Configure with -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++.")
 endif()
 
-find_program(WSTUI_LLVM_PROFDATA NAMES llvm-profdata REQUIRED)
-find_program(WSTUI_LLVM_COV NAMES llvm-cov REQUIRED)
+find_program(PTYSHARK_LLVM_PROFDATA NAMES llvm-profdata REQUIRED)
+find_program(PTYSHARK_LLVM_COV NAMES llvm-cov REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-# Instrument only wireshark-tui's own C++ library target (`wstui_core`), leaving
+# Instrument only ptyshark's own C++ library target (`ptyshark_core`), leaving
 # Wireshark, QmlTui, and QmlTui.Dock uninstrumented.
-function(wstui_enable_target_coverage target_name)
+function(ptyshark_enable_target_coverage target_name)
     if(NOT TARGET "${target_name}")
         return()
     endif()
@@ -37,28 +37,28 @@ function(wstui_enable_target_coverage target_name)
 endfunction()
 
 # Exclude generated moc/rcc/qmlcachegen files and any non-src paths.
-set(WSTUI_COVERAGE_IGNORE_REGEX
+set(PTYSHARK_COVERAGE_IGNORE_REGEX
     "(_autogen/|/\\.rcc/|/qmlcache/|_[a-zA-Z0-9_]*qmltyperegistrations\\.cpp$|/tests/|/third_party/|/build)"
     CACHE STRING "Regular expression of paths excluded from llvm-cov reports"
 )
 
-function(wstui_register_coverage_targets)
-    wstui_enable_target_coverage(wstui_core)
+function(ptyshark_register_coverage_targets)
+    ptyshark_enable_target_coverage(ptyshark_core)
 
     set(cov_object_args)
-    foreach(tgt IN ITEMS wstui_harness tst_wstui_units tst_wstui_integration)
+    foreach(tgt IN ITEMS ptyshark_harness tst_ptyshark_units tst_ptyshark_integration)
         if(TARGET "${tgt}")
             # Instrument test executables too so inline functions in src/*.h
             # have consistent coverage mappings across all translation units
-            # (tests/ itself is excluded by WSTUI_COVERAGE_IGNORE_REGEX).
-            wstui_enable_target_coverage("${tgt}")
+            # (tests/ itself is excluded by PTYSHARK_COVERAGE_IGNORE_REGEX).
+            ptyshark_enable_target_coverage("${tgt}")
             list(APPEND cov_object_args "$<TARGET_FILE:${tgt}>")
         endif()
     endforeach()
 
     if(NOT cov_object_args)
         message(FATAL_ERROR
-            "WSTUI_ENABLE_COVERAGE requires ENABLE_WIRESHARK_TUI_TESTS=ON so test executables exist for llvm-cov.")
+            "PTYSHARK_ENABLE_COVERAGE requires ENABLE_PTYSHARK_TESTS=ON so test executables exist for llvm-cov.")
     endif()
 
     set(coverage_dir "${CMAKE_BINARY_DIR}/coverage")
@@ -68,9 +68,9 @@ function(wstui_register_coverage_targets)
             --build-dir "${CMAKE_BINARY_DIR}"
             --source-dir "${PROJECT_SOURCE_DIR}"
             --coverage-dir "${coverage_dir}"
-            --llvm-profdata "${WSTUI_LLVM_PROFDATA}"
-            --llvm-cov "${WSTUI_LLVM_COV}"
-            --ignore-regex "${WSTUI_COVERAGE_IGNORE_REGEX}"
+            --llvm-profdata "${PTYSHARK_LLVM_PROFDATA}"
+            --llvm-cov "${PTYSHARK_LLVM_COV}"
+            --ignore-regex "${PTYSHARK_COVERAGE_IGNORE_REGEX}"
             --objects ${cov_object_args}
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         COMMENT "Running CTest suite and generating llvm-cov coverage report in ${coverage_dir}"

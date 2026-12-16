@@ -4,7 +4,7 @@
 // and Follow Stream inline full-stream Export with overwrite confirmation.
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("Frame 1:");
 
     // 1. Column sorting via mouse click on Packet List header and keyboard > / < / =

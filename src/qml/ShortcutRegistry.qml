@@ -45,7 +45,7 @@ QtObject {
         {
             isHeader: false,
             key: "? / Q",
-            desc: qsTr("Toggle this Help overlay / Quit wstui")
+            desc: qsTr("Toggle this Help overlay / Quit ptyshark")
         },
         {
             isHeader: true,

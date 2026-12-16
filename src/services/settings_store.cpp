@@ -67,7 +67,7 @@ QString SettingsStore::resolveSettingsPath() const
     if (!persistenceReady_) {
         return QString();
     }
-    char *path = get_persconffile_path("tui_settings.ini", false, application_configuration_environment_prefix());
+    char *path = get_persconffile_path("ptyshark.ini", false, application_configuration_environment_prefix());
     QString result = QString::fromUtf8(path);
     g_free(path);
     return result;
@@ -88,13 +88,13 @@ void SettingsStore::load()
 
     bool okSchema = false;
     const int schemaVersion = settings.value(QStringLiteral("schema_version")).toInt(&okSchema);
-    if (!okSchema || schemaVersion != Wstui::kSettingsSchemaVersion) {
+    if (!okSchema || schemaVersion != Ptyshark::kSettingsSchemaVersion) {
         qWarning("Ignoring settings in %s with unsupported schema_version", qPrintable(path));
         return;
     }
 
     const QString themeStr = settings.value(QStringLiteral("theme")).toString();
-    if (const auto parsedTheme = Wstui::themeFromKey(themeStr)) {
+    if (const auto parsedTheme = Ptyshark::themeFromKey(themeStr)) {
         if (theme_ != *parsedTheme) {
             theme_ = *parsedTheme;
             if (colorizer_) {
@@ -105,14 +105,14 @@ void SettingsStore::load()
     }
 
     const QString colorModeStr = settings.value(QStringLiteral("color_mode")).toString();
-    if (const auto parsedMode = Wstui::colorModeFromKey(colorModeStr)) {
+    if (const auto parsedMode = Ptyshark::colorModeFromKey(colorModeStr)) {
         if (colorizer_) {
             colorizer_->setColorMode(*parsedMode);
         }
     }
 
     const QString presetStr = settings.value(QStringLiteral("layout_preset")).toString();
-    if (const auto parsedPreset = Wstui::layoutPresetFromKey(presetStr)) {
+    if (const auto parsedPreset = Ptyshark::layoutPresetFromKey(presetStr)) {
         if (layoutPreset_ != *parsedPreset) {
             layoutPreset_ = *parsedPreset;
             emit layoutPresetChanged();
@@ -150,9 +150,9 @@ void SettingsStore::load()
             emit(this->*sig)();
         }
     };
-    loadStringList(QStringLiteral("recent_files"), Wstui::kMaxRecentFiles, recentFiles_,
+    loadStringList(QStringLiteral("recent_files"), Ptyshark::kMaxRecentFiles, recentFiles_,
                    &SettingsStore::recentFilesChanged);
-    loadStringList(QStringLiteral("filter_history"), Wstui::kMaxFilterHistory, filterHistory_,
+    loadStringList(QStringLiteral("filter_history"), Ptyshark::kMaxFilterHistory, filterHistory_,
                    &SettingsStore::filterHistoryChanged);
 }
 
@@ -170,10 +170,10 @@ void SettingsStore::save()
     }
 
     QSettings settings(path, QSettings::IniFormat);
-    settings.setValue(QStringLiteral("schema_version"), Wstui::kSettingsSchemaVersion);
-    settings.setValue(QStringLiteral("theme"), Wstui::themeKey(theme_));
-    settings.setValue(QStringLiteral("color_mode"), Wstui::colorModeKey(colorMode()));
-    settings.setValue(QStringLiteral("layout_preset"), Wstui::layoutPresetKey(layoutPreset_));
+    settings.setValue(QStringLiteral("schema_version"), Ptyshark::kSettingsSchemaVersion);
+    settings.setValue(QStringLiteral("theme"), Ptyshark::themeKey(theme_));
+    settings.setValue(QStringLiteral("color_mode"), Ptyshark::colorModeKey(colorMode()));
+    settings.setValue(QStringLiteral("layout_preset"), Ptyshark::layoutPresetKey(layoutPreset_));
     if (layout_.isEmpty()) {
         settings.remove(QStringLiteral("layout_b64"));
     } else {
@@ -219,7 +219,7 @@ void SettingsStore::flush()
     }
 }
 
-void SettingsStore::setTheme(Wstui::ThemeId theme)
+void SettingsStore::setTheme(Ptyshark::ThemeId theme)
 {
     if (theme_ != theme) {
         theme_ = theme;
@@ -271,12 +271,12 @@ qmltui::Color SettingsStore::resolveTerminalSelectedFg(const qmltui::TerminalCap
     return bestColor;
 }
 
-Wstui::ColorMode SettingsStore::colorMode() const
+Ptyshark::ColorMode SettingsStore::colorMode() const
 {
-    return colorizer_ ? colorizer_->colorMode() : Wstui::kDefaultColorMode;
+    return colorizer_ ? colorizer_->colorMode() : Ptyshark::kDefaultColorMode;
 }
 
-void SettingsStore::setColorMode(Wstui::ColorMode mode)
+void SettingsStore::setColorMode(Ptyshark::ColorMode mode)
 {
     if (colorizer_ && colorizer_->colorMode() != mode) {
         colorizer_->setColorMode(mode);
@@ -284,7 +284,7 @@ void SettingsStore::setColorMode(Wstui::ColorMode mode)
     }
 }
 
-void SettingsStore::applyCliColorMode(Wstui::ColorMode mode)
+void SettingsStore::applyCliColorMode(Ptyshark::ColorMode mode)
 {
     if (colorizer_) {
         colorizer_->setColorMode(mode);
@@ -293,7 +293,7 @@ void SettingsStore::applyCliColorMode(Wstui::ColorMode mode)
 
 QString SettingsStore::colorModeName() const
 {
-    return colorizer_ ? colorizer_->colorModeName() : Wstui::colorModeName(Wstui::kDefaultColorMode);
+    return colorizer_ ? colorizer_->colorModeName() : Ptyshark::colorModeName(Ptyshark::kDefaultColorMode);
 }
 
 void SettingsStore::nextColorMode()
@@ -314,11 +314,11 @@ void SettingsStore::prevColorMode()
 
 void SettingsStore::resetAppearance()
 {
-    setTheme(Wstui::kDefaultTheme);
-    setColorMode(Wstui::kDefaultColorMode);
+    setTheme(Ptyshark::kDefaultTheme);
+    setColorMode(Ptyshark::kDefaultColorMode);
 }
 
-void SettingsStore::setLayoutPreset(Wstui::LayoutPreset preset)
+void SettingsStore::setLayoutPreset(Ptyshark::LayoutPreset preset)
 {
     if (layoutPreset_ != preset) {
         layoutPreset_ = preset;
@@ -338,7 +338,7 @@ void SettingsStore::setLayout(const QString &layout)
 
 void SettingsStore::resetLayout()
 {
-    setLayoutPreset(Wstui::kDefaultLayoutPreset);
+    setLayoutPreset(Ptyshark::kDefaultLayoutPreset);
     setLayout(QString());
     flush();
 }
@@ -353,7 +353,7 @@ void SettingsStore::recordRecentFile(const QString &path)
     QStringList updated = recentFiles_;
     updated.removeAll(canonical);
     updated.prepend(canonical);
-    while (updated.size() > Wstui::kMaxRecentFiles) {
+    while (updated.size() > Ptyshark::kMaxRecentFiles) {
         updated.removeLast();
     }
     if (updated != recentFiles_) {
@@ -390,7 +390,7 @@ void SettingsStore::recordFilterHistory(const QString &filter)
     QStringList updated = filterHistory_;
     updated.removeAll(trimmed);
     updated.prepend(trimmed);
-    while (updated.size() > Wstui::kMaxFilterHistory) {
+    while (updated.size() > Ptyshark::kMaxFilterHistory) {
         updated.removeLast();
     }
     if (updated != filterHistory_) {

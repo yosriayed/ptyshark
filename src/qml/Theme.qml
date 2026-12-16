@@ -4,7 +4,7 @@ pragma Singleton
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 QtObject {
     id: root
@@ -46,7 +46,7 @@ QtObject {
     readonly property color title: root.activePalette.title
     readonly property color hiFg: root.activePalette.hiFg
     readonly property color selectedBg: root.activePalette.selectedBg
-    readonly property color selectedFg: root.activeThemeId === Wstui.ThemeId.Terminal ? root.terminalSelectedFg : root.activePalette.selectedFg
+    readonly property color selectedFg: root.activeThemeId === Ptyshark.ThemeId.Terminal ? root.terminalSelectedFg : root.activePalette.selectedFg
     readonly property color accentAmber: root.activePalette.accentAmber
     readonly property color accentGreen: root.activePalette.accentGreen
     readonly property color accentRed: root.activePalette.accentRed

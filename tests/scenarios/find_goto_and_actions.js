@@ -4,7 +4,7 @@
 // and Open / Save / Overwrite file dialogs.
 /** @param {Runner} app */
 function main(app) {
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("Frame 1:");
 
     // 1. Find Packet bar (Ctrl+F): Display Filter, String (Scope + Case), Hex, and n/N stepping

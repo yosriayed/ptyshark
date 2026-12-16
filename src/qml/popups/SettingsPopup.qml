@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Popup {
     id: root
@@ -14,25 +14,25 @@ Popup {
 
     readonly property var layoutPresets: [
         {
-            id: Wstui.LayoutPreset.Auto,
+            id: Ptyshark.LayoutPreset.Auto,
             name: qsTr("Auto"),
             tagline: qsTr("Responsive split"),
             description: qsTr("Wide side-by-side bottom panes; narrow stacked.")
         },
         {
-            id: Wstui.LayoutPreset.Stacked,
+            id: Ptyshark.LayoutPreset.Stacked,
             name: qsTr("Stacked"),
             tagline: qsTr("3 horizontal rows"),
             description: qsTr("Packet List, Details, and Bytes in 3 rows.")
         },
         {
-            id: Wstui.LayoutPreset.Columns,
+            id: Ptyshark.LayoutPreset.Columns,
             name: qsTr("Columns"),
             tagline: qsTr("3 vertical columns"),
             description: qsTr("Three vertical panes for ultrawide terminals.")
         },
         {
-            id: Wstui.LayoutPreset.Tabbed,
+            id: Ptyshark.LayoutPreset.Tabbed,
             name: qsTr("Tabbed"),
             tagline: qsTr("List + tabbed bottom"),
             description: qsTr("Packet List on top; Details & Bytes tabbed.")
@@ -41,31 +41,31 @@ Popup {
 
     readonly property var colorModes: [
         {
-            id: Wstui.ColorMode.Auto,
+            id: Ptyshark.ColorMode.Auto,
             name: qsTr("Auto (Match Theme)"),
             tagline: qsTr("Follows active UI theme"),
             description: qsTr("ANSI on Term, Dark on WS Dark, Classic on Light.")
         },
         {
-            id: Wstui.ColorMode.Dark,
+            id: Ptyshark.ColorMode.Dark,
             name: qsTr("Dark (Adapted)"),
             tagline: qsTr("Tinted rows, pastel text"),
             description: qsTr("Dark row tints with pastel text; alerts kept.")
         },
         {
-            id: Wstui.ColorMode.Text,
+            id: Ptyshark.ColorMode.Text,
             name: qsTr("Text (Syntax)"),
             tagline: qsTr("Colored text, clean bg"),
             description: qsTr("Theme-aware syntax colors on a clean background.")
         },
         {
-            id: Wstui.ColorMode.Classic,
+            id: Ptyshark.ColorMode.Classic,
             name: qsTr("Classic (GUI)"),
             tagline: qsTr("1:1 desktop pastel fills"),
             description: qsTr("Original 1:1 desktop Wireshark pastel fills.")
         },
         {
-            id: Wstui.ColorMode.Off,
+            id: Ptyshark.ColorMode.Off,
             name: qsTr("Off (Plain)"),
             tagline: qsTr("Monochrome rows"),
             description: qsTr("Clean monochrome rows without protocol colors.")
@@ -83,10 +83,10 @@ Popup {
 
     readonly property string activeDescription: {
         if (root.activeSection === 0) {
-            if (Theme.activeThemeId === Wstui.ThemeId.WiresharkDark) {
+            if (Theme.activeThemeId === Ptyshark.ThemeId.WiresharkDark) {
                 return qsTr("Deep navy dark theme with crisp blue accents.");
             }
-            if (Theme.activeThemeId === Wstui.ThemeId.WiresharkLight) {
+            if (Theme.activeThemeId === Ptyshark.ThemeId.WiresharkLight) {
                 return qsTr("High-contrast light theme for bright terminals.");
             }
             return qsTr("Adapts to your native terminal bg and palette.");

@@ -141,8 +141,8 @@ void FollowStreamModel::openForCurrentPacket()
 {
     requestedStreamIndex_ = -1;
     requestedProtocol_.clear();
-    direction_ = Wstui::FollowDirection::Both;
-    format_ = Wstui::FollowFormat::Ascii;
+    direction_ = Ptyshark::FollowDirection::Both;
+    format_ = Ptyshark::FollowFormat::Ascii;
     maxLines_ = FollowStreamService::kDefaultPreviewLines;
     truncated_ = false;
     setStatusMessage(QString());
@@ -169,7 +169,7 @@ void FollowStreamModel::openForCurrentPacket()
     }
     setLines({}, false);
     emit metadataChanged();
-    dispatchRequest(Wstui::FollowUpdateMode::Initial);
+    dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
 void FollowStreamModel::selectProtocol(const QString &proto)
@@ -216,7 +216,7 @@ void FollowStreamModel::prevProtocol()
     selectProtocol(availableProtocols_.at((idx + count - 1) % count));
 }
 
-void FollowStreamModel::request(int streamIndex, Wstui::FollowDirection direction, Wstui::FollowFormat format)
+void FollowStreamModel::request(int streamIndex, Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format)
 {
     requestedStreamIndex_ = streamIndex;
     direction_ = direction;
@@ -232,12 +232,12 @@ void FollowStreamModel::request(int streamIndex, Wstui::FollowDirection directio
     }
     setLines({}, false);
     emit metadataChanged();
-    dispatchRequest(Wstui::FollowUpdateMode::Initial);
+    dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
 void FollowStreamModel::refresh()
 {
-    dispatchRequest(Wstui::FollowUpdateMode::LiveRefresh);
+    dispatchRequest(Ptyshark::FollowUpdateMode::LiveRefresh);
 }
 
 void FollowStreamModel::prevStream()
@@ -265,11 +265,11 @@ void FollowStreamModel::toggleDirection()
     if (loading()) {
         return;
     }
-    Wstui::FollowDirection next = Wstui::FollowDirection::Both;
-    if (direction_ == Wstui::FollowDirection::Both) {
-        next = Wstui::FollowDirection::ClientToServer;
-    } else if (direction_ == Wstui::FollowDirection::ClientToServer) {
-        next = Wstui::FollowDirection::ServerToClient;
+    Ptyshark::FollowDirection next = Ptyshark::FollowDirection::Both;
+    if (direction_ == Ptyshark::FollowDirection::Both) {
+        next = Ptyshark::FollowDirection::ClientToServer;
+    } else if (direction_ == Ptyshark::FollowDirection::ClientToServer) {
+        next = Ptyshark::FollowDirection::ServerToClient;
     }
     request(requestedStreamIndex_, next, format_);
 }
@@ -280,7 +280,7 @@ void FollowStreamModel::toggleFormat()
         return;
     }
     const auto next =
-        (format_ == Wstui::FollowFormat::Ascii) ? Wstui::FollowFormat::HexDump : Wstui::FollowFormat::Ascii;
+        (format_ == Ptyshark::FollowFormat::Ascii) ? Ptyshark::FollowFormat::HexDump : Ptyshark::FollowFormat::Ascii;
     request(requestedStreamIndex_, direction_, next);
 }
 
@@ -293,14 +293,14 @@ void FollowStreamModel::loadMoreLines()
         (std::min)(maxLines_ + FollowStreamService::kPreviewLinesStep, FollowStreamService::kMaxPreviewLinesCap);
     setStatusMessage(QString());
     emit metadataChanged();
-    dispatchRequest(Wstui::FollowUpdateMode::Initial);
+    dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
 QString FollowStreamModel::defaultExportFilename() const
 {
     const QString protoPart =
         proto_.isEmpty() ? QStringLiteral("stream") : proto_.toLower().replace(QLatin1Char('/'), QLatin1Char('-'));
-    const QString ext = (format_ == Wstui::FollowFormat::HexDump) ? QStringLiteral("hex") : QStringLiteral("txt");
+    const QString ext = (format_ == Ptyshark::FollowFormat::HexDump) ? QStringLiteral("hex") : QStringLiteral("txt");
     return QStringLiteral("%1-stream-%2.%3").arg(protoPart).arg(streamId_).arg(ext);
 }
 
@@ -379,7 +379,7 @@ void FollowStreamModel::close()
     emit metadataChanged();
 }
 
-void FollowStreamModel::dispatchRequest(Wstui::FollowUpdateMode mode)
+void FollowStreamModel::dispatchRequest(Ptyshark::FollowUpdateMode mode)
 {
     FollowStreamRequest req;
     if (contextProvider_) {

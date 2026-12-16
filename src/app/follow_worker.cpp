@@ -50,7 +50,7 @@ bool extractExactInt64(const QJsonObject &obj, const QLatin1StringView key, qint
 
 } // namespace
 
-namespace WstuiApp
+namespace PtysharkApp
 {
 
 // A separate process owns all dissection state. The TUI only exchanges bounded
@@ -246,12 +246,12 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
             if (!tailFailed) {
                 if (isExport) {
                     data = controller.exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
-                                                         static_cast<Wstui::FollowDirection>(direction),
-                                                         static_cast<Wstui::FollowFormat>(format), proto);
+                                                         static_cast<Ptyshark::FollowDirection>(direction),
+                                                         static_cast<Ptyshark::FollowFormat>(format), proto);
                 } else {
                     data = controller.followStreamData(
-                        static_cast<int>(stream), static_cast<Wstui::FollowDirection>(direction),
-                        static_cast<Wstui::FollowFormat>(format), proto, static_cast<int>(maxLines));
+                        static_cast<int>(stream), static_cast<Ptyshark::FollowDirection>(direction),
+                        static_cast<Ptyshark::FollowFormat>(format), proto, static_cast<int>(maxLines));
                 }
             }
             QJsonObject replyObj{
@@ -271,4 +271,4 @@ int runFollowWorker(CaptureController &controller, const QJsonObject &source)
     }
 }
 
-} // namespace WstuiApp
+} // namespace PtysharkApp

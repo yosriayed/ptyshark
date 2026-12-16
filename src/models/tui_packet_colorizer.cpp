@@ -1,6 +1,6 @@
 /* tui_packet_colorizer.cpp
  *
- * Pure Qt6::Core packet list colorizer for wireshark-tui.
+ * Pure Qt6::Core packet list colorizer for ptyshark.
  *
  * Wireshark - Network traffic analyzer
  * By Gerald Combs <gerald@wireshark.org>
@@ -136,13 +136,13 @@ QString mapHueToAnsi(int h, int s)
     return QStringLiteral("ansi:magenta");
 }
 
-void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::ThemeId theme, QVariant &out_bg,
+void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Ptyshark::ColorMode mode, Ptyshark::ThemeId theme, QVariant &out_bg,
                         QVariant &out_fg)
 {
     out_bg = QVariant();
     out_fg = QVariant();
 
-    if (mode == Wstui::ColorMode::Off) {
+    if (mode == Ptyshark::ColorMode::Off) {
         return;
     }
 
@@ -150,8 +150,8 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
     //   WiresharkDark  -> Dark (dark row tints + pastel text)
     //   WiresharkLight -> Classic (1:1 desktop pastel fills)
     //   Terminal       -> Native ANSI palette (ansi:* hues on clean bg, filled ansi:red alerts)
-    const bool useTerminalAnsi =
-        (theme == Wstui::ThemeId::Terminal) && (mode == Wstui::ColorMode::Auto || mode == Wstui::ColorMode::Text);
+    const bool useTerminalAnsi = (theme == Ptyshark::ThemeId::Terminal) &&
+                                 (mode == Ptyshark::ColorMode::Auto || mode == Ptyshark::ColorMode::Text);
 
     if (useTerminalAnsi) {
         if (!orig_bg.valid) {
@@ -166,7 +166,7 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
         if (bg_lum <= 0.40) {
             // Critical alert rules (Bad TCP, TCP RST, ICMP errors, Checksum errors):
             // Auto uses a filled ansi:red bar; Text keeps clean bg with ansi:red text.
-            if (mode == Wstui::ColorMode::Auto) {
+            if (mode == Ptyshark::ColorMode::Auto) {
                 out_bg = QStringLiteral("ansi:red");
                 out_fg = QStringLiteral("ansi:brightwhite");
             } else {
@@ -181,12 +181,13 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
         return;
     }
 
-    Wstui::ColorMode effective = mode;
-    if (mode == Wstui::ColorMode::Auto) {
-        effective = (theme == Wstui::ThemeId::WiresharkLight) ? Wstui::ColorMode::Classic : Wstui::ColorMode::Dark;
+    Ptyshark::ColorMode effective = mode;
+    if (mode == Ptyshark::ColorMode::Auto) {
+        effective =
+            (theme == Ptyshark::ThemeId::WiresharkLight) ? Ptyshark::ColorMode::Classic : Ptyshark::ColorMode::Dark;
     }
 
-    if (effective == Wstui::ColorMode::Classic) {
+    if (effective == Ptyshark::ColorMode::Classic) {
         if (orig_bg.valid) {
             out_bg = orig_bg.toHex();
         }
@@ -208,8 +209,8 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
 
     // Preserve dark alert backgrounds (e.g. Bad TCP, ICMP errors, TCP RST)
     if (bg_lum <= 0.40) {
-        if (effective == Wstui::ColorMode::Text) {
-            if (theme == Wstui::ThemeId::WiresharkLight) {
+        if (effective == Ptyshark::ColorMode::Text) {
+            if (theme == Ptyshark::ThemeId::WiresharkLight) {
                 // Darken bright alert foregrounds (e.g. pale yellow/pink) for contrast on white bg.
                 int h = -1;
                 int s = 0;
@@ -233,7 +234,7 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
     int s = 0;
     rgbToHsl(orig_bg, h, s);
 
-    if (effective == Wstui::ColorMode::Text && theme == Wstui::ThemeId::WiresharkLight) {
+    if (effective == Ptyshark::ColorMode::Text && theme == Ptyshark::ThemeId::WiresharkLight) {
         if (h < 0 || s < 25) {
             out_fg = QStringLiteral("#57606a");
         } else {
@@ -259,7 +260,7 @@ void resolvePacketStyle(Rgb orig_bg, Rgb orig_fg, Wstui::ColorMode mode, Wstui::
         dark_bg = Rgb{bg_r, bg_g, bg_b, true};
     }
 
-    if (effective != Wstui::ColorMode::Text) {
+    if (effective != Ptyshark::ColorMode::Text) {
         out_bg = dark_bg.toHex();
     }
     out_fg = bright_fg.toHex();
@@ -281,21 +282,21 @@ TuiPacketColorizer::TuiPacketColorizer(QObject *parent) : QObject(parent)
 
 void TuiPacketColorizer::updateThemeRowStyles()
 {
-    auto apply = [this](Wstui::ThemeId theme) -> bool {
+    auto apply = [this](Ptyshark::ThemeId theme) -> bool {
         switch (theme) {
-        case Wstui::ThemeId::WiresharkLight:
+        case Ptyshark::ThemeId::WiresharkLight:
             marked_bg_ = QStringLiteral("#d0d7de");
             marked_fg_ = QStringLiteral("#1f2328");
             ignored_bg_ = QStringLiteral("#f0f3f6");
             ignored_fg_ = QStringLiteral("#6e7781");
             return true;
-        case Wstui::ThemeId::WiresharkDark:
+        case Ptyshark::ThemeId::WiresharkDark:
             marked_bg_ = QStringLiteral("#404040");
             marked_fg_ = QStringLiteral("#ffffff");
             ignored_bg_ = QStringLiteral("#202020");
             ignored_fg_ = QStringLiteral("#888888");
             return true;
-        case Wstui::ThemeId::Terminal:
+        case Ptyshark::ThemeId::Terminal:
             marked_bg_ = QStringLiteral("ansi:brightblack");
             marked_fg_ = QStringLiteral("ansi:brightwhite");
             ignored_bg_ = QVariant();
@@ -305,7 +306,7 @@ void TuiPacketColorizer::updateThemeRowStyles()
         return false;
     };
     if (!apply(theme_)) {
-        apply(Wstui::kDefaultTheme);
+        apply(Ptyshark::kDefaultTheme);
     }
 }
 
@@ -337,9 +338,9 @@ void TuiPacketColorizer::attach(PacketListModel *model)
     }
 }
 
-void TuiPacketColorizer::setColorMode(Wstui::ColorMode mode)
+void TuiPacketColorizer::setColorMode(Ptyshark::ColorMode mode)
 {
-    if (!Wstui::colorModeFromInt(static_cast<int>(mode)).has_value()) {
+    if (!Ptyshark::colorModeFromInt(static_cast<int>(mode)).has_value()) {
         return;
     }
     if (color_mode_ == mode) {
@@ -355,22 +356,22 @@ void TuiPacketColorizer::setColorMode(Wstui::ColorMode mode)
 
 void TuiPacketColorizer::nextColorMode()
 {
-    const int next = (static_cast<int>(color_mode_) + 1) % Wstui::kColorModeCount;
-    setColorMode(static_cast<Wstui::ColorMode>(next));
+    const int next = (static_cast<int>(color_mode_) + 1) % Ptyshark::kColorModeCount;
+    setColorMode(static_cast<Ptyshark::ColorMode>(next));
 }
 
 void TuiPacketColorizer::prevColorMode()
 {
-    const int prev = (static_cast<int>(color_mode_) + Wstui::kColorModeCount - 1) % Wstui::kColorModeCount;
-    setColorMode(static_cast<Wstui::ColorMode>(prev));
+    const int prev = (static_cast<int>(color_mode_) + Ptyshark::kColorModeCount - 1) % Ptyshark::kColorModeCount;
+    setColorMode(static_cast<Ptyshark::ColorMode>(prev));
 }
 
 QString TuiPacketColorizer::colorModeName() const
 {
-    return Wstui::colorModeName(color_mode_);
+    return Ptyshark::colorModeName(color_mode_);
 }
 
-void TuiPacketColorizer::setTheme(Wstui::ThemeId theme)
+void TuiPacketColorizer::setTheme(Ptyshark::ThemeId theme)
 {
     if (theme_ == theme) {
         return;
@@ -414,7 +415,7 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_bg_;
         }
-        if (color_mode_ == Wstui::ColorMode::Off || color_mode_ == Wstui::ColorMode::Text) {
+        if (color_mode_ == Ptyshark::ColorMode::Off || color_mode_ == Ptyshark::ColorMode::Text) {
             return QVariant();
         }
         if (fdata->color_filter && recent.packet_list_colorize) {
@@ -438,7 +439,7 @@ QVariant TuiPacketColorizer::styleData(const PacketListRecord *record, int, int 
         if (fdata->marked) {
             return marked_fg_;
         }
-        if (color_mode_ == Wstui::ColorMode::Off) {
+        if (color_mode_ == Ptyshark::ColorMode::Off) {
             return QVariant();
         }
         if (fdata->color_filter && recent.packet_list_colorize) {

@@ -233,7 +233,7 @@ def main() -> int:
             encoding="utf-8",
         )
 
-        profdata_file = coverage_dir / "wstui.profdata"
+        profdata_file = coverage_dir / "ptyshark.profdata"
         subprocess.run(
             [
                 args.llvm_profdata,

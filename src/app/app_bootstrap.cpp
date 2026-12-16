@@ -13,7 +13,7 @@
 #include <clocale>
 #include <cstdio>
 
-Q_IMPORT_QML_PLUGIN(WiresharkTerminalPlugin)
+Q_IMPORT_QML_PLUGIN(PtysharkPlugin)
 
 #include <app/application_flavor.h>
 #include <epan/epan.h>
@@ -52,7 +52,7 @@ void gatherTuiRuntimeInfo(feature_list l)
 
 } // namespace
 
-namespace WstuiApp
+namespace PtysharkApp
 {
 
 PlatformGuard::PlatformGuard()
@@ -112,7 +112,7 @@ void configureBundledDataDir(const QString &appDir)
 
 void initVersionInfo()
 {
-    ws_init_version_info("Wireshark TUI", application_flavor_name_proper(), application_get_vcs_version_info,
+    ws_init_version_info("ptyshark", application_flavor_name_proper(), application_get_vcs_version_info,
                          gatherTuiCompileInfo, gatherTuiRuntimeInfo);
 }
 
@@ -160,8 +160,8 @@ QString requestedLogPath(const QCommandLineParser &parser)
     if (parser.isSet(QStringLiteral("log-file"))) {
         return parser.value(QStringLiteral("log-file"));
     }
-    if (qEnvironmentVariableIsSet("WIRESHARK_TUI_LOG")) {
-        return qEnvironmentVariable("WIRESHARK_TUI_LOG");
+    if (qEnvironmentVariableIsSet("PTYSHARK_LOG")) {
+        return qEnvironmentVariable("PTYSHARK_LOG");
     }
     return QString();
 }
@@ -172,7 +172,7 @@ bool validateAndApplyColorMode(const QCommandLineParser &parser, CaptureControll
         return true;
     }
     const QString value = parser.value(QStringLiteral("color-mode"));
-    const auto parsedMode = Wstui::colorModeFromKey(value);
+    const auto parsedMode = Ptyshark::colorModeFromKey(value);
     if (!parsedMode.has_value()) {
         errorOut = QStringLiteral("Invalid --color-mode '%1' (expected auto, dark, text, classic, or off)").arg(value);
         return false;
@@ -217,28 +217,28 @@ int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const
                 addedLocalQmlPath = true;
             }
         }
-#ifdef WIRESHARK_TUI_INSTALLED_QML_REL_PATH
+#ifdef PTYSHARK_INSTALLED_QML_REL_PATH
         if (!addedLocalQmlPath) {
             const QString installedQmlDir =
-                QDir::cleanPath(QDir(appDir).filePath(QStringLiteral(WIRESHARK_TUI_INSTALLED_QML_REL_PATH)));
+                QDir::cleanPath(QDir(appDir).filePath(QStringLiteral(PTYSHARK_INSTALLED_QML_REL_PATH)));
             if (QDir(installedQmlDir).exists()) {
                 engine.addImportPath(installedQmlDir);
                 addedLocalQmlPath = true;
             }
         }
 #endif
-#ifdef WIRESHARK_TUI_QML_IMPORT_PATH
-        if (!addedLocalQmlPath && QDir(QStringLiteral(WIRESHARK_TUI_QML_IMPORT_PATH)).exists()) {
-            engine.addImportPath(QStringLiteral(WIRESHARK_TUI_QML_IMPORT_PATH));
+#ifdef PTYSHARK_QML_IMPORT_PATH
+        if (!addedLocalQmlPath && QDir(QStringLiteral(PTYSHARK_QML_IMPORT_PATH)).exists()) {
+            engine.addImportPath(QStringLiteral(PTYSHARK_QML_IMPORT_PATH));
         }
 #endif
-#ifdef WIRESHARK_TUI_DOCK_QML_IMPORT_PATH
-        if (!addedLocalQmlPath && QDir(QStringLiteral(WIRESHARK_TUI_DOCK_QML_IMPORT_PATH)).exists()) {
-            engine.addImportPath(QStringLiteral(WIRESHARK_TUI_DOCK_QML_IMPORT_PATH));
+#ifdef PTYSHARK_DOCK_QML_IMPORT_PATH
+        if (!addedLocalQmlPath && QDir(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH)).exists()) {
+            engine.addImportPath(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH));
         }
 #endif
         engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)}});
-        engine.loadFromModule(QStringLiteral("WiresharkTerminal"), QStringLiteral("Main"));
+        engine.loadFromModule(QStringLiteral("Ptyshark"), QStringLiteral("Main"));
         if (engine.rootObjects().isEmpty()) {
             return log.reportStartupError(1, QStringLiteral("Failed to load QML root object"));
         }
@@ -247,4 +247,4 @@ int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const
     return ret;
 }
 
-} // namespace WstuiApp
+} // namespace PtysharkApp

@@ -8,7 +8,7 @@
 class CaptureController;
 class LogRedirection;
 
-namespace WstuiApp
+namespace PtysharkApp
 {
 
 class PlatformGuard
@@ -40,4 +40,4 @@ int printInterfaceList(CaptureController &controller, const LogRedirection &log)
 int runInteractiveUi(QCoreApplication &app, CaptureController &controller, const QString &appDir,
                      const LogRedirection &log);
 
-} // namespace WstuiApp
+} // namespace PtysharkApp

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build and package a relocatable, self-contained wstui release bundle (.tar.gz)
+# Build and package a relocatable, self-contained ptyshark release bundle (.tar.gz)
 # plus SHA256SUMS on Linux and macOS.
 #
 # Usage:
@@ -32,12 +32,12 @@ if [[ "${OS}" == "linux" ]] && ! command -v patchelf >/dev/null 2>&1; then
     exit 1
 fi
 
-BUNDLE_NAME="wstui-${VERSION}-${OS}-${ARCH}"
+BUNDLE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}"
 STAGE_DIR="${DIST_DIR}/${BUNDLE_NAME}"
 TARBALL="${DIST_DIR}/${BUNDLE_NAME}.tar.gz"
 
-echo "==> Building Release wstui + dumpcap (${BUNDLE_NAME})..."
-WSTUI_USE_LOCAL_SIBLINGS="${WSTUI_USE_LOCAL_SIBLINGS:-0}" \
+echo "==> Building Release ptyshark + dumpcap (${BUNDLE_NAME})..."
+PTYSHARK_USE_LOCAL_SIBLINGS="${PTYSHARK_USE_LOCAL_SIBLINGS:-0}" \
 CMAKE_BUILD_TYPE=Release \
 BUILD_TSHARK=OFF \
 BUILD_TESTS=OFF \
@@ -45,8 +45,8 @@ BUILD_TESTS=OFF \
     -DENABLE_WERROR=OFF
 
 RUN_DIR="${BUILD_DIR}/run"
-if [[ ! -x "${RUN_DIR}/wstui" ]]; then
-    echo "Expected executable not found: ${RUN_DIR}/wstui" >&2
+if [[ ! -x "${RUN_DIR}/ptyshark" ]]; then
+    echo "Expected executable not found: ${RUN_DIR}/ptyshark" >&2
     exit 1
 fi
 
@@ -54,7 +54,7 @@ echo "==> Staging bundle in ${STAGE_DIR}..."
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/lib" "${STAGE_DIR}/qml" "${STAGE_DIR}/share/wireshark" "${STAGE_DIR}/LICENSES"
 
-cp -L "${RUN_DIR}/wstui" "${STAGE_DIR}/bin/wstui"
+cp -L "${RUN_DIR}/ptyshark" "${STAGE_DIR}/bin/ptyshark"
 if [[ -x "${RUN_DIR}/dumpcap" ]]; then
     cp -L "${RUN_DIR}/dumpcap" "${STAGE_DIR}/bin/dumpcap"
 fi
@@ -78,10 +78,10 @@ fi
 
 # Collect QML import directories exported by CMake (works for both FetchContent and find_package)
 QML_IMPORT_DIRS=()
-if [[ -f "${BUILD_DIR}/wstui_qml_import_paths.txt" ]]; then
+if [[ -f "${BUILD_DIR}/ptyshark_qml_import_paths.txt" ]]; then
     while IFS= read -r line; do
         [[ -n "${line}" && -d "${line}" ]] && QML_IMPORT_DIRS+=("${line}")
-    done < "${BUILD_DIR}/wstui_qml_import_paths.txt"
+    done < "${BUILD_DIR}/ptyshark_qml_import_paths.txt"
 fi
 if [[ "${#QML_IMPORT_DIRS[@]}" -eq 0 && -d "${BUILD_DIR}/qml" ]]; then
     QML_IMPORT_DIRS+=("${BUILD_DIR}/qml")
@@ -156,9 +156,9 @@ This bundle dynamically links and redistributes libraries from:
 Combined distribution is provided under GPL-3.0-or-later (compatible with
 Wireshark's GPL-2.0-or-later and Qt's LGPL-3.0/GPL-3.0).
 EOF
-if [[ -f "${TUI_DIR}/doc/wstui.adoc" ]]; then
-    mkdir -p "${STAGE_DIR}/share/doc/wstui"
-    cp "${TUI_DIR}/doc/wstui.adoc" "${STAGE_DIR}/share/doc/wstui/wstui.adoc"
+if [[ -f "${TUI_DIR}/doc/ptyshark.adoc" ]]; then
+    mkdir -p "${STAGE_DIR}/share/doc/ptyshark"
+    cp "${TUI_DIR}/doc/ptyshark.adoc" "${STAGE_DIR}/share/doc/ptyshark/ptyshark.adoc"
 fi
 
 # Bundle shared libraries
@@ -213,7 +213,7 @@ if [[ "${OS}" == "linux" ]]; then
     }
 
     # Initial pass over executables and QML plugins
-    collect_linux_deps "${STAGE_DIR}/bin/wstui"
+    collect_linux_deps "${STAGE_DIR}/bin/ptyshark"
     [[ -x "${STAGE_DIR}/bin/dumpcap" ]] && collect_linux_deps "${STAGE_DIR}/bin/dumpcap"
     while IFS= read -r -d '' plugin; do
         collect_linux_deps "${plugin}"
@@ -243,7 +243,7 @@ if [[ "${OS}" == "linux" ]]; then
     fi
 
     echo "==> Patching RUNPATH with patchelf..."
-    patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/wstui"
+    patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/ptyshark"
     if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
         patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/dumpcap"
     fi
@@ -259,7 +259,7 @@ if [[ "${OS}" == "linux" ]]; then
 
     if command -v strip >/dev/null 2>&1; then
         echo "==> Stripping binaries and shared libraries..."
-        strip --strip-unneeded "${STAGE_DIR}/bin/wstui" 2>/dev/null || true
+        strip --strip-unneeded "${STAGE_DIR}/bin/ptyshark" 2>/dev/null || true
         if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
             strip --strip-unneeded "${STAGE_DIR}/bin/dumpcap" 2>/dev/null || true
         fi

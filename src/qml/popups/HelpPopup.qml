@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
-import WiresharkTerminal
+import Ptyshark
 
 Popup {
     id: root
@@ -81,7 +81,7 @@ Popup {
 
                 Text {
                     Layout.fillWidth: true
-                    text: qsTr("Wireshark TUI — Keyboard Shortcuts & Help")
+                    text: qsTr("ptyshark — Keyboard Shortcuts & Help")
                     textFormat: Text.PlainText
                     color: Theme.title
                     bold: true

@@ -1,36 +1,36 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Universal installer for Wireshark TUI (wstui) on Linux and macOS.
+# Universal installer for ptyshark on Linux and macOS.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/yosriayed/wireshark-tui/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh
 #
 # Environment variables / flags:
-#   WIRESHARK_TUI_VERSION / --version <tag>     Release tag to install (default: latest)
-#   WIRESHARK_TUI_INSTALL_DIR / --dir <path>    Bundle directory (default: ~/.local/share/wireshark-tui)
-#   WIRESHARK_TUI_BIN_DIR / --bin-dir <path>    Symlink directory (default: ~/.local/bin)
-#   --from-file <tar.gz>                        Install from a local release tarball
-#   --insecure-skip-verify                      Skip SHA-256 checksum verification (not recommended)
-#   --uninstall                                 Remove installed wstui bundle and symlink
+#   PTYSHARK_VERSION / --version <tag>     Release tag to install (default: latest)
+#   PTYSHARK_INSTALL_DIR / --dir <path>    Bundle directory (default: ~/.local/share/ptyshark)
+#   PTYSHARK_BIN_DIR / --bin-dir <path>    Symlink directory (default: ~/.local/bin)
+#   --from-file <tar.gz>                   Install from a local release tarball
+#   --insecure-skip-verify                 Skip SHA-256 checksum verification (not recommended)
+#   --uninstall                            Remove installed ptyshark bundle and symlink
 
 set -eu
 
-REPO="${WIRESHARK_TUI_REPO:-yosriayed/wireshark-tui}"
-VERSION="${WIRESHARK_TUI_VERSION:-latest}"
+REPO="${PTYSHARK_REPO:-yosriayed/ptyshark}"
+VERSION="${PTYSHARK_VERSION:-latest}"
 FROM_FILE=""
 UNINSTALL=0
 SKIP_VERIFY=0
 
 if [ "$(id -u)" -eq 0 ]; then
-    DEFAULT_INSTALL_DIR="/usr/local/lib/wireshark-tui"
+    DEFAULT_INSTALL_DIR="/usr/local/lib/ptyshark"
     DEFAULT_BIN_DIR="/usr/local/bin"
 else
-    DEFAULT_INSTALL_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/wireshark-tui"
+    DEFAULT_INSTALL_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/ptyshark"
     DEFAULT_BIN_DIR="${HOME}/.local/bin"
 fi
 
-INSTALL_DIR="${WIRESHARK_TUI_INSTALL_DIR:-${DEFAULT_INSTALL_DIR}}"
-BIN_DIR="${WIRESHARK_TUI_BIN_DIR:-${DEFAULT_BIN_DIR}}"
+INSTALL_DIR="${PTYSHARK_INSTALL_DIR:-${DEFAULT_INSTALL_DIR}}"
+BIN_DIR="${PTYSHARK_BIN_DIR:-${DEFAULT_BIN_DIR}}"
 
 say() {
     printf '%s\n' "$*"
@@ -47,18 +47,18 @@ need_cmd() {
 
 usage() {
     cat <<EOF
-Wireshark TUI (wstui) installer
+ptyshark installer
 
 Usage:
   install.sh [options]
 
 Options:
-  --version <tag>          Release tag to install (e.g. v0.1.0; default: latest)
+  --version <tag>          Release tag to install (e.g. v0.2.0; default: latest)
   --dir <path>             Install bundle directory (default: ${DEFAULT_INSTALL_DIR})
-  --bin-dir <path>         Symlink directory for wstui (default: ${DEFAULT_BIN_DIR})
+  --bin-dir <path>         Symlink directory for ptyshark (default: ${DEFAULT_BIN_DIR})
   --from-file <path>       Install from a local .tar.gz bundle instead of downloading
   --insecure-skip-verify   Skip SHA-256 verification (not recommended)
-  --uninstall              Remove wstui bundle and symlink
+  --uninstall              Remove ptyshark bundle and symlink
   -h, --help               Show this help
 EOF
 }
@@ -104,10 +104,10 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "${UNINSTALL}" -eq 1 ]; then
-    say "Removing ${BIN_DIR}/wstui and ${INSTALL_DIR}..."
-    rm -f "${BIN_DIR}/wstui"
+    say "Removing ${BIN_DIR}/ptyshark and ${INSTALL_DIR}..."
+    rm -f "${BIN_DIR}/ptyshark"
     rm -rf "${INSTALL_DIR}"
-    say "wstui uninstalled."
+    say "ptyshark uninstalled."
     exit 0
 fi
 
@@ -145,7 +145,7 @@ TARBALL_PATH=""
 if [ -n "${FROM_FILE}" ]; then
     [ -f "${FROM_FILE}" ] || err "file not found: ${FROM_FILE}"
     TARBALL_PATH="${FROM_FILE}"
-    say "Installing wstui from local bundle: ${TARBALL_PATH}"
+    say "Installing ptyshark from local bundle: ${TARBALL_PATH}"
 else
     need_cmd curl
 
@@ -158,7 +158,7 @@ else
         fi
     fi
 
-    ARCHIVE_NAME="wstui-${VERSION}-${OS}-${ARCH}.tar.gz"
+    ARCHIVE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}.tar.gz"
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
     TARBALL_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
     SUMS_PATH="${TMP_DIR}/SHA256SUMS.txt"
@@ -191,19 +191,19 @@ EXTRACT_DIR="${TMP_DIR}/extract"
 mkdir -p "${EXTRACT_DIR}"
 tar -xzf "${TARBALL_PATH}" -C "${EXTRACT_DIR}"
 
-# Find top-level directory containing bin/wstui
+# Find top-level directory containing bin/ptyshark
 BUNDLE_ROOT=""
-if [ -x "${EXTRACT_DIR}/bin/wstui" ]; then
+if [ -x "${EXTRACT_DIR}/bin/ptyshark" ]; then
     BUNDLE_ROOT="${EXTRACT_DIR}"
 else
     for d in "${EXTRACT_DIR}"/*; do
-        if [ -x "${d}/bin/wstui" ]; then
+        if [ -x "${d}/bin/ptyshark" ]; then
             BUNDLE_ROOT="${d}"
             break
         fi
     done
 fi
-[ -n "${BUNDLE_ROOT}" ] || err "archive did not contain bin/wstui"
+[ -n "${BUNDLE_ROOT}" ] || err "archive did not contain bin/ptyshark"
 
 mkdir -p "$(dirname "${INSTALL_DIR}")" "${BIN_DIR}"
 STAGE_TARGET="${INSTALL_DIR}.new.$$"
@@ -212,11 +212,11 @@ mv "${BUNDLE_ROOT}" "${STAGE_TARGET}"
 rm -rf "${INSTALL_DIR}"
 mv "${STAGE_TARGET}" "${INSTALL_DIR}"
 
-ln -sfn "${INSTALL_DIR}/bin/wstui" "${BIN_DIR}/wstui"
+ln -sfn "${INSTALL_DIR}/bin/ptyshark" "${BIN_DIR}/ptyshark"
 
 say ""
-say "Installed wstui to ${INSTALL_DIR}"
-say "Symlinked ${BIN_DIR}/wstui -> ${INSTALL_DIR}/bin/wstui"
+say "Installed ptyshark to ${INSTALL_DIR}"
+say "Symlinked ${BIN_DIR}/ptyshark -> ${INSTALL_DIR}/bin/ptyshark"
 
 case ":${PATH}:" in
     *":${BIN_DIR}:"*) ;;
@@ -233,9 +233,9 @@ if [ -x "${INSTALL_DIR}/bin/dumpcap" ]; then
     if [ "${OS}" = "linux" ]; then
         say "  sudo setcap cap_net_raw,cap_net_admin+eip \"${INSTALL_DIR}/bin/dumpcap\""
     elif [ "${OS}" = "darwin" ]; then
-        say "  Install Wireshark's ChmodBPF package or run: sudo wstui"
+        say "  Install Wireshark's ChmodBPF package or run: sudo ptyshark"
     fi
 fi
 
 say ""
-say "Run 'wstui --version' to verify."
+say "Run 'ptyshark --version' to verify."

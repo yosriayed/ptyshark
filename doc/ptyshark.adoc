@@ -1,18 +1,18 @@
-= wstui(1)
+= ptyshark(1)
 :doctype: manpage
-:manmanual: Wireshark TUI
-:mansource: wstui
+:manmanual: ptyshark
+:mansource: ptyshark
 :stylesheet: ws.css
 :linkcss:
 
 == NAME
 
-wstui - Interactively capture and analyze network traffic in a terminal
+ptyshark - Interactively capture and analyze network traffic in a terminal
 
 == SYNOPSIS
 
 [manarg]
-*wstui*
+*ptyshark*
 [ *-r*|*--read* <infile> ]
 [ *-i*|*--interface* <capture interface> ]
 [ *-f*|*--capture-filter* <capture filter> ]
@@ -25,26 +25,26 @@ wstui - Interactively capture and analyze network traffic in a terminal
 [ <infile> ]
 
 [manarg]
-*wstui*
+*ptyshark*
 *-D|--list-interfaces*
 
 [manarg]
-*wstui*
+*ptyshark*
 *-h|--help*
 
 [manarg]
-*wstui*
+*ptyshark*
 *-v|--version*
 
 == DESCRIPTION
 
-*wstui* (`wireshark-tui`) is an experimental interactive terminal user interface (TUI)
+*ptyshark* (pronounced "petit-shark") is an interactive terminal user interface (TUI)
 for *Wireshark* built on QmlTui and *Wireshark*'s dissection engine.
 It provides a three-pane packet list, expandable protocol details tree, and
 synchronized hex/ASCII packet bytes view directly inside a terminal session
 (including over SSH) without requiring an X11 or Wayland display server.
 
-When invoked without *-r* or *-i*, *wstui* opens an interactive
+When invoked without *-r* or *-i*, *ptyshark* opens an interactive
 capture interface picker showing available network interfaces and live traffic
 sparklines.
 
@@ -68,7 +68,7 @@ Stop live capture automatically after reading __capture packet count__ packets.
 Write live capture packets directly to __outfile__ (used with *-i*).
 
 -D, --list-interfaces::
-Print a numbered list of interfaces on which *wstui* can capture and exit.
+Print a numbered list of interfaces on which *ptyshark* can capture and exit.
 
 -Y <display filter>, --filter <display filter>::
 Apply __display filter__ when opening the capture.
@@ -89,7 +89,7 @@ selection directly.
 
 -l <logfile>, --log-file <logfile>::
 Write diagnostic messages and standard error output to __logfile__
-(or set the *WIRESHARK_TUI_LOG* environment variable). By default, standard
+(or set the *PTYSHARK_LOG* environment variable). By default, standard
 error is discarded (*/dev/null* on UNIX, *NUL* on Windows) in interactive
 sessions so stray diagnostics do not corrupt the terminal; pass *-* or
 *stderr* to keep stderr attached.
@@ -130,7 +130,7 @@ Print version information and exit.
 *Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
 *O* or *F2*:: Open UI theme, packet coloring, and pane layout settings.
 *?*:: Toggle the in-app keyboard shortcuts and help overlay.
-*Q*:: Quit *wstui* (prompts to save or discard when an unsaved live capture is open).
+*Q*:: Quit *ptyshark* (prompts to save or discard when an unsaved live capture is open).
 
 == SEE ALSO
 

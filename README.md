@@ -1,17 +1,19 @@
-# Wireshark TUI (`wstui`)
+# ptyshark
 
-[![CI](https://github.com/yosriayed/wireshark-tui/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yosriayed/wireshark-tui/actions/workflows/ci.yml)
-[![Coverage](https://github.com/yosriayed/wireshark-tui/raw/badges/coverage.svg)](https://github.com/yosriayed/wireshark-tui/blob/badges/summary.md)
-[![Release](https://img.shields.io/github/v/release/yosriayed/wireshark-tui)](https://github.com/yosriayed/wireshark-tui/releases/latest)
-[![License](https://img.shields.io/github/license/yosriayed/wireshark-tui)](LICENSE)
+*(pronounced "petit-shark")*
 
-A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
+[![CI](https://github.com/yosriayed/ptyshark/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yosriayed/ptyshark/actions/workflows/ci.yml)
+[![Coverage](https://github.com/yosriayed/ptyshark/raw/badges/coverage.svg)](https://github.com/yosriayed/ptyshark/blob/badges/summary.md)
+[![Release](https://img.shields.io/github/v/release/yosriayed/ptyshark)](https://github.com/yosriayed/ptyshark/releases/latest)
+[![License](https://img.shields.io/github/license/yosriayed/ptyshark)](LICENSE)
+
+A retained-mode terminal UI for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
 
 > [!NOTE]
 > **Community project — not affiliated with official Wireshark.**
-> `wireshark-tui` is an independent community project and is not an official Wireshark or Wireshark Foundation product. Builds pull directly from official [upstream Wireshark](https://gitlab.com/wireshark/wireshark) (`>= 4.7`, pinned in [`versions.env`](versions.env)) and apply the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) inside a build-directory overlay (`patches/wireshark-qtcore-models.patch`) without modifying your Wireshark source tree — automatically switching to Wireshark's native `qtcore_models` target once the MR lands upstream.
+> `ptyshark` is an independent community project and is not an official Wireshark or Wireshark Foundation product. Builds pull directly from official [upstream Wireshark](https://gitlab.com/wireshark/wireshark) (`>= 4.7`, pinned in [`versions.env`](versions.env)) and apply the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) inside a build-directory overlay (`patches/wireshark-qtcore-models.patch`) without modifying your Wireshark source tree — automatically switching to Wireshark's native `qtcore_models` target once the MR lands upstream.
 
-![Wireshark TUI demo](doc/assets/demo.gif)
+![ptyshark demo](doc/assets/demo.gif)
 
 ## Features
 
@@ -29,17 +31,17 @@ A retained-mode terminal UI frontend for Wireshark built with Qt 6 (`Core`, `Qml
 ### Linux & macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yosriayed/wireshark-tui/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh
 ```
 
-Installs a self-contained bundle to `~/.local/share/wireshark-tui` and symlinks `~/.local/bin/wstui` (no `sudo`, no system Qt required). Downloads are SHA-256 verified against `SHA256SUMS.txt`.
+Installs a self-contained bundle to `~/.local/share/ptyshark` and symlinks `~/.local/bin/ptyshark` (no `sudo`, no system Qt required). Downloads are SHA-256 verified against `SHA256SUMS.txt`.
 
 Prebuilt bundles target **Linux `x86_64`** (`glibc >= 2.35`), **Linux `arm64`** (`glibc >= 2.39`), and **macOS `arm64`** (`>= 14.0`).
 
-- Pin a version: `WIRESHARK_TUI_VERSION=v0.2.0 curl -fsSL ... | sh`
-- Custom install dir: `WIRESHARK_TUI_INSTALL_DIR=/opt/wireshark-tui ...`
-- Offline / air-gapped install: download `install.sh` and the release `.tar.gz` (plus `SHA256SUMS.txt` to verify offline) from [GitHub Releases](https://github.com/yosriayed/wireshark-tui/releases), copy them to the target host, and run `sh install.sh --from-file wstui-*.tar.gz`
-- Uninstall: `curl -fsSL https://raw.githubusercontent.com/yosriayed/wireshark-tui/main/install.sh | sh -s -- --uninstall`
+- Pin a version: `PTYSHARK_VERSION=v0.2.0 curl -fsSL ... | sh`
+- Custom install dir: `PTYSHARK_INSTALL_DIR=/opt/ptyshark ...`
+- Offline / air-gapped install: download `install.sh` and the release `.tar.gz` (plus `SHA256SUMS.txt` to verify offline) from [GitHub Releases](https://github.com/yosriayed/ptyshark/releases), copy them to the target host, and run `sh install.sh --from-file ptyshark-*.tar.gz`
+- Uninstall: `curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh -s -- --uninstall`
 
 ### Windows
 
@@ -51,27 +53,27 @@ Opening `.pcap` / `.pcapng` files works immediately without elevated privileges.
 
 - **Linux:**
   ```sh
-  sudo setcap cap_net_raw,cap_net_admin+eip ~/.local/share/wireshark-tui/bin/dumpcap
+  sudo setcap cap_net_raw,cap_net_admin+eip ~/.local/share/ptyshark/bin/dumpcap
   ```
-- **macOS:** install Wireshark's `ChmodBPF` package or run `sudo wstui`.
+- **macOS:** install Wireshark's `ChmodBPF` package or run `sudo ptyshark`.
 
 ## Usage
 
 ```sh
 # Open a capture file
-wstui capture.pcapng
-wstui -r http.pcap -Y "http"
+ptyshark capture.pcapng
+ptyshark -r http.pcap -Y "http"
 
 # Interactive interface picker or direct live capture (optionally saving to disk)
-wstui
-wstui -i lo -f "port 53" -w dns.pcapng
+ptyshark
+ptyshark -i lo -f "port 53" -w dns.pcapng
 ```
 
-See [wstui(1)](doc/wstui.adoc) for CLI flags and keyboard shortcuts.
+See [ptyshark(1)](doc/ptyshark.adoc) for CLI flags and keyboard shortcuts.
 
 ## Building from Source (Out of Tree)
 
-`wstui` is a standalone top-level CMake project that builds out-of-tree against an unmodified upstream Wireshark checkout (`>= 4.7`) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required. If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), the hook automatically copies the 8 core model files into a build-directory overlay and applies `patches/wireshark-qtcore-models.patch` there without touching your Wireshark source tree.
+`ptyshark` is a standalone top-level CMake project that builds out-of-tree against an unmodified upstream Wireshark checkout (`>= 4.7`) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required. If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), the hook automatically copies the 8 core model files into a build-directory overlay and applies `patches/wireshark-qtcore-models.patch` there without touching your Wireshark source tree.
 
 Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent` at the pinned commits in `versions.env`.
 
@@ -85,42 +87,42 @@ cmake --build build
 ./scripts/build.sh
 
 # Run
-./build/run/wstui capture.pcapng
+./build/run/ptyshark capture.pcapng
 ```
 
 ### Testing
 
 ```sh
-ctest --test-dir build -L "WiresharkTUI|Unit" --output-on-failure
+ctest --test-dir build -L "Ptyshark|Unit" --output-on-failure
 ```
 
-- `tst_wstui_units` & `tst_wstui_integration` (`Unit` label): C++ `QTest` suites covering enums, `PacketBytesLayout`/`PacketBytesController`/`PacketBytesView`, `SettingsStore`, `TrafficTelemetry`, `ActivitySparkline`, `FilterSuggestionService`/`FilterSuggestionModel`, `FollowStreamModel` incremental append, `TuiProtoTreeModel` multi-tvb handling, `TuiPacketColorizer` caching, and `CaptureController` workflows with `QAbstractItemModelTester`.
-- `wireshark_tui_models` (`WiresharkTUI` label): `unittest` harness comparing packet counts, display filters, raw frame bytes, protocol trees, stream detection, Follow Stream output, and incremental `--follow-worker` reloads against `tshark` via `wstui_harness`.
-- `wireshark_tui_*` Runner scenarios (`WiresharkTUI` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream (ASCII/Hex, multi-protocol switching, in-stream search, jump-to-packet), filter autocomplete & history, Find Packet & Go to Frame `#`, Field Actions, Open/Save/Overwrite dialogs, Help overlay, multi-buffer Packet Bytes tabs, and settings & `QmlTui.Dock` tiling.
-- `wstui_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DWSTUI_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
+- `tst_ptyshark_units` & `tst_ptyshark_integration` (`Unit` label): C++ `QTest` suites covering enums, `PacketBytesLayout`/`PacketBytesController`/`PacketBytesView`, `SettingsStore`, `TrafficTelemetry`, `ActivitySparkline`, `FilterSuggestionService`/`FilterSuggestionModel`, `FollowStreamModel` incremental append, `TuiProtoTreeModel` multi-tvb handling, `TuiPacketColorizer` caching, and `CaptureController` workflows with `QAbstractItemModelTester`.
+- `ptyshark_models` (`Ptyshark` label): `unittest` harness comparing packet counts, display filters, raw frame bytes, protocol trees, stream detection, Follow Stream output, and incremental `--follow-worker` reloads against `tshark` via `ptyshark_harness`.
+- `ptyshark_*` Runner scenarios (`Ptyshark` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream (ASCII/Hex, multi-protocol switching, in-stream search, jump-to-packet), filter autocomplete & history, Find Packet & Go to Frame `#`, Field Actions, Open/Save/Overwrite dialogs, Help overlay, multi-buffer Packet Bytes tabs, and settings & `QmlTui.Dock` tiling.
+- `ptyshark_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DPTYSHARK_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
   ```sh
   ctest --test-dir build -L Demo --output-on-failure
   ```
-- **Code coverage** (Clang + `llvm-cov`, instruments only `wstui_core` and outputs HTML, `lcov.info`, `summary.md`, and `coverage.svg` under `<build>/coverage/`):
+- **Code coverage** (Clang + `llvm-cov`, instruments only `ptyshark_core` and outputs HTML, `lcov.info`, `summary.md`, and `coverage.svg` under `<build>/coverage/`):
   ```sh
-  cmake -S . -B build-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DWSTUI_ENABLE_COVERAGE=ON
-  cmake --build build-coverage --target wstui_harness tst_wstui_units tst_wstui_integration
+  cmake -S . -B build-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DPTYSHARK_ENABLE_COVERAGE=ON
+  cmake --build build-coverage --target ptyshark_harness tst_ptyshark_units tst_ptyshark_integration
   cmake --build build-coverage --target coverage
   ```
 
 ### Packaging a Self-Contained Release Tarball
 
 ```sh
-./scripts/package.sh ../wireshark ./build-release ./dist v0.1.0
+./scripts/package.sh ../wireshark ./build-release ./dist v0.2.0
 ```
 
 ## Architecture
 
-- **Clean library/binary separation**: `wstui_core` bundles the C++ engine, models, custom QML items, and `WiresharkTerminal` QML module; production `wstui` links zero `Qt6::Test` and zero `QmlTui::Runner` code; test-only `wstui_harness` adds `--inspect`/`--exercise`/`--benchmark` and `QmlTui::Runner` support.
+- **Clean library/binary separation**: `ptyshark_core` bundles the C++ engine, models, custom QML items, and `Ptyshark` QML module; production `ptyshark` links zero `Qt6::Test` and zero `QmlTui::Runner` code; test-only `ptyshark_harness` adds `--inspect`/`--exercise`/`--benchmark` and `QmlTui::Runner` support.
 - **Direct Wireshark core reuse, zero `QtGui`/`QtWidgets`**: Links `epan`, `wiretap`, `wsutil`, `capchild`/`dumpcap`, `file.c`, and Wireshark's pure-`Qt6::Core` `qtcore_models` (`PacketListModel`, `PacketListProxyModel`, `PacketListRecord`, `ProtoTreeModel`, `ProtoNode`, `FieldInformation`), paired with `TuiPacketColorizer` (RGB-cached color adaptation), `TuiProtoTreeModel`, `InterfaceListModel`, `FilterSuggestionModel`, `FollowStreamModel`, and virtualized `PacketBytesView`.
 - **Process-isolated Follow Stream**: `FollowStreamService` spawns a cancellable `--follow-worker` subprocess using incremental `cf_open()` + `cf_continue_tail()` with bounded line previews so retapping large or live captures never blocks interactive UI.
 - **Source layout (`src/`)**: Organized into `src/app/` (bootstrap, logging, `--follow-worker`), `src/core/` (`CaptureController`, shared enums), `src/runtime/` (Wireshark lifecycle & C callbacks), `src/models/` (Qt models & colorizer), `src/services/` (filter autocomplete, follow stream, live capture, settings, telemetry), `src/views/` (custom `qmltui::Item` views), and `src/qml/` (`components/`, `panes/`, `popups/`, `themes/`).
-- **QML scene graph (`src/qml/`)**: Resizable, dockable 3-pane `QmlTui.Dock` workspace (`PacketListPane`, `PacketDetailsPane`, `PacketBytesPane`) with shared 1-cell junction borders, pane zoom, keyboard/mouse split resizing, drag-and-drop docking/tabbing, schema-v1 settings persistence (`tui_settings.ini`), display filter autocomplete, interface picker with live sparklines, and modal Follow Stream / Settings popups.
+- **QML scene graph (`src/qml/`)**: Resizable, dockable 3-pane `QmlTui.Dock` workspace (`PacketListPane`, `PacketDetailsPane`, `PacketBytesPane`) with shared 1-cell junction borders, pane zoom, keyboard/mouse split resizing, drag-and-drop docking/tabbing, schema-v1 settings persistence (`ptyshark.ini`), display filter autocomplete, interface picker with live sparklines, and modal Follow Stream / Settings popups.
 
 ## License
 

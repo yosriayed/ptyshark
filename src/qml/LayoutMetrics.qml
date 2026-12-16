@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 pragma Singleton
 
 import QtQml
-import WiresharkTerminal
+import Ptyshark
 
 QtObject {
     readonly property int minTerminalWidth: 80
@@ -40,7 +40,7 @@ QtObject {
                 });
 
         let tree;
-        if (preset === Wstui.LayoutPreset.Columns) {
+        if (preset === Ptyshark.LayoutPreset.Columns) {
             tree = {
                 type: "split",
                 orientation: "horizontal",
@@ -56,7 +56,7 @@ QtObject {
                     second: leaf("bytes")
                 }
             };
-        } else if (preset === Wstui.LayoutPreset.Stacked) {
+        } else if (preset === Ptyshark.LayoutPreset.Stacked) {
             tree = {
                 type: "split",
                 orientation: "vertical",
@@ -72,7 +72,7 @@ QtObject {
                     second: leaf("bytes")
                 }
             };
-        } else if (preset === Wstui.LayoutPreset.Tabbed) {
+        } else if (preset === Ptyshark.LayoutPreset.Tabbed) {
             tree = {
                 type: "split",
                 orientation: "vertical",

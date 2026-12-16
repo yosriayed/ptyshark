@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Deterministic README demo recording for wstui (used with CLOCK VIRTUAL).
+// Deterministic README demo recording for ptyshark (used with CLOCK VIRTUAL).
 /** @param {Runner} app */
 function main(app) {
     function typeSlowly(text, delayMs) {
@@ -10,7 +10,7 @@ function main(app) {
     }
 
     // 1. Wide 3-pane overview (Packet List + Packet Details + Packet Bytes)
-    app.expectText("Wireshark TUI");
+    app.expectText("ptyshark");
     app.expectText("GET /test.txt");
     app.marker("Overview");
     app.sleep(900);

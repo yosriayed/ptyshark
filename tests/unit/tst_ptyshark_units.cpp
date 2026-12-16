@@ -20,7 +20,7 @@
 #include "services/traffic_telemetry.h"
 #include "views/activity_sparkline.h"
 #include "views/packet_bytes_view.h"
-#include "core/wstui_types.h"
+#include "core/ptyshark_types.h"
 
 namespace
 {
@@ -60,40 +60,40 @@ QString rowText(const qmltui::TextGridBuffer &buf, int y)
 
 } // namespace
 
-class TstWstuiUnits : public QObject
+class TstPtysharkUnits : public QObject
 {
     Q_OBJECT
 
 private slots:
     void testEnumRoundTrips()
     {
-        QCOMPARE(Wstui::themeFromKey(QStringLiteral("ws-dark")), Wstui::ThemeId::WiresharkDark);
-        QCOMPARE(Wstui::themeFromKey(QStringLiteral("ws-light")), Wstui::ThemeId::WiresharkLight);
-        QCOMPARE(Wstui::themeFromKey(QStringLiteral("terminal")), Wstui::ThemeId::Terminal);
-        QVERIFY(!Wstui::themeFromKey(QStringLiteral("dracula")).has_value());
+        QCOMPARE(Ptyshark::themeFromKey(QStringLiteral("ws-dark")), Ptyshark::ThemeId::WiresharkDark);
+        QCOMPARE(Ptyshark::themeFromKey(QStringLiteral("ws-light")), Ptyshark::ThemeId::WiresharkLight);
+        QCOMPARE(Ptyshark::themeFromKey(QStringLiteral("terminal")), Ptyshark::ThemeId::Terminal);
+        QVERIFY(!Ptyshark::themeFromKey(QStringLiteral("dracula")).has_value());
 
-        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("auto")), Wstui::ColorMode::Auto);
-        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("dark")), Wstui::ColorMode::Dark);
-        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("TEXT")), Wstui::ColorMode::Text);
-        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("classic")), Wstui::ColorMode::Classic);
-        QCOMPARE(Wstui::colorModeFromKey(QStringLiteral("off")), Wstui::ColorMode::Off);
-        QVERIFY(!Wstui::colorModeFromKey(QStringLiteral("neon")).has_value());
-        QVERIFY(!Wstui::colorModeFromInt(-1).has_value());
-        QVERIFY(!Wstui::colorModeFromInt(99).has_value());
+        QCOMPARE(Ptyshark::colorModeFromKey(QStringLiteral("auto")), Ptyshark::ColorMode::Auto);
+        QCOMPARE(Ptyshark::colorModeFromKey(QStringLiteral("dark")), Ptyshark::ColorMode::Dark);
+        QCOMPARE(Ptyshark::colorModeFromKey(QStringLiteral("TEXT")), Ptyshark::ColorMode::Text);
+        QCOMPARE(Ptyshark::colorModeFromKey(QStringLiteral("classic")), Ptyshark::ColorMode::Classic);
+        QCOMPARE(Ptyshark::colorModeFromKey(QStringLiteral("off")), Ptyshark::ColorMode::Off);
+        QVERIFY(!Ptyshark::colorModeFromKey(QStringLiteral("neon")).has_value());
+        QVERIFY(!Ptyshark::colorModeFromInt(-1).has_value());
+        QVERIFY(!Ptyshark::colorModeFromInt(99).has_value());
 
-        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("auto")), Wstui::LayoutPreset::Auto);
-        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("stacked")), Wstui::LayoutPreset::Stacked);
-        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("columns")), Wstui::LayoutPreset::Columns);
-        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("tabbed")), Wstui::LayoutPreset::Tabbed);
-        QCOMPARE(Wstui::layoutPresetFromKey(QStringLiteral("custom")), Wstui::LayoutPreset::Custom);
-        QVERIFY(!Wstui::layoutPresetFromKey(QStringLiteral("unknown")).has_value());
+        QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("auto")), Ptyshark::LayoutPreset::Auto);
+        QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("stacked")), Ptyshark::LayoutPreset::Stacked);
+        QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("columns")), Ptyshark::LayoutPreset::Columns);
+        QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("tabbed")), Ptyshark::LayoutPreset::Tabbed);
+        QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("custom")), Ptyshark::LayoutPreset::Custom);
+        QVERIFY(!Ptyshark::layoutPresetFromKey(QStringLiteral("unknown")).has_value());
 
-        QVERIFY(Wstui::followDirectionFromInt(0).has_value());
-        QVERIFY(Wstui::followDirectionFromInt(2).has_value());
-        QVERIFY(!Wstui::followDirectionFromInt(3).has_value());
-        QVERIFY(Wstui::followFormatFromInt(0).has_value());
-        QVERIFY(Wstui::followFormatFromInt(1).has_value());
-        QVERIFY(!Wstui::followFormatFromInt(2).has_value());
+        QVERIFY(Ptyshark::followDirectionFromInt(0).has_value());
+        QVERIFY(Ptyshark::followDirectionFromInt(2).has_value());
+        QVERIFY(!Ptyshark::followDirectionFromInt(3).has_value());
+        QVERIFY(Ptyshark::followFormatFromInt(0).has_value());
+        QVERIFY(Ptyshark::followFormatFromInt(1).has_value());
+        QVERIFY(!Ptyshark::followFormatFromInt(2).has_value());
     }
 
     void testPacketBytesLayout()
@@ -163,19 +163,19 @@ private slots:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString iniPath = dir.filePath(QStringLiteral("tui_settings.ini"));
+        const QString iniPath = dir.filePath(QStringLiteral("ptyshark.ini"));
 
         TuiPacketColorizer colorizer;
         SettingsStore store(&colorizer);
-        QCOMPARE(store.defaultTheme(), Wstui::kDefaultTheme);
-        QCOMPARE(store.defaultColorMode(), Wstui::kDefaultColorMode);
-        QCOMPARE(store.defaultLayoutPreset(), Wstui::kDefaultLayoutPreset);
-        QCOMPARE(store.theme(), Wstui::kDefaultTheme);
-        QCOMPARE(colorizer.theme(), Wstui::kDefaultTheme);
+        QCOMPARE(store.defaultTheme(), Ptyshark::kDefaultTheme);
+        QCOMPARE(store.defaultColorMode(), Ptyshark::kDefaultColorMode);
+        QCOMPARE(store.defaultLayoutPreset(), Ptyshark::kDefaultLayoutPreset);
+        QCOMPARE(store.theme(), Ptyshark::kDefaultTheme);
+        QCOMPARE(colorizer.theme(), Ptyshark::kDefaultTheme);
         store.setSettingsPathOverride(iniPath);
-        store.setTheme(Wstui::ThemeId::WiresharkLight);
-        store.setColorMode(Wstui::ColorMode::Text);
-        store.setLayoutPreset(Wstui::LayoutPreset::Tabbed);
+        store.setTheme(Ptyshark::ThemeId::WiresharkLight);
+        store.setColorMode(Ptyshark::ColorMode::Text);
+        store.setLayoutPreset(Ptyshark::LayoutPreset::Tabbed);
         store.setLayout(QStringLiteral("{\"version\":1}"));
         store.flush();
 
@@ -184,19 +184,19 @@ private slots:
         SettingsStore store2(&colorizer2);
         store2.setSettingsPathOverride(iniPath);
         store2.load();
-        QCOMPARE(store2.theme(), Wstui::ThemeId::WiresharkLight);
-        QCOMPARE(store2.colorMode(), Wstui::ColorMode::Text);
-        QCOMPARE(store2.layoutPreset(), Wstui::LayoutPreset::Tabbed);
+        QCOMPARE(store2.theme(), Ptyshark::ThemeId::WiresharkLight);
+        QCOMPARE(store2.colorMode(), Ptyshark::ColorMode::Text);
+        QCOMPARE(store2.layoutPreset(), Ptyshark::LayoutPreset::Tabbed);
         QCOMPARE(store2.layout(), QStringLiteral("{\"version\":1}"));
 
         // Reset appearance restores kDefaultTheme and kDefaultColorMode
         store2.resetAppearance();
-        QCOMPARE(store2.theme(), Wstui::kDefaultTheme);
-        QCOMPARE(store2.colorMode(), Wstui::kDefaultColorMode);
+        QCOMPARE(store2.theme(), Ptyshark::kDefaultTheme);
+        QCOMPARE(store2.colorMode(), Ptyshark::kDefaultColorMode);
 
         // Reset layout clears layout and persists Auto
         store2.resetLayout();
-        QCOMPARE(store2.layoutPreset(), Wstui::kDefaultLayoutPreset);
+        QCOMPARE(store2.layoutPreset(), Ptyshark::kDefaultLayoutPreset);
         QVERIFY(store2.layout().isEmpty());
 
         // Malformed Base64 layout is ignored safely
@@ -211,8 +211,8 @@ private slots:
         SettingsStore store3(&colorizer3);
         store3.setSettingsPathOverride(iniPath);
         store3.load();
-        QCOMPARE(store3.theme(), Wstui::ThemeId::WiresharkDark);
-        QCOMPARE(store3.colorMode(), Wstui::ColorMode::Classic);
+        QCOMPARE(store3.theme(), Ptyshark::ThemeId::WiresharkDark);
+        QCOMPARE(store3.colorMode(), Ptyshark::ColorMode::Classic);
         QVERIFY(store3.layout().isEmpty());
 
         // Unsupported schema_version is ignored completely
@@ -226,8 +226,8 @@ private slots:
         SettingsStore store4(&colorizer4);
         store4.setSettingsPathOverride(iniPath);
         store4.load();
-        QCOMPARE(store4.theme(), Wstui::ThemeId::Terminal);
-        QCOMPARE(store4.colorMode(), Wstui::ColorMode::Auto);
+        QCOMPARE(store4.theme(), Ptyshark::ThemeId::Terminal);
+        QCOMPARE(store4.colorMode(), Ptyshark::ColorMode::Auto);
     }
 
     void testResolveTerminalSelectedFg()
@@ -292,8 +292,8 @@ private slots:
 
     void testTrafficTelemetryFormatting()
     {
-        QCOMPARE(Wstui::formatByteSize(-1), QString());
-        QCOMPARE(Wstui::formatByteSize(0), QStringLiteral("0 B"));
+        QCOMPARE(Ptyshark::formatByteSize(-1), QString());
+        QCOMPARE(Ptyshark::formatByteSize(0), QStringLiteral("0 B"));
         QCOMPARE(FileBrowserModel::formatFileSize(1536), QStringLiteral("1.5 KiB"));
         QCOMPARE(TrafficTelemetry::formatBytes(-5), QStringLiteral("0 B"));
         QCOMPARE(TrafficTelemetry::formatBytes(0), QStringLiteral("0 B"));
@@ -464,18 +464,19 @@ private slots:
         const QString expr = QStringLiteral("ip.src == 10.0.0.1");
         const QString cur = QStringLiteral("tcp.port == 80");
 
-        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Wstui::FieldFilterAction::Selected), expr);
-        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::NotSelected),
-                 QStringLiteral("!(ip.src == 10.0.0.1)"));
-        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Wstui::FieldFilterAction::AndSelected),
+        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Ptyshark::FieldFilterAction::Selected),
                  expr);
-        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::AndSelected),
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Ptyshark::FieldFilterAction::NotSelected),
+                 QStringLiteral("!(ip.src == 10.0.0.1)"));
+        QCOMPARE(PacketSearchController::composeFieldFilter(QString(), expr, Ptyshark::FieldFilterAction::AndSelected),
+                 expr);
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Ptyshark::FieldFilterAction::AndSelected),
                  QStringLiteral("(tcp.port == 80) && (ip.src == 10.0.0.1)"));
-        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::OrSelected),
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Ptyshark::FieldFilterAction::OrSelected),
                  QStringLiteral("(tcp.port == 80) || (ip.src == 10.0.0.1)"));
-        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::AndNotSelected),
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Ptyshark::FieldFilterAction::AndNotSelected),
                  QStringLiteral("(tcp.port == 80) && !(ip.src == 10.0.0.1)"));
-        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Wstui::FieldFilterAction::OrNotSelected),
+        QCOMPARE(PacketSearchController::composeFieldFilter(cur, expr, Ptyshark::FieldFilterAction::OrNotSelected),
                  QStringLiteral("(tcp.port == 80) || !(ip.src == 10.0.0.1)"));
     }
 
@@ -483,7 +484,7 @@ private slots:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString iniPath = dir.filePath(QStringLiteral("tui_settings.ini"));
+        const QString iniPath = dir.filePath(QStringLiteral("ptyshark.ini"));
 
         {
             TuiPacketColorizer colorizer;
@@ -654,5 +655,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstWstuiUnits)
-#include "tst_wstui_units.moc"
+QTEST_MAIN(TstPtysharkUnits)
+#include "tst_ptyshark_units.moc"

@@ -14,8 +14,8 @@
 #include "core/capture_controller.h"
 #include <ui/progress_dlg.h>
 
-#ifndef WSTUI_TEST_CAPTURES_DIR
-#error "WSTUI_TEST_CAPTURES_DIR must be defined for tst_wstui_integration"
+#ifndef PTYSHARK_TEST_CAPTURES_DIR
+#error "PTYSHARK_TEST_CAPTURES_DIR must be defined for tst_ptyshark_integration"
 #endif
 
 namespace
@@ -23,12 +23,12 @@ namespace
 
 QString capturePath(const QString &name)
 {
-    return QDir(QStringLiteral(WSTUI_TEST_CAPTURES_DIR)).filePath(name);
+    return QDir(QStringLiteral(PTYSHARK_TEST_CAPTURES_DIR)).filePath(name);
 }
 
 } // namespace
 
-class TstWstuiIntegration : public QObject
+class TstPtysharkIntegration : public QObject
 {
     Q_OBJECT
 
@@ -44,7 +44,7 @@ private slots:
 
         controller_ = std::make_unique<CaptureController>();
         const QByteArray exe = QCoreApplication::applicationFilePath().toUtf8();
-        QVERIFY2(controller_->initialize(exe.constData(), Wstui::InterfaceDiscovery::Disabled),
+        QVERIFY2(controller_->initialize(exe.constData(), Ptyshark::InterfaceDiscovery::Disabled),
                  qPrintable(controller_->status()));
     }
 
@@ -191,54 +191,54 @@ private slots:
         auto *settings = controller_->settings();
 
         // Default theme is Terminal Default with Auto coloring (native ansi:* palette).
-        QCOMPARE(settings->theme(), Wstui::ThemeId::Terminal);
-        QCOMPARE(settings->colorMode(), Wstui::ColorMode::Auto);
+        QCOMPARE(settings->theme(), Ptyshark::ThemeId::Terminal);
+        QCOMPARE(settings->colorMode(), Ptyshark::ColorMode::Auto);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
 
         // Auto mode follows the active UI theme: ANSI on Terminal, Dark on WS Dark, Classic on WS Light.
-        settings->setTheme(Wstui::ThemeId::WiresharkDark);
-        settings->applyCliColorMode(Wstui::ColorMode::Auto);
+        settings->setTheme(Ptyshark::ThemeId::WiresharkDark);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Auto);
         QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#2b3f20"));
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#cff3a5"));
 
-        settings->setTheme(Wstui::ThemeId::WiresharkLight);
+        settings->setTheme(Ptyshark::ThemeId::WiresharkLight);
         QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#e4ffc7"));
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#12272e"));
 
-        settings->setTheme(Wstui::ThemeId::Terminal);
+        settings->setTheme(Ptyshark::ThemeId::Terminal);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
 
         // Text mode adapts to Terminal (ansi:*) and WS Light (dark readable foreground) vs WS Dark (pastel).
-        settings->applyCliColorMode(Wstui::ColorMode::Text);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Text);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("ansi:green"));
 
-        settings->setTheme(Wstui::ThemeId::WiresharkLight);
+        settings->setTheme(Ptyshark::ThemeId::WiresharkLight);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QVERIFY(model->data(model->index(0, 0), Qt::ForegroundRole).toString() != QStringLiteral("#cff3a5"));
 
-        settings->setTheme(Wstui::ThemeId::WiresharkDark);
+        settings->setTheme(Ptyshark::ThemeId::WiresharkDark);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QCOMPARE(model->data(model->index(0, 0), Qt::ForegroundRole).toString(), QStringLiteral("#cff3a5"));
 
         // Explicit Dark / Classic / Off overrides
-        settings->applyCliColorMode(Wstui::ColorMode::Dark);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Dark);
         const QString darkBg1 = model->data(model->index(0, 0), Qt::BackgroundRole).toString();
         const QString darkBg2 = model->data(model->index(0, 0), Qt::BackgroundRole).toString();
         QCOMPARE(darkBg1, QStringLiteral("#2b3f20"));
         QCOMPARE(darkBg2, darkBg1); // Cache hit matches
 
-        settings->applyCliColorMode(Wstui::ColorMode::Classic);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Classic);
         QCOMPARE(model->data(model->index(0, 0), Qt::BackgroundRole).toString(), QStringLiteral("#e4ffc7"));
 
-        settings->applyCliColorMode(Wstui::ColorMode::Off);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Off);
         QVERIFY(!model->data(model->index(0, 0), Qt::BackgroundRole).isValid());
         QVERIFY(!model->data(model->index(0, 0), Qt::ForegroundRole).isValid());
 
-        settings->setTheme(Wstui::ThemeId::Terminal);
-        settings->applyCliColorMode(Wstui::ColorMode::Auto);
+        settings->setTheme(Ptyshark::ThemeId::Terminal);
+        settings->applyCliColorMode(Ptyshark::ColorMode::Auto);
         controller_->close();
     }
 
@@ -300,24 +300,26 @@ private slots:
         QCOMPARE(controller_->visibleCount(), 2);
 
         const QString exportedPath = outDir.filePath(QStringLiteral("displayed.pcapng"));
-        const QVariantMap exportRes = controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, false);
+        const QVariantMap exportRes =
+            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
         QVERIFY2(exportRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(exportRes.value(QStringLiteral("error")).toString()));
         QCOMPARE(exportRes.value(QStringLiteral("count")).toInt(), 2);
 
         // Overwrite protection rejects when allowOverwrite == false
-        const QVariantMap existsRes = controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, false);
+        const QVariantMap existsRes =
+            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, false);
         QVERIFY(!existsRes.value(QStringLiteral("ok")).toBool());
         QVERIFY(existsRes.value(QStringLiteral("exists")).toBool());
 
         // allowOverwrite == true succeeds
         const QVariantMap overwriteRes =
-            controller_->saveCapture(exportedPath, Wstui::SaveScope::DisplayedPackets, true);
+            controller_->saveCapture(exportedPath, Ptyshark::SaveScope::DisplayedPackets, true);
         QVERIFY(overwriteRes.value(QStringLiteral("ok")).toBool());
 
         // Save All to .pcap
         const QString savedAllPath = outDir.filePath(QStringLiteral("all.pcap"));
-        const QVariantMap saveAllRes = controller_->saveCapture(savedAllPath, Wstui::SaveScope::AllPackets, false);
+        const QVariantMap saveAllRes = controller_->saveCapture(savedAllPath, Ptyshark::SaveScope::AllPackets, false);
         QVERIFY2(saveAllRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(saveAllRes.value(QStringLiteral("error")).toString()));
         QCOMPARE(controller_->filename(), QStringLiteral("all.pcap"));
@@ -348,28 +350,28 @@ private slots:
 
         // Find by Display Filter
         controller_->selectRow(0);
-        QVERIFY(search->findWithOptions(QStringLiteral("frame.number == 4"), Wstui::FindMode::DisplayFilter,
-                                        Wstui::FindScope::PacketDetails, false, true));
+        QVERIFY(search->findWithOptions(QStringLiteral("frame.number == 4"), Ptyshark::FindMode::DisplayFilter,
+                                        Ptyshark::FindScope::PacketDetails, false, true));
         QCOMPARE(controller_->selectedFrame(), 4);
 
         // Find by String in Packet Details (case-insensitive) emits matchedFieldRequested
         QSignalSpy matchSpy(controller_.get(), &CaptureController::matchedFieldRequested);
         controller_->selectRow(0);
-        QVERIFY(search->findWithOptions(QStringLiteral("offer"), Wstui::FindMode::String,
-                                        Wstui::FindScope::PacketDetails, false, true));
+        QVERIFY(search->findWithOptions(QStringLiteral("offer"), Ptyshark::FindMode::String,
+                                        Ptyshark::FindScope::PacketDetails, false, true));
         QCOMPARE(controller_->selectedFrame(), 2);
         QVERIFY(matchSpy.size() >= 1);
 
         // Find by String in Packet List (summary Info column)
         controller_->selectRow(0);
-        QVERIFY(search->findWithOptions(QStringLiteral("ACK"), Wstui::FindMode::String, Wstui::FindScope::PacketList,
-                                        true, true));
+        QVERIFY(search->findWithOptions(QStringLiteral("ACK"), Ptyshark::FindMode::String,
+                                        Ptyshark::FindScope::PacketList, true, true));
         QCOMPARE(controller_->selectedFrame(), 4);
 
         // Find by Hex Bytes (DHCP magic cookie 63 82 53 63)
         controller_->selectRow(0);
-        QVERIFY(search->findWithOptions(QStringLiteral("63 82 53 63"), Wstui::FindMode::HexBytes,
-                                        Wstui::FindScope::PacketBytes, false, true));
+        QVERIFY(search->findWithOptions(QStringLiteral("63 82 53 63"), Ptyshark::FindMode::HexBytes,
+                                        Ptyshark::FindScope::PacketBytes, false, true));
         QCOMPARE(controller_->selectedFrame(), 2);
         QVERIFY(search->findNext());
         QCOMPARE(controller_->selectedFrame(), 3);
@@ -408,19 +410,19 @@ private slots:
         }
         QVERIFY(hasTcp);
 
-        const QVariantMap httpData = controller_->followStreamData(0, Wstui::FollowDirection::Both,
-                                                                   Wstui::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        const QVariantMap httpData = controller_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
         QVERIFY(httpData.value(QStringLiteral("valid")).toBool());
         QCOMPARE(httpData.value(QStringLiteral("proto")).toString(), QStringLiteral("HTTP"));
 
-        const QVariantMap tcpData = controller_->followStreamData(0, Wstui::FollowDirection::Both,
-                                                                  Wstui::FollowFormat::Ascii, QStringLiteral("TCP"));
+        const QVariantMap tcpData = controller_->followStreamData(0, Ptyshark::FollowDirection::Both,
+                                                                  Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"));
         QVERIFY(tcpData.value(QStringLiteral("valid")).toBool());
         QCOMPARE(tcpData.value(QStringLiteral("proto")).toString(), QStringLiteral("TCP"));
 
         // Paging with tight maxLines reports truncated=true and exact sentinel line
-        const QVariantMap paged = controller_->followStreamData(0, Wstui::FollowDirection::Both,
-                                                                Wstui::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
+        const QVariantMap paged = controller_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
         QVERIFY(paged.value(QStringLiteral("valid")).toBool());
         QVERIFY(paged.value(QStringLiteral("truncated")).toBool());
         QCOMPARE(paged.value(QStringLiteral("maxLines")).toInt(), 2);
@@ -436,8 +438,8 @@ private slots:
         QTemporaryDir outDir;
         QVERIFY(outDir.isValid());
         const QString asciiOut = outDir.filePath(QStringLiteral("stream.txt"));
-        const QVariantMap expRes = controller_->exportFollowStream(asciiOut, false, 0, Wstui::FollowDirection::Both,
-                                                                   Wstui::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        const QVariantMap expRes = controller_->exportFollowStream(
+            asciiOut, false, 0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
         QVERIFY2(expRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(expRes.value(QStringLiteral("error")).toString()));
         QVERIFY(expRes.value(QStringLiteral("bytes")).toLongLong() > 0);
@@ -447,13 +449,15 @@ private slots:
         f.close();
 
         // Overwrite rejected unless allowOverwrite is true
-        const QVariantMap dupRes = controller_->exportFollowStream(
-            asciiOut, false, 0, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump, QStringLiteral("HTTP"));
+        const QVariantMap dupRes =
+            controller_->exportFollowStream(asciiOut, false, 0, Ptyshark::FollowDirection::Both,
+                                            Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
         QVERIFY(!dupRes.value(QStringLiteral("ok")).toBool());
         QVERIFY(dupRes.value(QStringLiteral("exists")).toBool());
 
-        const QVariantMap hexRes = controller_->exportFollowStream(
-            asciiOut, true, 0, Wstui::FollowDirection::Both, Wstui::FollowFormat::HexDump, QStringLiteral("HTTP"));
+        const QVariantMap hexRes =
+            controller_->exportFollowStream(asciiOut, true, 0, Ptyshark::FollowDirection::Both,
+                                            Ptyshark::FollowFormat::HexDump, QStringLiteral("HTTP"));
         QVERIFY2(hexRes.value(QStringLiteral("ok")).toBool(),
                  qPrintable(hexRes.value(QStringLiteral("error")).toString()));
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -545,7 +549,7 @@ private slots:
     void testMarkAndIgnorePackets()
     {
         QVERIFY(controller_->open(capturePath(QStringLiteral("dhcp.pcap"))));
-        controller_->settings()->setTheme(Wstui::ThemeId::WiresharkDark);
+        controller_->settings()->setTheme(Ptyshark::ThemeId::WiresharkDark);
         controller_->selectRow(0);
         QCOMPARE(controller_->markedCount(), 0);
         QCOMPARE(controller_->ignoredCount(), 0);
@@ -579,5 +583,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstWstuiIntegration)
-#include "tst_wstui_integration.moc"
+QTEST_MAIN(TstPtysharkIntegration)
+#include "tst_ptyshark_integration.moc"
