@@ -61,100 +61,94 @@ Popup {
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
             anchors.fill: parent
 
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("ptyshark — Keyboard Shortcuts & Help")
-                    textFormat: Text.PlainText
-                    color: Theme.title
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    text: qsTr("[?/Esc] Close")
-                    textFormat: Text.PlainText
-                    color: Theme.accentAmber
-                    bold: true
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
 
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.close()
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("ptyshark — Keyboard Shortcuts & Help")
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
+
+                    Text {
+                        text: qsTr("[?/Esc] Close")
+                        textFormat: Text.PlainText
+                        color: Theme.accentAmber
+                        bold: true
+
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.close()
+                        }
                     }
                 }
             }
 
-            Text {
-                id: topDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
-                }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
-
-            RowLayout {
+            Item {
                 id: footerBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: parent.bottom
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
 
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("↑↓ / PgUp / PgDn: Scroll")
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    text: {
-                        const first = Math.min(root.helpRows.length, helpListView.contentY + 1);
-                        const last = Math.min(root.helpRows.length, helpListView.contentY + Math.max(1, helpListView.height));
-                        return qsTr("%1–%2/%3").arg(first).arg(last).arg(root.helpRows.length);
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
                     }
-                    textFormat: Text.PlainText
-                    color: Theme.hiFg
-                }
-            }
 
-            Text {
-                id: bottomDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: footerBar.top
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("↑↓ / PgUp / PgDn: Scroll")
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                    }
+
+                    Text {
+                        text: {
+                            const first = Math.min(root.helpRows.length, helpListView.contentY + 1);
+                            const last = Math.min(root.helpRows.length, helpListView.contentY + Math.max(1, helpListView.height));
+                            return qsTr("%1–%2/%3").arg(first).arg(last).arg(root.helpRows.length);
+                        }
+                        textFormat: Text.PlainText
+                        color: Theme.hiFg
+                    }
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
             }
 
             ListView {
@@ -163,8 +157,10 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: topDivider.bottom
-                    bottom: bottomDivider.top
+                    top: titleBar.bottom
+                    bottom: footerBar.top
+                    topMargin: 1
+                    bottomMargin: 1
                 }
                 rightPadding: 1
                 clip: true
@@ -192,7 +188,7 @@ Popup {
                         Text {
                             visible: helpRowDelegate.isHeader
                             Layout.fillWidth: true
-                            text: "── " + helpRowDelegate.modelData.desc + " ──"
+                            text: helpRowDelegate.modelData.desc
                             textFormat: Text.PlainText
                             color: Theme.accentCyan
                             bold: true

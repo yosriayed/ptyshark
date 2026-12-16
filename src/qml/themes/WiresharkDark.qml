@@ -11,6 +11,9 @@ Base {
     description: qsTr("Deep navy dark theme with crisp blue accents.")
 
     bg: "#161b22"
+    chromeBg: "#1e2631"
+    barBg: "#1a2029"
+    activeHeaderBg: "#1d3048"
     divLine: "#30363d"
     border: "#2d4059"
     borderFocus: "#4a90d9"
@@ -19,6 +22,8 @@ Base {
     hiFg: "#79c0ff"
     selectedBg: "#1f4b82"
     selectedFg: "#ffffff"
+    inactiveSelectedBg: "#252f3d"
+    inactiveSelectedFg: "#e6edf3"
     accentAmber: "#f0b429"
     accentGreen: "#3fb950"
     accentRed: "#f85149"

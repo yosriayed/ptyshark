@@ -86,19 +86,69 @@ Item {
     visible: root.filterActive && root.popupOpen && root.suggestionModel.count > 0
     z: 10
 
-    Box {
-        id: popupBox
+    Rectangle {
         anchors.fill: parent
-        active: true
         color: Theme.bg
-        heading: qsTr("Suggestions")
-        headingColor: Theme.accentCyan
-        badge: root.suggestionModel.count > 0 ? qsTr("[%1 matches]").arg(root.suggestionModel.count) : ""
-        badgeColor: Theme.accentGreen
+
+        // Header strip (y + 0 so first suggestion row lands cleanly at y + 1)
+        Item {
+            id: headerStrip
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+            }
+            height: 1
+
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.chromeBg
+            }
+
+            Text {
+                anchors {
+                    left: parent.left
+                    top: parent.top
+                }
+                text: "▌"
+                textFormat: Text.PlainText
+                color: Theme.borderFocus
+            }
+
+            Row {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                    leftMargin: 1
+                    rightMargin: 1
+                }
+                spacing: 1
+
+                Text {
+                    text: qsTr("Suggestions")
+                    textFormat: Text.PlainText
+                    color: Theme.accentCyan
+                    bold: true
+                }
+
+                Text {
+                    visible: root.suggestionModel.count > 0
+                    text: qsTr("[%1 matches]").arg(root.suggestionModel.count)
+                    textFormat: Text.PlainText
+                    color: Theme.accentGreen
+                }
+            }
+        }
 
         ListView {
             id: suggestionList
-            anchors.fill: parent
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: headerStrip.bottom
+                bottom: bottomRule.top
+            }
             rightPadding: 1
             clip: true
             focusPolicy: Qt.NoFocus
@@ -138,7 +188,7 @@ Item {
                         Layout.preferredWidth: 2
                         Layout.minimumWidth: 2
                         Layout.preferredHeight: 1
-                        text: itemDelegate.isSelected ? "▶" : " "
+                        text: itemDelegate.isSelected ? "▸" : " "
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : "transparent"
                         bold: true
@@ -185,6 +235,20 @@ Item {
                     }
                 }
             }
+        }
+
+        Text {
+            id: bottomRule
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+            }
+            height: 1
+            text: "─".repeat(Math.max(1, width))
+            textFormat: Text.PlainText
+            color: Theme.borderFocus
+            clip: true
         }
     }
 }

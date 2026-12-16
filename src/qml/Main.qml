@@ -161,6 +161,30 @@ Terminal {
         case "copy":
             root.copyContextual();
             break;
+        case "fieldActions":
+            workspaceDock.detailsPaneContent.triggerCurrentFieldAction();
+            break;
+        case "nextBuffer":
+            root.packetBytes.nextDataSource();
+            break;
+        case "find":
+            if (gotoBar.isOpen) {
+                gotoBar.closeGoTo();
+            }
+            if (filterBar.isFilterActive) {
+                filterBar.closeFilter();
+            }
+            findBar.openFind();
+            break;
+        case "goto":
+            if (findBar.isOpen) {
+                findBar.closeFind();
+            }
+            if (filterBar.isFilterActive) {
+                filterBar.closeFilter();
+            }
+            gotoBar.openGoTo();
+            break;
         case "filter":
             root.closeInlineBars();
             filterBar.openFilter();
@@ -404,7 +428,7 @@ Terminal {
             HeaderBar {
                 id: headerBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: 3
+                Layout.preferredHeight: 1
                 session: root.session
                 liveCapture: root.liveCapture
                 telemetry: root.telemetry
@@ -415,44 +439,11 @@ Terminal {
             FilterBar {
                 id: filterBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: 3
+                Layout.preferredHeight: 1
                 suggestionModel: root.suggestionModel
                 appliedFilter: root.session.filter
                 filterHistory: root.settings.filterHistory
                 suggestionsPopup: filterSuggestions
-                footerLeft: {
-                    if (root.session.status.length > 0) {
-                        return root.session.status;
-                    }
-                    const stream = root.session.selectedStream;
-                    let text = qsTr("▲▼ Select");
-                    if (stream.length > 0) {
-                        text += qsTr("  ► %1  ⇧► Follow").arg(stream);
-                    }
-                    if (root.session.filter.length > 0) {
-                        text += qsTr("  ◄ Clear");
-                    } else if (root.app.logPath.length > 0) {
-                        text += qsTr("  Log: %1").arg(root.app.logPath);
-                    }
-                    return text;
-                }
-                footerLeftColor: root.session.progressActive ? Theme.accentAmber : Theme.textDim
-                footerRight: {
-                    if (root.session.progressActive) {
-                        return root.session.progressCancellable ? qsTr("[%1: %2% · Esc Cancel]").arg(root.session.progressTask).arg(root.session.progressPercent) : qsTr("[%1: %2%]").arg(root.session.progressTask).arg(root.session.progressPercent);
-                    }
-                    if (workspaceDock.resizeMode) {
-                        return qsTr("[RESIZE: Arrows/HJKL · Enter/Esc Done]");
-                    }
-                    if (workspaceDock.isZoomed) {
-                        return qsTr("[ZOOM: %1 · Z/Esc]").arg(workspaceDock.zoomedTitle);
-                    }
-                    if (root.session.visibleCount > 0) {
-                        return qsTr("%1/%2 pkts").arg(root.session.selectedRow >= 0 ? (root.session.selectedRow + 1) : 0).arg(root.session.visibleCount);
-                    }
-                    return "";
-                }
-                footerRightColor: (root.session.progressActive || workspaceDock.resizeMode) ? Theme.accentAmber : (workspaceDock.isZoomed ? Theme.accentCyan : Theme.hiFg)
 
                 onFilterAccepted: filterText => {
                     root.session.applyFilter(filterText);
@@ -467,7 +458,7 @@ Terminal {
                 id: findBar
                 objectName: "findBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 3 : 0
+                Layout.preferredHeight: visible ? 1 : 0
                 search: root.search
                 onClosed: Qt.callLater(root.ensurePaneFocus)
             }
@@ -476,10 +467,30 @@ Terminal {
                 id: gotoBar
                 objectName: "gotoBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 3 : 0
+                Layout.preferredHeight: visible ? 1 : 0
                 search: root.search
                 totalCount: root.session.totalCount
                 onClosed: Qt.callLater(root.ensurePaneFocus)
+            }
+
+            Text {
+                id: topRule
+                visible: !Theme.hasSurfaceChrome
+                Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                Layout.preferredHeight: visible ? 1 : 0
+                text: "─".repeat(Math.max(1, cockpit.width))
+                textFormat: Text.PlainText
+                color: {
+                    if (findBar.visible) {
+                        return findBar.accentColor;
+                    }
+                    if (gotoBar.visible) {
+                        return Theme.borderFocus;
+                    }
+                    return filterBar.accentColor;
+                }
+                clip: true
             }
 
             WorkspaceDock {
@@ -497,6 +508,47 @@ Terminal {
                 onFieldActionRequested: (label, abbrev, filterExpr, value) => {
                     fieldActionPopup.openForField(label, abbrev, filterExpr, value, root.session.filter.length > 0);
                 }
+            }
+
+            StatusBar {
+                id: statusBar
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                leftText: {
+                    if (root.session.status.length > 0) {
+                        return root.session.status;
+                    }
+                    const stream = root.session.selectedStream;
+                    let text = qsTr("▲▼ Select");
+                    if (stream.length > 0) {
+                        text += qsTr("  ► %1  ⇧► Follow").arg(stream);
+                    }
+                    if (root.session.filter.length > 0) {
+                        text += qsTr("  ◄ Clear");
+                    } else if (root.app.logPath.length > 0) {
+                        text += qsTr("  Log: %1").arg(root.app.logPath);
+                    }
+                    return text;
+                }
+                leftColor: root.session.progressActive ? Theme.accentAmber : Theme.textDim
+                rightText: {
+                    if (root.session.progressActive) {
+                        return root.session.progressCancellable ? qsTr("[%1: %2% · Esc Cancel]").arg(root.session.progressTask).arg(root.session.progressPercent) : qsTr("[%1: %2%]").arg(root.session.progressTask).arg(root.session.progressPercent);
+                    }
+                    if (workspaceDock.resizeMode) {
+                        return qsTr("[RESIZE: Arrows/HJKL · Enter/Esc Done]");
+                    }
+                    if (workspaceDock.isZoomed) {
+                        return qsTr("[ZOOM: %1 · Z/Esc]").arg(workspaceDock.zoomedTitle);
+                    }
+                    if (root.session.visibleCount > 0) {
+                        return qsTr("%1/%2 pkts").arg(root.session.selectedRow >= 0 ? (root.session.selectedRow + 1) : 0).arg(root.session.visibleCount);
+                    }
+                    return "";
+                }
+                rightColor: (root.session.progressActive || workspaceDock.resizeMode) ? Theme.accentAmber : (workspaceDock.isZoomed ? Theme.accentCyan : Theme.hiFg)
+                rightBold: root.session.progressActive || workspaceDock.resizeMode || workspaceDock.isZoomed
+                modalActive: root.anyModalOpen()
             }
         }
 
@@ -527,6 +579,8 @@ Terminal {
             bottom: parent.bottom
         }
         liveCapture: root.liveCapture
+        activePaneId: workspaceDock.focusedPaneId
+        dataSourceCount: root.packetBytes.dataSourceCount
         selectedStream: root.session.selectedStream
         hasFilter: root.session.filter.length > 0
         isProgressActive: root.session.progressActive

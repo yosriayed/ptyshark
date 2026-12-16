@@ -211,7 +211,7 @@ Popup {
         id: dialogFrame
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
@@ -226,6 +226,11 @@ Popup {
                     top: parent.top
                 }
                 height: 1
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
 
                 Text {
                     anchors {
@@ -251,20 +256,6 @@ Popup {
                 }
             }
 
-            Text {
-                id: topDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
-                }
-                height: 1
-                text: "─".repeat(leftRail.width) + "┬" + "─".repeat(Math.max(1, width - leftRail.width - 1))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
-
             Item {
                 id: footerBar
                 anchors {
@@ -273,6 +264,11 @@ Popup {
                     bottom: parent.bottom
                 }
                 height: 1
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
 
                 ActionPill {
                     anchors {
@@ -298,27 +294,15 @@ Popup {
                 }
             }
 
-            Text {
-                id: bottomDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: footerBar.top
-                }
-                height: 1
-                text: "─".repeat(leftRail.width) + "┴" + "─".repeat(Math.max(1, width - leftRail.width - 1))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
-
             Item {
                 id: bodyArea
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: topDivider.bottom
-                    bottom: bottomDivider.top
+                    top: titleBar.bottom
+                    bottom: footerBar.top
+                    topMargin: 1
+                    bottomMargin: 1
                 }
 
                 SettingsCategoryRail {
@@ -339,34 +323,10 @@ Popup {
                     }
                 }
 
-                Item {
-                    id: railDivider
-                    anchors {
-                        left: leftRail.right
-                        top: parent.top
-                        bottom: parent.bottom
-                    }
-                    width: 1
-                    clip: true
-
-                    Column {
-                        anchors.fill: parent
-                        spacing: 0
-
-                        Repeater {
-                            model: 12
-                            delegate: Text {
-                                text: "│"
-                                textFormat: Text.PlainText
-                                color: Theme.divLine
-                            }
-                        }
-                    }
-                }
-
                 SettingsOptionsPane {
                     anchors {
-                        left: railDivider.right
+                        left: leftRail.right
+                        leftMargin: 1
                         right: parent.right
                         top: parent.top
                         bottom: parent.bottom

@@ -28,6 +28,18 @@ Item {
     readonly property bool isZoomed: dockWorkspace.zoomedPane !== null
     readonly property string zoomedTitle: dockWorkspace.zoomedPane ? dockWorkspace.zoomedPane.title : ""
     readonly property bool following: packetsPaneView.following
+    readonly property string focusedPaneId: {
+        if (packetsPaneView.activeFocus) {
+            return "packets";
+        }
+        if (detailsPaneView.treeItem.activeFocus) {
+            return "details";
+        }
+        if (bytesPaneView.scrollItem.activeFocus) {
+            return "bytes";
+        }
+        return dockWorkspace.activePane ? dockWorkspace.activePane.paneId : "packets";
+    }
 
     signal followStreamDialogRequested
     signal fieldActionRequested(string label, string abbrev, string filterExpr, string value)
@@ -194,13 +206,39 @@ Item {
         }
     }
 
+    Item {
+        id: resizeKeyTrap
+        width: 0
+        height: 0
+        focusPolicy: dockWorkspace.resizeMode ? Qt.ClickFocus : Qt.NoFocus
+
+        Keys.onPressed: event => {
+            if (!dockWorkspace.resizeMode) {
+                return;
+            }
+            const step = dockWorkspace.resizeStep;
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_H) {
+                dockWorkspace.resizeActive(-step, 0);
+            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
+                dockWorkspace.resizeActive(step, 0);
+            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+                dockWorkspace.resizeActive(0, -step);
+            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                dockWorkspace.resizeActive(0, step);
+            } else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                dockWorkspace.resizeMode = false;
+            }
+            event.accepted = true;
+        }
+    }
+
     DockPalette {
         id: dockPalette
-        borderColor: Theme.border
-        activeBorderColor: Theme.borderFocus
+        borderColor: Theme.divLine
+        activeBorderColor: Theme.divLine
         hoverBorderColor: Theme.hiFg
         resizeBorderColor: Theme.accentAmber
-        titleColor: Theme.title
+        titleColor: Theme.textSecondary
         activeTitleColor: Theme.accentCyan
         tabActiveFg: Theme.selectedFg
         tabActiveBg: Theme.selectedBg
@@ -209,9 +247,9 @@ Item {
         badgeFg: Theme.accentAmber
         badgeBg: "transparent"
         surfaceBg: "transparent"
-        headerBg: "transparent"
-        activeHeaderBg: "transparent"
-        handleColor: Theme.border
+        headerBg: Theme.chromeBg
+        activeHeaderBg: Theme.activeHeaderBg
+        handleColor: Theme.divLine
         activeHandleColor: Theme.accentAmber
     }
 
@@ -220,8 +258,8 @@ Item {
         objectName: "workspace"
         anchors.fill: parent
         palette: dockPalette
-        borderStyle: Dock.Rounded
-        outerBorder: true
+        borderStyle: Dock.Single
+        outerBorder: false
         headerMode: Dock.InlineBorder
         narrowPolicy: Dock.AutoCollapse
         collapsedIndicator: Dock.BottomBar
@@ -239,8 +277,13 @@ Item {
         }
 
         onResizeModeChanged: {
-            if (!dockWorkspace.resizeMode && root.workspaceReady && !root.applyingLayout) {
-                root.persistCustomLayout();
+            if (dockWorkspace.resizeMode) {
+                resizeKeyTrap.forceActiveFocus();
+            } else {
+                if (root.workspaceReady && !root.applyingLayout) {
+                    root.persistCustomLayout();
+                }
+                root.ensurePaneFocus();
             }
         }
 
@@ -260,7 +303,7 @@ Item {
                 id: packetsPane
                 objectName: "packetsPane"
                 paneId: "packets"
-                title: qsTr("1 Packet List")
+                title: packetsPane.active ? qsTr("▸ 1 Packet List") : qsTr("1 Packet List")
                 closable: false
                 preferredFocusItem: packetsPaneView
                 Split.minimumHeight: 4
@@ -272,22 +315,20 @@ Item {
                     spacing: 0
 
                     Text {
-                        text: root.liveCapture.capturing ? (packetsPaneView.following ? qsTr(" [Following] ") : qsTr(" [Scrolled] ")) : qsTr(" [Table] ")
+                        visible: root.liveCapture.capturing
+                        text: packetsPaneView.following ? qsTr(" [Following] ") : qsTr(" [Scrolled] ")
                         textFormat: Text.PlainText
-                        color: root.liveCapture.capturing ? (packetsPaneView.following ? Theme.accentGreen : Theme.accentAmber) : Theme.accentCyan
-                    }
-
-                    Text {
-                        visible: root.session.selectedFrame > 0
-                        text: qsTr("Frame #%1 ").arg(root.session.selectedFrame)
-                        textFormat: Text.PlainText
-                        color: Theme.accentCyan
+                        color: packetsPaneView.following ? Theme.accentGreen : Theme.accentAmber
                     }
                 }
 
                 PacketListPane {
                     id: packetsPaneView
-                    anchors.fill: parent
+                    anchors {
+                        fill: parent
+                        leftMargin: 1
+                        rightMargin: 1
+                    }
                     session: root.session
                     liveCapture: root.liveCapture
                     onPacketSelectionChanged: bytesPaneView.resetScroll()
@@ -306,7 +347,7 @@ Item {
                     id: detailsPane
                     objectName: "detailsPane"
                     paneId: "details"
-                    title: qsTr("2 Packet Details")
+                    title: detailsPane.active ? qsTr("▸ 2 Packet Details") : qsTr("2 Packet Details")
                     closable: false
                     preferredFocusItem: detailsPaneView.treeItem
                     Split.fillWidth: true
@@ -319,14 +360,8 @@ Item {
                         spacing: 0
 
                         Text {
-                            text: qsTr(" [Tree] ")
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                        }
-
-                        Text {
                             visible: root.session.selectedFrame > 0
-                            text: qsTr("Frame #%1 ").arg(root.session.selectedFrame)
+                            text: qsTr(" Frame #%1 ").arg(root.session.selectedFrame)
                             textFormat: Text.PlainText
                             color: Theme.accentCyan
                         }
@@ -350,7 +385,7 @@ Item {
                     id: bytesPane
                     objectName: "bytesPane"
                     paneId: "bytes"
-                    title: qsTr("3 Packet Bytes")
+                    title: bytesPane.active ? qsTr("▸ 3 Packet Bytes") : qsTr("3 Packet Bytes")
                     closable: false
                     preferredFocusItem: bytesPaneView.scrollItem
                     Split.preferredWidth: 76
@@ -361,13 +396,6 @@ Item {
 
                     headerTrailing: Row {
                         spacing: 0
-
-                        Text {
-                            visible: bytesPane.width >= LayoutMetrics.bytesBadgeWidth
-                            text: qsTr(" [Hex / ASCII] ")
-                            textFormat: Text.PlainText
-                            color: Theme.accentAmber
-                        }
 
                         Text {
                             readonly property string summary: {
@@ -384,7 +412,7 @@ Item {
                                 return str ? str : qsTr("%1 B").arg(root.packetBytes.byteCount);
                             }
                             visible: summary.length > 0
-                            text: (bytesPane.width >= LayoutMetrics.bytesBadgeWidth ? "" : " ") + summary + " "
+                            text: " " + summary + " "
                             textFormat: Text.PlainText
                             color: root.packetBytes.fieldLength > 0 ? Theme.accentCyan : Theme.accentAmber
                         }

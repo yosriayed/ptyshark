@@ -11,6 +11,9 @@ Base {
     description: qsTr("Adapts to your native terminal bg and palette.")
 
     bg: "default"
+    chromeBg: "transparent"
+    barBg: "transparent"
+    activeHeaderBg: "transparent"
     divLine: "ansi:brightblack"
     border: "ansi:brightblack"
     borderFocus: "ansi:cyan"
@@ -19,6 +22,8 @@ Base {
     hiFg: "ansi:cyan"
     selectedBg: "ansi:blue"
     selectedFg: "ansi:brightwhite"
+    inactiveSelectedBg: "transparent"
+    inactiveSelectedFg: "ansi:cyan"
     accentAmber: "ansi:yellow"
     accentGreen: "ansi:green"
     accentRed: "ansi:red"

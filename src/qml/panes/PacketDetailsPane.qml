@@ -66,11 +66,15 @@ Item {
     TreeView {
         id: protocol
         objectName: "protocol"
-        anchors.fill: parent
+        anchors {
+            fill: parent
+            leftMargin: 1
+            rightMargin: 1
+        }
         model: root.session.protocol
         textColor: Theme.textPrimary
-        selectionColor: Theme.selectedBg
-        selectedTextColor: Theme.selectedFg
+        selectionColor: protocol.activeFocus ? Theme.selectedBg : Theme.inactiveSelectedBg
+        selectedTextColor: protocol.activeFocus ? Theme.selectedFg : Theme.inactiveSelectedFg
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => {

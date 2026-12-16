@@ -40,8 +40,8 @@ TableView {
     gridColor: Theme.divLine
     headerColor: Theme.title
     textColor: Theme.textPrimary
-    selectionColor: Theme.selectedBg
-    selectedTextColor: Theme.selectedFg
+    selectionColor: packets.activeFocus ? Theme.selectedBg : Theme.inactiveSelectedBg
+    selectedTextColor: packets.activeFocus ? Theme.selectedFg : Theme.inactiveSelectedFg
     stretchLastColumn: true
     selectedRow: packets.session.selectedRow
     columns: packets.session.columnsForLayout(packets.width, packets.session.sortColumn, packets.session.sortOrder)

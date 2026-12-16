@@ -11,6 +11,9 @@ Base {
     description: qsTr("High-contrast light theme for bright terminals.")
 
     bg: "#ffffff"
+    chromeBg: "#eaeef2"
+    barBg: "#f6f8fa"
+    activeHeaderBg: "#ddf0ff"
     divLine: "#d0d7de"
     border: "#b8c4d0"
     borderFocus: "#1679a7"
@@ -19,6 +22,8 @@ Base {
     hiFg: "#0969da"
     selectedBg: "#cce5ff"
     selectedFg: "#0a3069"
+    inactiveSelectedBg: "#e6ecf2"
+    inactiveSelectedFg: "#1f2328"
     accentAmber: "#9a6700"
     accentGreen: "#1a7f37"
     accentRed: "#cf222e"

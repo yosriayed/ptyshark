@@ -21,9 +21,9 @@ Popup {
 
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
     anchors.bottom: parent ? parent.bottom : undefined
-    anchors.bottomMargin: root.owner ? 5 : 2
-    width: Math.min((parent ? parent.width : 80) - 4, toastRow.implicitWidth + 4)
-    height: 3
+    anchors.bottomMargin: root.owner ? 4 : 3
+    width: Math.min((parent ? parent.width : 80) - 4, toastRow.implicitWidth + 2)
+    height: 1
     modal: false
     dimBackground: false
     closePolicy: Popup.NoAutoClose
@@ -39,26 +39,33 @@ Popup {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.bg
-        border.color: Theme.accentGreen
-        border.style: Border.Rounded
+        color: Theme.hasSurfaceChrome ? Theme.chromeBg : Theme.selectedBg
 
         Row {
             id: toastRow
-            anchors.centerIn: parent
+            anchors {
+                left: parent.left
+                top: parent.top
+            }
             spacing: 1
+
+            Text {
+                text: "▌"
+                textFormat: Text.PlainText
+                color: Theme.hasSurfaceChrome ? Theme.accentGreen : Theme.selectedFg
+            }
 
             Text {
                 text: "✓"
                 textFormat: Text.PlainText
-                color: Theme.accentGreen
+                color: Theme.hasSurfaceChrome ? Theme.accentGreen : Theme.selectedFg
                 bold: true
             }
 
             Text {
                 text: root.toastText
                 textFormat: Text.PlainText
-                color: Theme.textPrimary
+                color: Theme.hasSurfaceChrome ? Theme.textPrimary : Theme.selectedFg
                 bold: true
             }
         }

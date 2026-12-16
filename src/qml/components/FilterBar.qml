@@ -5,7 +5,7 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Box {
+Item {
     id: root
 
     required property FilterSuggestionModel suggestionModel
@@ -19,6 +19,60 @@ Box {
     property int historyIndex: -1
     property string historyDraft: ""
     property bool navigatingHistory: false
+
+    readonly property color accentColor: {
+        if (root.isFilterActive) {
+            if (root.suggestionModel.syntaxEmpty) {
+                return Theme.borderFocus;
+            }
+            return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
+        }
+        if (root.appliedFilter.length > 0) {
+            return Theme.accentCyan;
+        }
+        return Theme.divLine;
+    }
+
+    readonly property string validationBadge: {
+        if (!root.isFilterActive) {
+            return root.appliedFilter.length > 0 ? qsTr("● Active") : "";
+        }
+        if (root.suggestionModel.syntaxEmpty) {
+            return "";
+        }
+        return root.suggestionModel.syntaxValid ? qsTr("[✓ Valid]") : qsTr("[✗ Invalid]");
+    }
+
+    readonly property color validationBadgeColor: {
+        if (!root.isFilterActive) {
+            return Theme.accentCyan;
+        }
+        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
+    }
+
+    readonly property string trailingHint: {
+        if (!root.isFilterActive) {
+            return root.appliedFilter.length > 0 ? qsTr("[C] Clear  [/] Edit") : qsTr("[/] Filter");
+        }
+        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid && root.suggestionModel.syntaxError.length > 0) {
+            let err = root.suggestionModel.syntaxError;
+            if (err.length > 32) {
+                err = err.substring(0, 29) + "...";
+            }
+            return err;
+        }
+        return "";
+    }
+
+    readonly property color trailingHintColor: {
+        if (!root.isFilterActive) {
+            return Theme.textDim;
+        }
+        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid) {
+            return Theme.accentRed;
+        }
+        return Theme.textDim;
+    }
 
     signal filterAccepted(string filterText)
     signal filterCancelled
@@ -158,70 +212,7 @@ Box {
         root.updateSuggestions(true);
     }
 
-    implicitHeight: 3
-
-    borderColor: {
-        if (!root.isFilterActive) {
-            return Theme.border;
-        }
-        if (root.suggestionModel.syntaxEmpty) {
-            return Theme.borderFocus;
-        }
-        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
-    }
-    heading: qsTr("Display Filter")
-    headingColor: {
-        if (!root.isFilterActive) {
-            return Theme.title;
-        }
-        if (root.suggestionModel.syntaxEmpty) {
-            return Theme.accentCyan;
-        }
-        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
-    }
-    badge: {
-        if (!root.isFilterActive) {
-            return root.appliedFilter.length > 0 ? qsTr("[● Active]") : "";
-        }
-        if (root.suggestionModel.syntaxEmpty) {
-            return "";
-        }
-        return root.suggestionModel.syntaxValid ? qsTr("[✓ Valid]") : qsTr("[✗ Invalid]");
-    }
-    badgeColor: {
-        if (!root.isFilterActive) {
-            return Theme.accentCyan;
-        }
-        return root.suggestionModel.syntaxValid ? Theme.accentGreen : Theme.accentRed;
-    }
-    trailingTitle: {
-        if (!root.isFilterActive) {
-            if (root.appliedFilter.length > 0) {
-                return qsTr("[C] Clear  [/] Edit");
-            }
-            return qsTr("[/] Filter");
-        }
-        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid && root.suggestionModel.syntaxError.length > 0) {
-            let err = root.suggestionModel.syntaxError;
-            if (err.length > 36) {
-                err = err.substring(0, 33) + "...";
-            }
-            return "[✗ " + err + "]";
-        }
-        return "";
-    }
-    trailingTitleColor: {
-        if (!root.isFilterActive) {
-            return Theme.textDim;
-        }
-        if (!root.suggestionModel.syntaxEmpty && !root.suggestionModel.syntaxValid) {
-            return Theme.accentRed;
-        }
-        if (!root.suggestionModel.syntaxEmpty && root.suggestionModel.syntaxValid) {
-            return Theme.accentGreen;
-        }
-        return Theme.accentAmber;
-    }
+    implicitHeight: 1
 
     onAppliedFilterChanged: {
         if (!root.isFilterActive) {
@@ -253,37 +244,50 @@ Box {
         }
     }
 
-    // 1. Active input mode: ONLY displayed when actively editing
-    RowLayout {
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.barBg
+    }
+
+    Text {
         anchors {
             left: parent.left
-            right: parent.right
             top: parent.top
+        }
+        visible: root.isFilterActive || root.appliedFilter.length > 0
+        text: "▌"
+        textFormat: Text.PlainText
+        color: root.accentColor
+    }
+
+    RowLayout {
+        anchors {
+            fill: parent
             leftMargin: 1
             rightMargin: 1
         }
-        height: 1
         spacing: 1
-        visible: root.isFilterActive
 
         Text {
             Layout.minimumWidth: implicitWidth
-            text: qsTr("dfilter:")
+            text: "/"
             textFormat: Text.PlainText
-            color: Theme.accentCyan
+            color: (root.isFilterActive || root.appliedFilter.length > 0) ? root.accentColor : Theme.textDim
             bold: true
         }
 
+        // 1. Active input mode
         TextInput {
             id: filterInput
             objectName: "filter"
+            visible: root.isFilterActive
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             Layout.minimumWidth: 10
             Layout.preferredHeight: 1
             color: Theme.title
             cursorVisible: true
-            placeholderText: qsTr("Apply a display filter ... (e.g. ip.addr == 1.2.3.4)")
+            placeholderText: qsTr("Apply a display filter… (e.g. ip.addr == 1.2.3.4)")
 
             onTextChanged: {
                 if (root.isFilterActive && !root.navigatingHistory) {
@@ -384,30 +388,10 @@ Box {
                 }
             }
         }
-    }
 
-    // 2. Inactive mode with applied filter: shows active expression (not input)
-    RowLayout {
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            leftMargin: 1
-            rightMargin: 1
-        }
-        height: 1
-        spacing: 1
-        visible: !root.isFilterActive && root.appliedFilter.length > 0
-
+        // 2. Inactive mode with applied filter
         Text {
-            Layout.minimumWidth: implicitWidth
-            text: qsTr("Filter:")
-            textFormat: Text.PlainText
-            color: Theme.accentCyan
-            bold: true
-        }
-
-        Text {
+            visible: !root.isFilterActive && root.appliedFilter.length > 0
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             clip: true
@@ -416,25 +400,33 @@ Box {
             color: Theme.title
             bold: true
         }
-    }
 
-    // 3. Inactive mode without filter: clean hint (not an active input)
-    Row {
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            leftMargin: 1
-            rightMargin: 1
-        }
-        clip: true
-        spacing: 1
-        visible: !root.isFilterActive && root.appliedFilter.length === 0
-
+        // 3. Inactive mode without filter
         Text {
+            visible: !root.isFilterActive && root.appliedFilter.length === 0
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            clip: true
             text: qsTr("No display filter applied.")
             textFormat: Text.PlainText
             color: Theme.textDim
+        }
+
+        Text {
+            visible: root.validationBadge.length > 0
+            Layout.minimumWidth: visible ? implicitWidth : 0
+            text: root.validationBadge
+            textFormat: Text.PlainText
+            color: root.validationBadgeColor
+            bold: true
+        }
+
+        Text {
+            visible: root.trailingHint.length > 0 && (!root.isFilterActive || root.width >= 96)
+            Layout.minimumWidth: visible ? implicitWidth : 0
+            text: root.trailingHint
+            textFormat: Text.PlainText
+            color: root.trailingHintColor
         }
     }
 
