@@ -1,129 +1,177 @@
 # ptyshark
 
-*(pronounced "petit-shark")*
-
 [![CI](https://github.com/yosriayed/ptyshark/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yosriayed/ptyshark/actions/workflows/ci.yml)
 [![Coverage](https://github.com/yosriayed/ptyshark/raw/badges/coverage.svg)](https://github.com/yosriayed/ptyshark/blob/badges/summary.md)
 [![Release](https://img.shields.io/github/v/release/yosriayed/ptyshark)](https://github.com/yosriayed/ptyshark/releases/latest)
 [![License](https://img.shields.io/github/license/yosriayed/ptyshark)](LICENSE)
 
-A retained-mode terminal UI for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui) — reusing Wireshark's real dissection engine (`epan`, `wiretap`, `dumpcap`) and core Qt item models (`PacketListModel`, `PacketListProxyModel`, `ProtoTreeModel`) without linking `QtGui`, `QtWidgets`, or requiring an X11/Wayland display server.
+`ptyshark` *(pronounced "petit-shark")* is a terminal UI for Wireshark built with Qt 6 (`Core`, `Qml`) and [QmlTui](https://github.com/qmltui/qmltui). It uses Wireshark's dissection engine (`epan`, `wiretap`) and `dumpcap` without `QtGui`, `QtWidgets`, X11, or Wayland, so you can inspect captures and capture live traffic in any terminal or over SSH.
 
-> [!NOTE]
-> **Community project — not affiliated with official Wireshark.**
-> `ptyshark` is an independent community project and is not an official Wireshark or Wireshark Foundation product. Builds pull directly from official [upstream Wireshark](https://gitlab.com/wireshark/wireshark) (`>= 4.7`, pinned in [`versions.env`](versions.env)) and apply the [`qtcore_models` decoupling patch (wireshark/wireshark!28864)](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864) inside a build-directory overlay (`patches/wireshark-qtcore-models.patch`) without modifying your Wireshark source tree — automatically switching to Wireshark's native `qtcore_models` target once the MR lands upstream.
+`ptyshark` is an independent community project and is not affiliated with the Wireshark Foundation.
 
 ![ptyshark demo](doc/assets/demo.gif)
 
 ## Features
 
-- **Three-Pane Dissection Workspace** — Packet List (with interactive column sorting, packet mark/ignore, and cancellable `Esc` progress for long load/filter/search/sort operations), expandable Protocol Details tree, and synchronized Hex/ASCII Packet Bytes powered directly by Wireshark's `epan`/`wiretap` engine, running in any terminal (including over SSH) with no X11/Wayland display server.
-- **Multi-Buffer Packet Bytes** — Data-source tabs (`[` / `]`) automatically surface reassembled, decompressed (e.g. Brotli/gzip), and decrypted payloads alongside raw frame bytes, with bidirectional field ↔ byte highlighting.
-- **Display Filter with Autocomplete & History** — Live syntax validation, field/operator suggestions (`/`), and persisted filter history recall (`↑`/`↓`, `Ctrl+P`/`Ctrl+N`).
-- **Apply / Prepare as Filter from Packet Details** — Trigger Field Actions (`A`, leaf `Enter`, or right-click) on any protocol field to apply or prepare `Selected`, `Not Selected`, `And`, or `Or` filters, or copy the filter expression or field value.
-- **Find Packet & Go to Frame `#`** — Non-modal inline Find bar (`Ctrl+F`) supporting Display Filter, String (Packet Details, List, or Bytes with case-sensitivity toggle), and Hex Bytes with `n`/`N` match stepping, plus direct frame jump (`Ctrl+G` or `:`).
-- **Multi-Protocol Follow Stream** — Process-isolated Follow Stream (`Shift+→`) that auto-selects the highest-level available stream protocol (HTTP, HTTP/2, TLS, QUIC, TCP, UDP, etc.), switches protocols (`P`), cycles direction (`D`) and ASCII/Hex Dump (`H`), searches in-stream (`/` + `n`/`N`), loads additional chunks (`L`) or exports the full stream to disk (`E`), and jumps to a line's underlying packet (`J` or double-click).
-- **Live Capture, Save / Export & File Browser** — Interactive capture interface picker (`I`) with live traffic sparklines and BPF capture filter input, CLI capture-to-file (`-i ... -w <file>`), in-app Open File & Recent Files picker (`Ctrl+O`), Save All or Export Displayed packets (`Ctrl+S` / `W` to `.pcapng`, `.pcap`, `.gz`, `.zst`), and unsaved live-capture quit confirmation.
-- **Dockable Panes, Themes & In-App Help** — `QmlTui.Dock` resizable/tabbable panes (`1/2/3`, `Z` zoom, `Alt+Arrows`, `Alt+R`, layout presets), Terminal Default, Wireshark Dark, and Wireshark Light themes with luminance-adapted packet coloring (`O` / `F2`), contextual clipboard copy (`Y` / `Ctrl+C`), native terminal selection toggle (`--no-mouse`), and a `?` keyboard shortcuts overlay.
+- Three-pane layout (packet list, protocol tree, hex/ASCII bytes) with resizable, dockable panes and multi-buffer byte tabs for reassembled, decompressed, and decrypted payloads.
+- Wireshark display filters with live syntax checking, field autocomplete, history, and Apply/Prepare actions from Packet Details.
+- Packet search (display filter, string, or hex bytes), column sorting, mark/ignore, and jump to frame.
+- Out-of-process Follow Stream for HTTP, HTTP/2, TLS, QUIC, TCP, and UDP with ASCII/hex views, in-stream search, jump to packet, and file export.
+- Live capture via `dumpcap` with an interface picker, traffic sparklines, BPF filters, and save/export to `.pcapng`, `.pcap`, `.gz`, or `.zst`.
+- Native terminal palette by default, plus Wireshark Dark and Light themes, clipboard copy, and `--no-mouse` for terminal text selection.
 
-## Quick Install
+## Install
 
-### Linux & macOS
+### Linux and macOS
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh
 ```
 
-Installs a self-contained bundle to `~/.local/share/ptyshark` and symlinks `~/.local/bin/ptyshark` (no `sudo`, no system Qt required). Downloads are SHA-256 verified against `SHA256SUMS.txt`.
+`install.sh` installs a self-contained bundle to `~/.local/share/ptyshark` and symlinks `~/.local/bin/ptyshark` (no `sudo` or system Qt required). Downloads are verified against `SHA256SUMS.txt`. Run `ptyshark --version` to verify the install.
 
-Prebuilt bundles target **Linux `x86_64`** (`glibc >= 2.35`), **Linux `arm64`** (`glibc >= 2.39`), and **macOS `arm64`** (`>= 14.0`).
+Prebuilt bundles target:
 
-- Pin a version: `PTYSHARK_VERSION=v0.2.0 curl -fsSL ... | sh`
-- Custom install dir: `PTYSHARK_INSTALL_DIR=/opt/ptyshark ...`
-- Offline / air-gapped install: download `install.sh` and the release `.tar.gz` (plus `SHA256SUMS.txt` to verify offline) from [GitHub Releases](https://github.com/yosriayed/ptyshark/releases), copy them to the target host, and run `sh install.sh --from-file ptyshark-*.tar.gz`
+- Linux `x86_64` (`glibc >= 2.35`)
+- Linux `arm64` (`glibc >= 2.39`)
+- macOS `arm64` (`macOS >= 14.0`)
+
+Common installer options:
+
+- Pin a release: `PTYSHARK_VERSION=v0.2.0 curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh`
+- Custom install directory: `PTYSHARK_INSTALL_DIR=/opt/ptyshark curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh`
+- Offline install: download `install.sh`, the release `.tar.gz`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/yosriayed/ptyshark/releases), verify the checksum locally, and run `sh install.sh --from-file ptyshark-*.tar.gz`
 - Uninstall: `curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh -s -- --uninstall`
 
-### Windows
+### Windows and musl Linux
 
-Prebuilt Windows bundles are not published yet; Windows currently requires [building from source](#building-from-source-out-of-tree) with CMake, Ninja, Qt 6.8+ (`Core`, `Qml`), and Wireshark's Windows dependencies. *(Install [Npcap](https://npcap.com/) on Windows for live packet capture.)*
+Prebuilt bundles are not published for Windows or musl Linux yet. Both require [building from source](#building-from-source). On Windows, install [Npcap](https://npcap.com/) if you need live packet capture.
 
 ### Live Capture Permissions (Optional)
 
-Opening `.pcap` / `.pcapng` files works immediately without elevated privileges. For non-root live packet capture:
+Opening `.pcap` and `.pcapng` files requires no extra privileges. To capture live traffic without running as root:
 
 - **Linux:**
   ```sh
   sudo setcap cap_net_raw,cap_net_admin+eip ~/.local/share/ptyshark/bin/dumpcap
   ```
-- **macOS:** install Wireshark's `ChmodBPF` package or run `sudo ptyshark`.
+- **macOS:** install Wireshark's `ChmodBPF` package, or run `sudo ptyshark`.
 
 ## Usage
 
 ```sh
-# Open a capture file
+# Open the capture interface picker
+ptyshark
+
+# Read a capture file (with an optional display filter)
 ptyshark capture.pcapng
 ptyshark -r http.pcap -Y "http"
 
-# Interactive interface picker or direct live capture (optionally saving to disk)
-ptyshark
+# Capture live on an interface and write to disk
 ptyshark -i lo -f "port 53" -w dns.pcapng
+
+# List available capture interfaces
+ptyshark -D
 ```
 
-See [ptyshark(1)](doc/ptyshark.adoc) for CLI flags and keyboard shortcuts.
+### Common Shortcuts
 
-## Building from Source (Out of Tree)
+| Key | Action |
+| --- | --- |
+| `/` | Focus the display filter bar (autocomplete and history) |
+| `C` | Clear the active display filter |
+| `Ctrl+F`, `n` / `N` | Find packet (filter, string, or hex) and step through matches |
+| `Ctrl+G` or `:` | Go to frame number |
+| `A` | Field actions in Packet Details (apply/prepare filter, copy) |
+| `Shift+Right` | Follow stream (`P` protocol, `D` direction, `H` hex, `/` search, `E` export) |
+| `1`, `2`, `3`, `Z` | Toggle panes or zoom the active pane |
+| `I`, `S` | Open interface picker, start or stop capture |
+| `Ctrl+O`, `Ctrl+S` | Open capture or recent files, save or export packets |
+| `O` or `F2` | Open theme, packet coloring, and layout settings |
+| `?` | Toggle all keyboard shortcuts |
+| `Q` | Quit |
 
-`ptyshark` is a standalone top-level CMake project that builds out-of-tree against an unmodified upstream Wireshark checkout (`>= 4.7`) using a CMake export hook (`cmake/wireshark-export.cmake`) — no `QtGui` or `QtWidgets` required. If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), the hook automatically copies the 8 core model files into a build-directory overlay and applies `patches/wireshark-qtcore-models.patch` there without touching your Wireshark source tree.
+See [doc/ptyshark.adoc](doc/ptyshark.adoc) for the full CLI reference and keyboard shortcuts.
 
-Prerequisites: CMake >= 3.22, Ninja, C17/C++17 compiler, Qt 6.8+ (`Core`, `Qml`; plus `Test` if tests are enabled), and Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.). `QmlTui` >= 0.6 and `QmlTui.Dock` >= 0.6 are auto-discovered via `find_package` or fetched via `FetchContent` at the pinned commits in `versions.env`.
+## Building from Source
+
+`ptyshark` is a standalone CMake project that builds out of tree against an unmodified upstream [Wireshark](https://gitlab.com/wireshark/wireshark) checkout (`>= 4.7`, pinned in [`versions.env`](versions.env)).
+
+### Prerequisites
+
+- CMake `>= 3.22` and Ninja
+- C17 and C++17 compiler (GCC, Clang, or MSVC)
+- Qt `6.8+` (`Core`, `Qml`, plus `Test` when tests are enabled)
+- Wireshark's core C dependencies (`glib2`, `libgcrypt`, `libpcap`, `pcre2`, `c-ares`, `libxml2`, etc.)
+- Python 3 (for test suites and coverage reports)
+
+`QmlTui` (`>= 0.6`) and `QmlTui.Dock` (`>= 0.6`) are discovered via `find_package` or fetched via `FetchContent` at the commits pinned in `versions.env`.
+
+### Build
 
 ```sh
-# Configure & build directly with CMake (auto-discovers ../wireshark or
-# third_party/wireshark, or clones Wireshark from versions.env)
 cmake -S . -B build -G Ninja
 cmake --build build
-
-# Or use the convenience wrapper (also accepts a custom Wireshark path as $1)
-./scripts/build.sh
-
-# Run
 ./build/run/ptyshark capture.pcapng
 ```
 
-### Testing
+CMake checks `WIRESHARK_SOURCE_DIR`, `../wireshark`, and `third_party/wireshark`, and clones the pinned Wireshark commit if none is found. You can also use `./scripts/build.sh [wireshark_src] [build_dir]`.
 
-```sh
-ctest --test-dir build -L "Ptyshark|Unit" --output-on-failure
-```
+If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), `cmake/wireshark-export.cmake` copies the required model files into the build directory and applies [`patches/wireshark-qtcore-models.patch`](patches/wireshark-qtcore-models.patch) there without modifying your Wireshark source tree.
 
-- `tst_ptyshark_units` & `tst_ptyshark_integration` (`Unit` label): C++ `QTest` suites covering enums, `PacketBytesLayout`/`PacketBytesController`/`PacketBytesView`, `SettingsStore`, `TrafficTelemetry`, `ActivitySparkline`, `FilterSuggestionService`/`FilterSuggestionModel`, `FollowStreamModel` incremental append, `TuiProtoTreeModel` multi-tvb handling, `TuiPacketColorizer` caching, and `CaptureController` workflows with `QAbstractItemModelTester`.
-- `ptyshark_models` (`Ptyshark` label): `unittest` harness comparing packet counts, display filters, raw frame bytes, protocol trees, stream detection, Follow Stream output, and incremental `--follow-worker` reloads against `tshark` via `ptyshark_harness`.
-- `ptyshark_*` Runner scenarios (`Ptyshark` label): isolated headless `QmlTui::Runner` scenarios testing navigation & hex/ASCII byte lookup, Follow Stream (ASCII/Hex, multi-protocol switching, in-stream search, jump-to-packet), filter autocomplete & history, Find Packet & Go to Frame `#`, Field Actions, Open/Save/Overwrite dialogs, Help overlay, multi-buffer Packet Bytes tabs, and settings & `QmlTui.Dock` tiling.
-- `ptyshark_demo` (`Demo` label): deterministically records a demo cast into the build directory (pass `-DPTYSHARK_DEMO_UPDATE_DOCS=ON` to overwrite `doc/assets/demo.cast` and `doc/assets/demo.gif`; requires [`agg`](https://github.com/asciinema/agg)):
-  ```sh
-  ctest --test-dir build -L Demo --output-on-failure
-  ```
-- **Code coverage** (Clang + `llvm-cov`, instruments only `ptyshark_core` and outputs HTML, `lcov.info`, `summary.md`, and `coverage.svg` under `<build>/coverage/`):
-  ```sh
-  cmake -S . -B build-coverage -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DPTYSHARK_ENABLE_COVERAGE=ON
-  cmake --build build-coverage --target ptyshark_harness tst_ptyshark_units tst_ptyshark_integration
-  cmake --build build-coverage --target coverage
-  ```
+### Packaging
 
-### Packaging a Self-Contained Release Tarball
+Build a self-contained `.tar.gz` release bundle on Linux (requires `patchelf`) or macOS:
 
 ```sh
 ./scripts/package.sh ../wireshark ./build-release ./dist v0.2.0
 ```
 
+## Testing
+
+Run the unit and integration suites:
+
+```sh
+ctest --test-dir build -L "Unit|Ptyshark" --output-on-failure
+```
+
+CTest labels:
+
+- `Unit`: C++ `QTest` suites (`tst_ptyshark_units`, `tst_ptyshark_integration`) covering models, bytes layout, filter completion, colorization, telemetry, and session state.
+- `Ptyshark`: `ptyshark_models` (cross-checks packet counts, display filters, frame bytes, protocol trees, and Follow Stream output against `tshark`) plus headless `QmlTui::Runner` UI scenarios.
+- `Demo`: `ptyshark_demo`, which records `demo.cast` (and `demo.gif` if [`agg`](https://github.com/asciinema/agg) is installed) into the build directory. Pass `-DPTYSHARK_DEMO_UPDATE_DOCS=ON` to update `doc/assets/`.
+  ```sh
+  ctest --test-dir build -L Demo --output-on-failure
+  ```
+
+### Code Coverage
+
+Clang source-based coverage (`llvm-cov`) instruments `ptyshark_core` and writes HTML, `lcov.info`, `summary.md`, and `coverage.svg` under `build-coverage/coverage/`:
+
+```sh
+cmake -S . -B build-coverage -G Ninja \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_BUILD_TYPE=Debug -DPTYSHARK_ENABLE_COVERAGE=ON
+cmake --build build-coverage --target ptyshark_harness tst_ptyshark_units tst_ptyshark_integration
+cmake --build build-coverage --target coverage
+```
+
 ## Architecture
 
-- **Clean library/binary separation**: `ptyshark_core` bundles the C++ engine, models, custom QML items, and `Ptyshark` QML module; production `ptyshark` links zero `Qt6::Test` and zero `QmlTui::Runner` code; test-only `ptyshark_harness` adds `--inspect`/`--exercise`/`--benchmark` and `QmlTui::Runner` support.
-- **Direct Wireshark core reuse, zero `QtGui`/`QtWidgets`**: Links `epan`, `wiretap`, `wsutil`, `capchild`/`dumpcap`, `file.c`, and Wireshark's pure-`Qt6::Core` `qtcore_models` (`PacketListModel`, `PacketListProxyModel`, `PacketListRecord`, `ProtoTreeModel`, `ProtoNode`, `FieldInformation`), paired with `TuiPacketColorizer` (RGB-cached color adaptation), `TuiProtoTreeModel`, `InterfaceListModel`, `FilterSuggestionModel`, `FollowStreamModel`, and virtualized `PacketBytesView`.
-- **Process-isolated Follow Stream**: `FollowStreamService` spawns a cancellable `--follow-worker` subprocess using incremental `cf_open()` + `cf_continue_tail()` with bounded line previews so retapping large or live captures never blocks interactive UI.
-- **Source layout (`src/`)**: Organized into `src/app/` (bootstrap, logging, `--follow-worker`), `src/core/` (`CaptureController`, shared enums), `src/runtime/` (Wireshark lifecycle & C callbacks), `src/models/` (Qt models & colorizer), `src/services/` (filter autocomplete, follow stream, live capture, settings, telemetry), `src/views/` (custom `qmltui::Item` views), and `src/qml/` (`components/`, `panes/`, `popups/`, `themes/`).
-- **QML scene graph (`src/qml/`)**: Resizable, dockable 3-pane `QmlTui.Dock` workspace (`PacketListPane`, `PacketDetailsPane`, `PacketBytesPane`) with shared 1-cell junction borders, pane zoom, keyboard/mouse split resizing, drag-and-drop docking/tabbing, schema-v1 settings persistence (`ptyshark.ini`), display filter autocomplete, interface picker with live sparklines, and modal Follow Stream / Settings popups.
+`ptyshark_core` wraps Wireshark's C libraries (`epan`, `wiretap`, `wsutil`, `capchild`) and pure-`Qt6::Core` item models (`PacketListModel`, `ProtoTreeModel`, and related types) behind a `QmlTui` frontend, using `dumpcap` for live capture. The production `ptyshark` binary does not link `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Test`, or `QmlTui::Runner` (checked in CI on Linux and macOS). Test flags (`--inspect`, `--exercise`, `--benchmark`) and `QmlTui::Runner` hooks live in a separate `ptyshark_harness` binary.
+
+Follow Stream runs in a cancellable `--follow-worker` subprocess that reads captures incrementally so retapping large or live captures does not stall the UI.
+
+| Directory | Contents |
+| --- | --- |
+| `src/app/` | Startup, CLI options, stderr redirection, and `--follow-worker` |
+| `src/core/` | Capture session state and shared types |
+| `src/runtime/` | Wireshark lifecycle and C callback bridges |
+| `src/models/` | Qt models (protocol tree, interfaces, files, suggestions, streams, packet bytes, coloring) |
+| `src/services/` | Live capture, search, follow stream orchestration, filter autocomplete, telemetry, settings |
+| `src/views/` | Custom `QmlTui` items (packet bytes view, activity sparkline) |
+| `src/qml/` | QML panes, popups, components, and themes |
 
 ## License
 
-Licensed under the [GPL-2.0-or-later](LICENSE) (combined with Qt 6 under LGPL-3.0 / GPL-3.0).
+[GPL-2.0-or-later](LICENSE) (linked with Qt 6 under LGPL-3.0 / GPL-3.0).
