@@ -83,13 +83,7 @@ Popup {
 
     readonly property string activeDescription: {
         if (root.activeSection === 0) {
-            if (Theme.activeThemeId === Ptyshark.ThemeId.WiresharkDark) {
-                return qsTr("Deep navy dark theme with crisp blue accents.");
-            }
-            if (Theme.activeThemeId === Ptyshark.ThemeId.WiresharkLight) {
-                return qsTr("High-contrast light theme for bright terminals.");
-            }
-            return qsTr("Adapts to your native terminal bg and palette.");
+            return Theme.currentThemeDescription;
         }
         if (root.activeSection === 1) {
             for (let i = 0; i < colorModes.length; ++i) {

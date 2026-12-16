@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QStringView>
 #include <QtQml/qqmlregistration.h>
 #include <cstdint>
@@ -122,6 +123,7 @@ constexpr LayoutPreset kDefaultLayoutPreset = LayoutPreset::Auto;
 
 QString colorModeKey(ColorMode mode);
 QString colorModeName(ColorMode mode);
+QStringList colorModeKeys();
 std::optional<ColorMode> colorModeFromKey(QStringView key);
 std::optional<ColorMode> colorModeFromInt(int value);
 

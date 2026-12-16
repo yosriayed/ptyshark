@@ -142,9 +142,16 @@ void addCommonCliOptions(QCommandLineParser &parser)
     parser.addOption({{QStringLiteral("Y"), QStringLiteral("filter")},
                       QStringLiteral("Initial display filter"),
                       QStringLiteral("expression")});
+    const QString defaultColorKey = Ptyshark::colorModeKey(Ptyshark::kDefaultColorMode);
+    QStringList colorModeChoices = Ptyshark::colorModeKeys();
+    for (QString &choice : colorModeChoices) {
+        if (choice == defaultColorKey) {
+            choice += QStringLiteral(" (default)");
+        }
+    }
     parser.addOption({QStringLiteral("color-mode"),
-                      QStringLiteral("Packet coloring mode: auto (default), dark, text, classic, off"),
-                      QStringLiteral("mode"), QStringLiteral("auto")});
+                      QStringLiteral("Packet coloring mode: %1").arg(colorModeChoices.join(QStringLiteral(", "))),
+                      QStringLiteral("mode"), defaultColorKey});
     parser.addOption({QStringLiteral("no-mouse"),
                       QStringLiteral("Disable mouse tracking to enable native terminal mouse text selection")});
     parser.addOption(
@@ -174,7 +181,8 @@ bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &app
     const QString value = parser.value(QStringLiteral("color-mode"));
     const auto parsedMode = Ptyshark::colorModeFromKey(value);
     if (!parsedMode.has_value()) {
-        errorOut = QStringLiteral("Invalid --color-mode '%1' (expected auto, dark, text, classic, or off)").arg(value);
+        errorOut = QStringLiteral("Invalid --color-mode '%1' (expected one of: %2)")
+                       .arg(value, Ptyshark::colorModeKeys().join(QStringLiteral(", ")));
         return false;
     }
     appContext.settings()->applyCliColorMode(*parsedMode);

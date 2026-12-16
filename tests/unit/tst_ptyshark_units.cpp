@@ -81,6 +81,12 @@ private slots:
         QVERIFY(!Ptyshark::colorModeFromInt(-1).has_value());
         QVERIFY(!Ptyshark::colorModeFromInt(99).has_value());
 
+        const QStringList modeKeys = Ptyshark::colorModeKeys();
+        QCOMPARE(modeKeys.size(), Ptyshark::kColorModeCount);
+        for (int i = 0; i < Ptyshark::kColorModeCount; ++i) {
+            QCOMPARE(Ptyshark::colorModeFromKey(modeKeys.at(i)), static_cast<Ptyshark::ColorMode>(i));
+        }
+
         QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("auto")), Ptyshark::LayoutPreset::Auto);
         QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("stacked")), Ptyshark::LayoutPreset::Stacked);
         QCOMPARE(Ptyshark::layoutPresetFromKey(QStringLiteral("columns")), Ptyshark::LayoutPreset::Columns);

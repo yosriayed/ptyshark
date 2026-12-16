@@ -8,7 +8,7 @@ Base {
     themeId: Ptyshark.ThemeId.WiresharkLight
     name: qsTr("Wireshark Light")
     shortName: qsTr("WS Light")
-    description: qsTr("Classic desktop Wireshark crisp light theme with ocean blue highlights.")
+    description: qsTr("High-contrast light theme for bright terminals.")
 
     bg: "#ffffff"
     divLine: "#d0d7de"

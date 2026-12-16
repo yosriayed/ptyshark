@@ -8,7 +8,7 @@ Base {
     themeId: Ptyshark.ThemeId.Terminal
     name: qsTr("Terminal Default")
     shortName: qsTr("Terminal")
-    description: qsTr("Adapts seamlessly to your native terminal background and palette.")
+    description: qsTr("Adapts to your native terminal bg and palette.")
 
     bg: "default"
     divLine: "ansi:brightblack"

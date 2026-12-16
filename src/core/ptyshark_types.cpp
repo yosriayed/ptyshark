@@ -38,6 +38,16 @@ QString colorModeName(ColorMode mode)
     return colorModeName(kDefaultColorMode);
 }
 
+QStringList colorModeKeys()
+{
+    QStringList keys;
+    keys.reserve(kColorModeCount);
+    for (int i = 0; i < kColorModeCount; ++i) {
+        keys.append(colorModeKey(static_cast<ColorMode>(i)));
+    }
+    return keys;
+}
+
 std::optional<ColorMode> colorModeFromKey(QStringView key)
 {
     const QString normalized = key.toString().trimmed().toLower();

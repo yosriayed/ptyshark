@@ -8,7 +8,7 @@ Base {
     themeId: Ptyshark.ThemeId.WiresharkDark
     name: qsTr("Wireshark Dark")
     shortName: qsTr("WS Dark")
-    description: qsTr("Signature Wireshark deep navy dark theme with crisp blue accents.")
+    description: qsTr("Deep navy dark theme with crisp blue accents.")
 
     bg: "#161b22"
     divLine: "#30363d"
