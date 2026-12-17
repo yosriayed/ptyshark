@@ -516,6 +516,28 @@ private slots:
         QVERIFY(f.readAll().startsWith("00000000  "));
         f.close();
 
+        // Exporting onto the currently open capture file must be rejected even with allowOverwrite=true.
+        const QString tempCap = outDir.filePath(QStringLiteral("open_http.pcap"));
+        QVERIFY(QFile::copy(capturePath(QStringLiteral("http.pcap")), tempCap));
+        QVERIFY(session_->open(tempCap));
+        session_->selectRow(0);
+        const FollowExportResult selfOverwrite = session_->exportFollowStream(
+            tempCap, true, 0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+        QVERIFY(!selfOverwrite.ok);
+        QVERIFY(selfOverwrite.error.contains(QStringLiteral("currently open capture file")));
+
+#ifndef Q_OS_WIN
+        // Dangling symlink requires explicit overwrite confirmation.
+        const QString danglingLink = outDir.filePath(QStringLiteral("dangling.txt"));
+        if (QFile::link(outDir.filePath(QStringLiteral("nonexistent_target.txt")), danglingLink)) {
+            const FollowExportResult symRes =
+                session_->exportFollowStream(danglingLink, false, 0, Ptyshark::FollowDirection::Both,
+                                             Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP"));
+            QVERIFY(!symRes.ok);
+            QVERIFY(symRes.exists);
+        }
+#endif
+
         session_->close();
     }
 

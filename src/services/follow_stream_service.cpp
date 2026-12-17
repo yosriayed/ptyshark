@@ -22,11 +22,14 @@
 #include <epan/tap.h>
 #include <epan/to_str.h>
 #include <file.h>
+#include <wsutil/filesystem.h>
 
 namespace
 {
 
 constexpr int kShutdownWaitMs = 1000;
+constexpr int kStopGraceWaitMs = 100;
+constexpr int kStopKillWaitMs = 100;
 constexpr qsizetype kMaxWorkerStdoutBytes = 32 * 1024 * 1024;
 constexpr qsizetype kMaxWorkerStderrBytes = 4096;
 constexpr int kAsciiWrapColumn = 120;
@@ -96,8 +99,18 @@ void FollowStreamService::invalidateStreamInfoCache()
     cachedStreams_.clear();
 }
 
+void FollowStreamService::invalidateFormattedCache()
+{
+    followCacheHasFormat_ = false;
+    followCachedResult_ = std::nullopt;
+}
+
 void FollowStreamService::clearFollowStreamCache()
 {
+    if (tapListenerRegistered_) {
+        remove_tap_listener(&follow_info_);
+        tapListenerRegistered_ = false;
+    }
     if (followInfoValid_) {
         follow_reset_stream(&follow_info_);
         followInfoValid_ = false;
@@ -106,7 +119,7 @@ void FollowStreamService::clearFollowStreamCache()
     followCachedProto_.clear();
     followCachedStreamNum_ = 0;
     followCacheHasFormat_ = false;
-    followCachedResult_.reset();
+    followCachedResult_ = std::nullopt;
 }
 
 void FollowStreamService::closeFollowStream()
@@ -323,21 +336,18 @@ FollowExportResult FollowStreamService::makeExportError(const QString &error, bo
 void FollowStreamService::stopFollowWorker()
 {
     ++followRequest_;
+    pendingLiveRefresh_ = std::nullopt;
     if (auto *process = followWorker_) {
         followWorker_ = nullptr;
         disconnect(process, nullptr, this, nullptr);
-        connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        connect(process, &QProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) {
-                process->deleteLater();
+        if (process->state() != QProcess::NotRunning) {
+            process->closeWriteChannel();
+            if (!process->waitForFinished(kStopGraceWaitMs) && process->state() != QProcess::NotRunning) {
+                process->kill();
+                process->waitForFinished(kStopKillWaitMs);
             }
-        });
-        if (process->state() == QProcess::NotRunning) {
-            process->deleteLater();
-        } else {
-            connect(process, &QProcess::started, process, &QProcess::kill);
-            process->kill();
         }
+        process->deleteLater();
     }
     followWorkerPath_.clear();
     pendingWorkerCommand_.clear();
@@ -364,6 +374,12 @@ void FollowStreamService::finishFollowRequest(const FollowStreamPayload &data)
         emit followLoadingChanged();
     }
     emit followStreamReady(data);
+
+    if (pendingLiveRefresh_.has_value() && !followLoading_ && !followRefreshing_ && !exporting_) {
+        const FollowStreamRequest queued = std::move(*pendingLiveRefresh_);
+        pendingLiveRefresh_ = std::nullopt;
+        requestFollowStream(queued);
+    }
 }
 
 void FollowStreamService::finishExportRequest(const FollowExportResult &result)
@@ -374,6 +390,12 @@ void FollowStreamService::finishExportRequest(const FollowExportResult &result)
         emit exportingChanged();
     }
     emit followExportReady(result);
+
+    if (pendingLiveRefresh_.has_value() && !followLoading_ && !followRefreshing_ && !exporting_) {
+        const FollowStreamRequest queued = std::move(*pendingLiveRefresh_);
+        pendingLiveRefresh_ = std::nullopt;
+        requestFollowStream(queued);
+    }
 }
 
 void FollowStreamService::requestExportStream(const FollowStreamRequest &req, const QString &savePath,
@@ -405,7 +427,12 @@ void FollowStreamService::requestExportStream(const FollowStreamRequest &req, co
         finishExportRequest(makeExportError(tr("Parent directory does not exist: %1").arg(fi.dir().path())));
         return;
     }
-    if (fi.exists() && !allowOverwrite) {
+    const QString absSavePath = fi.absoluteFilePath();
+    if (req.capture->filename && files_identical(req.capture->filename, absSavePath.toUtf8().constData())) {
+        finishExportRequest(makeExportError(tr("Cannot export stream onto the currently open capture file")));
+        return;
+    }
+    if ((fi.exists() || fi.isSymLink()) && !allowOverwrite) {
         finishExportRequest(makeExportError(tr("File already exists"), true));
         return;
     }
@@ -465,10 +492,17 @@ void FollowStreamService::requestFollowStream(const FollowStreamRequest &req)
         return;
     }
     if (isLiveUpdate && (followLoading_ || followRefreshing_ || exporting_)) {
+        pendingLiveRefresh_ = req;
         return;
     }
-    if (!isLiveUpdate && (followLoading_ || followRefreshing_ || exporting_)) {
-        stopFollowWorker();
+    if (!isLiveUpdate) {
+        pendingLiveRefresh_ = std::nullopt;
+        if (exporting_) {
+            return;
+        }
+        if (followLoading_ || followRefreshing_) {
+            stopFollowWorker();
+        }
     }
     if (!req.initialized || req.busy || !req.capture || req.capture->state == FILE_CLOSED || !req.capture->filename) {
         if (!isLiveUpdate) {
@@ -561,6 +595,7 @@ void FollowStreamService::dispatchWorkerCommand(const FollowStreamRequest &req, 
             return;
         }
         if (followWorker_->state() == QProcess::Running) {
+            followWorkerError_.clear();
             if (followWorker_->write(command) != command.size()) {
                 reportWorkerFailure(tr("Failed to send stream request: %1").arg(followWorker_->errorString()));
             }
@@ -820,6 +855,10 @@ bool FollowStreamService::ensureStreamTapped(const FollowStreamRequest &req, QSt
 
     const bool needRetap = !followInfoValid_ || (followCachedProto_ != proto) || (followCachedStreamNum_ != stream_num);
     if (needRetap) {
+        if (tapListenerRegistered_) {
+            remove_tap_listener(&follow_info_);
+            tapListenerRegistered_ = false;
+        }
         if (followInfoValid_) {
             follow_reset_stream(&follow_info_);
             followInfoValid_ = false;
@@ -850,13 +889,18 @@ bool FollowStreamService::ensureStreamTapped(const FollowStreamRequest &req, QSt
         }
 
         const cf_read_status_t retapStatus = cf_retap_packets(req.capture);
-        remove_tap_listener(&follow_info_);
         if (retapStatus != CF_READ_OK) {
+            remove_tap_listener(&follow_info_);
             follow_reset_stream(&follow_info_);
-            followCachedResult_.reset();
+            followCachedResult_ = std::nullopt;
             outError = QStringLiteral("Unable to finish following stream");
             emit reportMessage(outError);
             return false;
+        }
+        if (incrementalTailTap_) {
+            tapListenerRegistered_ = true;
+        } else {
+            remove_tap_listener(&follow_info_);
         }
         followInfoValid_ = true;
         followCachedProto_ = proto;
@@ -1036,7 +1080,11 @@ FollowExportResult FollowStreamService::exportFollowStream(const FollowStreamReq
     if (!fi.dir().exists()) {
         return makeExportError(tr("Parent directory does not exist: %1").arg(fi.dir().path()));
     }
-    if (fi.exists() && !allowOverwrite) {
+    const QString absPath = fi.absoluteFilePath();
+    if (req.capture && req.capture->filename && files_identical(req.capture->filename, absPath.toUtf8().constData())) {
+        return makeExportError(tr("Cannot export stream onto the currently open capture file"));
+    }
+    if ((fi.exists() || fi.isSymLink()) && !allowOverwrite) {
         return makeExportError(tr("File already exists"), true);
     }
 
@@ -1049,7 +1097,6 @@ FollowExportResult FollowStreamService::exportFollowStream(const FollowStreamReq
         return makeExportError(tapError.isEmpty() ? tr("No stream data available") : tapError);
     }
 
-    const QString absPath = fi.absoluteFilePath();
     QSaveFile out(absPath);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         return makeExportError(tr("Unable to open %1 for writing: %2").arg(fi.fileName(), out.errorString()));

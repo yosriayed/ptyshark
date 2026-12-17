@@ -173,7 +173,7 @@ void FollowStreamModel::openForCurrentPacket()
 
 void FollowStreamModel::selectProtocol(const QString &proto)
 {
-    if (loading() || proto.isEmpty()) {
+    if (loading() || exporting() || proto.isEmpty()) {
         return;
     }
     for (const auto &s : packetStreams_) {
@@ -192,7 +192,7 @@ void FollowStreamModel::selectProtocol(const QString &proto)
 
 void FollowStreamModel::nextProtocol()
 {
-    if (loading() || availableProtocols_.size() <= 1) {
+    if (loading() || exporting() || availableProtocols_.size() <= 1) {
         return;
     }
     int idx = availableProtocols_.indexOf(proto_);
@@ -204,7 +204,7 @@ void FollowStreamModel::nextProtocol()
 
 void FollowStreamModel::prevProtocol()
 {
-    if (loading() || availableProtocols_.size() <= 1) {
+    if (loading() || exporting() || availableProtocols_.size() <= 1) {
         return;
     }
     int idx = availableProtocols_.indexOf(proto_);
@@ -241,7 +241,7 @@ void FollowStreamModel::refresh()
 
 void FollowStreamModel::prevStream()
 {
-    if (loading()) {
+    if (loading() || exporting()) {
         return;
     }
     if (requestedStreamIndex_ > 0) {
@@ -251,7 +251,7 @@ void FollowStreamModel::prevStream()
 
 void FollowStreamModel::nextStream(bool allowBeyondCount)
 {
-    if (loading()) {
+    if (loading() || exporting() || requestedStreamIndex_ < 0) {
         return;
     }
     if (streamCount_ <= 0 || requestedStreamIndex_ < streamCount_ - 1 || allowBeyondCount) {
@@ -261,7 +261,7 @@ void FollowStreamModel::nextStream(bool allowBeyondCount)
 
 void FollowStreamModel::toggleDirection()
 {
-    if (loading()) {
+    if (loading() || exporting()) {
         return;
     }
     Ptyshark::FollowDirection next = Ptyshark::FollowDirection::Both;
@@ -275,7 +275,7 @@ void FollowStreamModel::toggleDirection()
 
 void FollowStreamModel::toggleFormat()
 {
-    if (loading()) {
+    if (loading() || exporting()) {
         return;
     }
     const auto next =
@@ -354,20 +354,25 @@ void FollowStreamModel::applyExportResult(const FollowExportResult &result)
 
 void FollowStreamModel::close()
 {
-    if (contextProvider_) {
-        const FollowStreamContext ctx = contextProvider_();
-        if (!ctx.busy) {
-            service_.closeFollowStream();
-        }
-    } else {
-        service_.closeFollowStream();
-    }
+    service_.closeFollowStream();
     setLines({}, false);
     setStatusMessage(QString());
     clearSearch();
     availableProtocols_.clear();
     packetStreams_.clear();
     requestedProtocol_.clear();
+    requestedStreamIndex_ = -1;
+    proto_.clear();
+    filter_.clear();
+    streamId_ = 0;
+    streamCount_ = 0;
+    clientEndpoint_.clear();
+    serverEndpoint_.clear();
+    clientBytes_ = 0;
+    serverBytes_ = 0;
+    totalBytes_ = 0;
+    direction_ = Ptyshark::FollowDirection::Both;
+    format_ = Ptyshark::FollowFormat::Ascii;
     valid_ = false;
     truncated_ = false;
     maxLines_ = FollowStreamService::kDefaultPreviewLines;

@@ -109,6 +109,8 @@ public:
                                           bool allowOverwrite);
 
     void invalidateStreamInfoCache();
+    void invalidateFormattedCache() { service_.invalidateFormattedCache(); }
+    void setIncrementalTailTap(bool enabled) { service_.setIncrementalTailTap(enabled); }
     void clearCache();
     void stopWorker();
     void shutdown();

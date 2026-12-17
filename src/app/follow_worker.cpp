@@ -75,6 +75,7 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
         std::fprintf(stderr, "%s\n", qPrintable(errMsg));
         return 2;
     }
+    session.followStream()->setIncrementalTailTap(true);
 
     wtap_rec tailRec = {};
     wtap_rec_init(&tailRec, DEFAULT_INIT_BUFFER_SIZE_2048);
@@ -207,6 +208,10 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
             }
             const QString action = command.value(QStringLiteral("action")).toString();
             const bool isExport = (action == QLatin1String("export"));
+            if (!action.isEmpty() && !isExport) {
+                std::fprintf(stderr, "Unknown stream request action\n");
+                return 2;
+            }
             QString savePath;
             bool allowOverwrite = false;
             if (isExport) {
@@ -221,7 +226,8 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
             QJsonObject dataObj;
             bool tailFailed = false;
             if (targetFrames > static_cast<qint64>(cf->count)) {
-                session.followStream()->clearCache();
+                session.report(QString());
+                session.followStream()->invalidateFormattedCache();
                 if (!tailToFrames(targetFrames)) {
                     tailFailed = true;
                     const QString errText = session.status().isEmpty()

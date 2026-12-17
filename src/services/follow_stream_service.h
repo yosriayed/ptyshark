@@ -104,6 +104,8 @@ public:
     QString selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const;
 
     void invalidateStreamInfoCache();
+    void invalidateFormattedCache();
+    void setIncrementalTailTap(bool enabled) { incrementalTailTap_ = enabled; }
     void clearFollowStreamCache();
     void closeFollowStream();
     void stopFollowWorker();
@@ -155,11 +157,14 @@ private:
 
     follow_info_t follow_info_ = {};
     bool followInfoValid_ = false;
+    bool incrementalTailTap_ = false;
+    bool tapListenerRegistered_ = false;
     QString followCachedProto_;
     unsigned followCachedStreamNum_ = 0;
     Ptyshark::FollowDirection followCachedDirection_ = Ptyshark::FollowDirection::Both;
     Ptyshark::FollowFormat followCachedFormat_ = Ptyshark::FollowFormat::Ascii;
     int followCachedMaxLines_ = kDefaultPreviewLines;
     bool followCacheHasFormat_ = false;
-    std::optional<FollowStreamPayload> followCachedResult_;
+    std::optional<FollowStreamPayload> followCachedResult_ = std::nullopt;
+    std::optional<FollowStreamRequest> pendingLiveRefresh_ = std::nullopt;
 };
