@@ -111,6 +111,10 @@ public:
     void invalidateStreamInfoCache();
     void invalidateFormattedCache() { service_.invalidateFormattedCache(); }
     void setIncrementalTailTap(bool enabled) { service_.setIncrementalTailTap(enabled); }
+    bool prepareInitialTailTap(const QString &protocol, unsigned streamIndex)
+    {
+        return service_.prepareInitialTailTap(protocol, streamIndex);
+    }
     void clearCache();
     void stopWorker();
     void shutdown();

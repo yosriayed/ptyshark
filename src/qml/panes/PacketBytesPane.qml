@@ -60,7 +60,7 @@ Item {
         clip: true
 
         Repeater {
-            model: root.packetBytes.dataSources
+            model: dataSourceTabs.visible ? root.packetBytes.dataSources : []
             delegate: Item {
                 id: dsTabDelegate
                 required property var modelData

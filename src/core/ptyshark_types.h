@@ -66,6 +66,11 @@ enum class InterfaceDiscovery : uint8_t {
     Enabled = 1,
 };
 
+enum class ColorFilters : uint8_t {
+    Disabled = 0,
+    Enabled = 1,
+};
+
 enum class FollowUpdateMode : uint8_t {
     Initial = 0,
     LiveRefresh = 1,

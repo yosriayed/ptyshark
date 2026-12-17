@@ -67,6 +67,7 @@ class PacketBytesController : public QObject
     Q_DISABLE_COPY_MOVE(PacketBytesController)
 
     Q_PROPERTY(int byteCount READ byteCount NOTIFY bytesChanged FINAL)
+    Q_PROPERTY(int frameByteCount READ frameByteCount NOTIFY bytesChanged FINAL)
     Q_PROPERTY(int rowCount READ rowCount NOTIFY bytesChanged FINAL)
     Q_PROPERTY(int fieldStart READ fieldStart NOTIFY highlightChanged FINAL)
     Q_PROPERTY(int fieldLength READ fieldLength NOTIFY highlightChanged FINAL)
@@ -83,6 +84,7 @@ public:
 
     const QByteArray &rawBytes() const;
     int byteCount() const { return static_cast<int>(rawBytes().size()); }
+    int frameByteCount() const { return sources_.isEmpty() ? 0 : static_cast<int>(sources_.first().data.size()); }
     int rowCount() const { return PacketBytesLayout::rowCountForBytes(byteCount()); }
     int fieldStart() const { return fieldStart_; }
     int fieldLength() const { return fieldLength_; }
@@ -96,6 +98,7 @@ public:
 
     void setBytes(QByteArray bytes);
     void setDataSources(QVector<DataSourceBuffer> sources);
+    void clearTvbPointers();
     void clear();
 
     Q_INVOKABLE void setActiveDataSourceIndex(int index);

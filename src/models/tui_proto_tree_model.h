@@ -3,6 +3,8 @@
 
 #include <config.h>
 
+#include <QVariantMap>
+
 #include <epan/epan_dissect.h>
 #include <epan/tvbuff.h>
 #include <ui/qt/models/proto_tree_model.h>
@@ -21,6 +23,7 @@ public:
         FieldFilterExpr = Qt::UserRole + 5,
         FieldValue = Qt::UserRole + 6,
         HasChildren = Qt::UserRole + 7,
+        ModelIndex = Qt::UserRole + 8,
     };
     Q_ENUM(ProtoTreeRole)
 
@@ -28,6 +31,7 @@ public:
 
     QHash<int, QByteArray> roleNames() const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QVariantMap fieldActionInfo(const QModelIndex &index) const;
 
     void setRootNode(proto_node *root_node, epan_dissect_t *edt = nullptr);
     tvbuff_t *primaryDataSource() const { return primary_ds_; }

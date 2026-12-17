@@ -2,7 +2,8 @@
 #include "config.h"
 
 #include "app/follow_worker.h"
-#include "core/capture_session.h"
+#include "runtime/terminal_callbacks.h"
+#include "services/follow_stream_service.h"
 
 #include <QByteArray>
 #include <QFileInfo>
@@ -18,7 +19,9 @@
 #include <limits>
 
 #include "file.h"
+#include <epan/column.h>
 #include <epan/epan.h>
+#include <epan/prefs.h>
 #include <wiretap/wtap.h>
 #include <wsutil/file_util.h>
 
@@ -47,16 +50,40 @@ bool extractExactInt64(const QJsonObject &obj, const QLatin1StringView key, qint
     return true;
 }
 
+void workerCaptureCallback(int, void *, void *) {}
+
+class WorkerTerminalSink final : public TerminalCallbackSink
+{
+public:
+    explicit WorkerTerminalSink(const capture_file *cf) : cf_(cf) {}
+
+    void onTerminalReport(const QString &message) override { status_ = message; }
+    QString terminalStatus() const override { return status_; }
+    unsigned terminalPacketCount() const override { return cf_ ? cf_->count : 0; }
+    void onTerminalPacketListClear() override {}
+    void onTerminalPacketListThawed() override {}
+    bool onTerminalSelectFrame(struct _frame_data *) override { return false; }
+    bool onTerminalSelectFieldInfo(struct field_info *) override { return false; }
+
+    void clearStatus() { status_.clear(); }
+    const QString &status() const { return status_; }
+
+private:
+    const capture_file *cf_ = nullptr;
+    QString status_;
+};
+
 } // namespace
 
 namespace PtysharkApp
 {
 
-// A separate process owns all dissection state. The TUI only exchanges bounded
-// previews with it; stdin closing (or cancellation by the parent) ends its life.
-// Uses cf_open() + incremental cf_continue_tail() so live-capture updates read
-// only newly appended frames instead of reopening the entire file.
-int runFollowWorker(CaptureSession &session, const QJsonObject &source)
+// A separate process owns all dissection state without instantiating UI models
+// (notably PacketListModel, keeping packet_list_append() a no-op so no unused
+// PacketListRecord rows are allocated). Uses cf_open() + incremental
+// cf_continue_tail() so cold opens tap in one pass and live updates read only
+// newly appended frames.
+int runFollowWorker(const QJsonObject &source)
 {
     qint64 initialFrames = 0;
     const QString sourcePath = source.value(QStringLiteral("path")).toString();
@@ -66,65 +93,80 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
         return 2;
     }
 
-    capture_file *cf = session.capture();
-    int openErr = 0;
-    const QByteArray encodedPath = sourcePath.toUtf8();
-    if (cf_open(cf, encodedPath.constData(), WTAP_TYPE_AUTO, false, &openErr) != CF_OK) {
-        const QString errMsg =
-            session.status().isEmpty() ? QString::fromUtf8(wtap_strerror(openErr)) : session.status();
-        std::fprintf(stderr, "%s\n", qPrintable(errMsg));
-        return 2;
-    }
-    session.followStream()->setIncrementalTailTap(true);
+    capture_file cf = {};
+    cap_file_init(&cf);
+    build_column_format_array(&cf.cinfo, prefs.num_cols, true);
+    cf_callback_add(workerCaptureCallback, nullptr);
+
+    WorkerTerminalSink sink(&cf);
+    setTerminalCallbackSink(&sink);
+
+    FollowStreamService service;
+    QObject::connect(&service, &FollowStreamService::reportMessage,
+                     [&sink](const QString &msg) { sink.onTerminalReport(msg); });
 
     wtap_rec tailRec = {};
     wtap_rec_init(&tailRec, DEFAULT_INIT_BUFFER_SIZE_2048);
 
-    const auto finalizeTail = qScopeGuard([&] {
+    const auto cleanupWorker = qScopeGuard([&] {
         wtap_rec_cleanup(&tailRec);
-        if (cf->state == FILE_READ_IN_PROGRESS) {
-            if (cf->provider.wth) {
-                wtap_sequential_close(cf->provider.wth);
+        if (cf.state == FILE_READ_IN_PROGRESS) {
+            if (cf.provider.wth) {
+                wtap_sequential_close(cf.provider.wth);
             }
             postseq_cleanup_all_protocols();
-            cf->state = FILE_READ_DONE;
+            cf.state = FILE_READ_DONE;
         }
+        service.clearFollowStreamCache();
+        if (cf.state != FILE_CLOSED) {
+            cf_close(&cf);
+        }
+        cf_callback_remove(workerCaptureCallback, nullptr);
+        g_free(cf.sfilter);
+        cf.sfilter = nullptr;
+        g_free(cf.source);
+        cf.source = nullptr;
+        col_cleanup(&cf.cinfo);
+        setTerminalCallbackSink(nullptr);
     });
 
-    auto tailToFrames = [&](qint64 targetFrames) -> bool {
-        if (targetFrames <= static_cast<qint64>(cf->count)) {
-            return true;
-        }
-        if (!QFileInfo::exists(sourcePath)) {
-            session.report(QStringLiteral("Capture file no longer exists"));
-            return false;
-        }
-        while (static_cast<qint64>(cf->count) < targetFrames) {
-            const uint32_t before = cf->count;
-            const qint64 remaining = targetFrames - static_cast<qint64>(before);
-            const int chunk = static_cast<int>((std::min<qint64>)(remaining, (std::numeric_limits<int>::max)()));
-            int readErr = 0;
-            const cf_read_status_t st = cf_continue_tail(cf, chunk, &tailRec, &readErr, nullptr, nullptr);
-            if (st != CF_READ_OK || readErr != 0) {
-                if (readErr != 0 && session.status().isEmpty()) {
-                    session.report(QString::fromUtf8(wtap_strerror(readErr)));
-                }
-                break;
-            }
-            if (cf->count <= before) {
-                break;
-            }
-        }
-        session.packetProxy().flushVisibleRows();
-        return static_cast<qint64>(cf->count) >= targetFrames;
-    };
-
-    if (!tailToFrames(initialFrames)) {
-        const QString errMsg =
-            session.status().isEmpty() ? QStringLiteral("Unable to read capture frames") : session.status();
+    int openErr = 0;
+    const QByteArray encodedPath = sourcePath.toUtf8();
+    if (cf_open(&cf, encodedPath.constData(), WTAP_TYPE_AUTO, false, &openErr) != CF_OK) {
+        const QString errMsg = sink.status().isEmpty() ? QString::fromUtf8(wtap_strerror(openErr)) : sink.status();
         std::fprintf(stderr, "%s\n", qPrintable(errMsg));
         return 2;
     }
+    service.setIncrementalTailTap(true);
+
+    auto tailToFrames = [&](qint64 targetFrames) -> bool {
+        if (targetFrames <= static_cast<qint64>(cf.count)) {
+            return true;
+        }
+        if (!QFileInfo::exists(sourcePath)) {
+            sink.onTerminalReport(QStringLiteral("Capture file no longer exists"));
+            return false;
+        }
+        while (static_cast<qint64>(cf.count) < targetFrames) {
+            const uint32_t before = cf.count;
+            const qint64 remaining = targetFrames - static_cast<qint64>(before);
+            const int chunk = static_cast<int>((std::min<qint64>)(remaining, (std::numeric_limits<int>::max)()));
+            int readErr = 0;
+            const cf_read_status_t st = cf_continue_tail(&cf, chunk, &tailRec, &readErr, nullptr, nullptr);
+            if (st != CF_READ_OK || readErr != 0) {
+                if (readErr != 0 && sink.status().isEmpty()) {
+                    sink.onTerminalReport(QString::fromUtf8(wtap_strerror(readErr)));
+                }
+                break;
+            }
+            if (cf.count <= before) {
+                break;
+            }
+        }
+        return static_cast<qint64>(cf.count) >= targetFrames;
+    };
+
+    bool initialTailDone = false;
 
     const int stdinFd = ws_fileno(stdin);
     if (stdinFd < 0) {
@@ -152,6 +194,12 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
             return 2;
         }
         if (count == 0) {
+            if (!initialTailDone && !tailToFrames(initialFrames)) {
+                const QString errMsg =
+                    sink.status().isEmpty() ? QStringLiteral("Unable to read capture frames") : sink.status();
+                std::fprintf(stderr, "%s\n", qPrintable(errMsg));
+                return 2;
+            }
             return 0;
         }
         input.append(buffer, count);
@@ -225,14 +273,41 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
 
             QJsonObject dataObj;
             bool tailFailed = false;
-            if (targetFrames > static_cast<qint64>(cf->count)) {
-                session.report(QString());
-                session.followStream()->invalidateFormattedCache();
-                if (!tailToFrames(targetFrames)) {
+            const qint64 effectiveTarget = !initialTailDone ? (std::max)(initialFrames, targetFrames) : targetFrames;
+            if (!initialTailDone) {
+                sink.clearStatus();
+                // Register the initial stream tap before the first cf_continue_tail() so
+                // cold opens populate follow_info_ in a single read pass (clamped streams
+                // fall back to cf_retap_packets() automatically in ensureStreamTapped()).
+                service.prepareInitialTailTap(proto, static_cast<unsigned>(stream));
+                if (!tailToFrames(effectiveTarget)) {
+                    service.clearFollowStreamCache();
                     tailFailed = true;
-                    const QString errText = session.status().isEmpty()
-                                                ? QStringLiteral("Unable to reload capture frames")
-                                                : session.status();
+                    const QString errText =
+                        sink.status().isEmpty() ? QStringLiteral("Unable to read capture frames") : sink.status();
+                    if (isExport) {
+                        FollowExportResult err;
+                        err.ok = false;
+                        err.exists = false;
+                        err.error = errText;
+                        dataObj = err.toJson();
+                    } else {
+                        FollowStreamPayload err;
+                        err.valid = false;
+                        err.error = errText;
+                        err.streamId = static_cast<int>(stream);
+                        dataObj = err.toJson();
+                    }
+                } else {
+                    initialTailDone = true;
+                }
+            } else if (effectiveTarget > static_cast<qint64>(cf.count)) {
+                sink.clearStatus();
+                service.invalidateFormattedCache();
+                if (!tailToFrames(effectiveTarget)) {
+                    tailFailed = true;
+                    const QString errText =
+                        sink.status().isEmpty() ? QStringLiteral("Unable to reload capture frames") : sink.status();
                     if (isExport) {
                         FollowExportResult err;
                         err.ok = false;
@@ -249,18 +324,21 @@ int runFollowWorker(CaptureSession &session, const QJsonObject &source)
                 }
             }
             if (!tailFailed) {
+                FollowStreamRequest req;
+                req.capture = &cf;
+                req.selectedRow = -1;
+                req.rowCount = 0;
+                req.busy = false;
+                req.initialized = true;
+                req.streamIndex = static_cast<int>(stream);
+                req.direction = static_cast<Ptyshark::FollowDirection>(direction);
+                req.format = static_cast<Ptyshark::FollowFormat>(format);
+                req.protocol = proto;
+                req.maxLines = static_cast<int>(maxLines);
                 if (isExport) {
-                    dataObj = session
-                                  .exportFollowStream(savePath, allowOverwrite, static_cast<int>(stream),
-                                                      static_cast<Ptyshark::FollowDirection>(direction),
-                                                      static_cast<Ptyshark::FollowFormat>(format), proto)
-                                  .toJson();
+                    dataObj = service.exportFollowStream(req, savePath, allowOverwrite).toJson();
                 } else {
-                    dataObj = session
-                                  .followStreamData(
-                                      static_cast<int>(stream), static_cast<Ptyshark::FollowDirection>(direction),
-                                      static_cast<Ptyshark::FollowFormat>(format), proto, static_cast<int>(maxLines))
-                                  .toJson();
+                    dataObj = service.followStreamData(req).toJson();
                 }
             }
             QJsonObject replyObj{

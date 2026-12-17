@@ -790,6 +790,7 @@ Popup {
                 }
                 fileBrowser: root.fileBrowser
                 settings: root.settings
+                popupVisible: root.visible
                 showingRecent: root.showingRecent
                 selectedIndex: root.selectedIndex
                 recentSelectedIndex: root.recentSelectedIndex

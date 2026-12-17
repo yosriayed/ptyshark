@@ -42,10 +42,18 @@ Item {
         if (!data) {
             return false;
         }
-        const label = roleValue(data, "text") ? String(roleValue(data, "text")) : "";
-        const abbrev = roleValue(data, "fieldAbbrev") ? String(roleValue(data, "fieldAbbrev")) : "";
-        const expr = roleValue(data, "fieldFilterExpr") ? String(roleValue(data, "fieldFilterExpr")) : "";
-        const val = roleValue(data, "fieldValue") ? String(roleValue(data, "fieldValue")) : "";
+        const idx = roleValue(data, "modelIndex");
+        if (!idx) {
+            return false;
+        }
+        const info = root.session.protocolFieldAction(idx);
+        if (!info) {
+            return false;
+        }
+        const label = info.label ? String(info.label) : "";
+        const abbrev = info.abbrev ? String(info.abbrev) : "";
+        const expr = info.filterExpr ? String(info.filterExpr) : "";
+        const val = info.value ? String(info.value) : "";
         if (expr.length === 0 && val.length === 0) {
             return false;
         }
@@ -117,7 +125,6 @@ Item {
             }
         }
         onCurrentItemDataChanged: root.updateHighlight()
-        onCurrentIndexChanged: root.updateHighlight()
         onItemActivated: index => {
             if (root.pendingRightClickAction) {
                 root.pendingRightClickAction = false;

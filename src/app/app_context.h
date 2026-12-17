@@ -34,7 +34,8 @@ public:
     ~AppContext() override;
 
     bool initialize(const char *executable,
-                    Ptyshark::InterfaceDiscovery discovery = Ptyshark::InterfaceDiscovery::Enabled);
+                    Ptyshark::InterfaceDiscovery discovery = Ptyshark::InterfaceDiscovery::Enabled,
+                    Ptyshark::ColorFilters colorFilters = Ptyshark::ColorFilters::Enabled);
     bool isInitialized() const { return runtime_.isInitialized(); }
     QString lastError() const { return lastError_; }
 

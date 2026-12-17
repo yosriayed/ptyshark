@@ -20,12 +20,40 @@
 #include <epan/packet.h>
 #include <epan/prefs.h>
 #include <epan/proto.h>
+#include <epan/timestamp.h>
 #include <ui/packet_range.h>
 #include <ui/qt/utils/field_information.h>
 #include <wiretap/wtap.h>
 #include <wsutil/buffer.h>
 #include <wsutil/file_compressed.h>
 #include <wsutil/filesystem.h>
+
+namespace
+{
+
+bool hasDisplayFilterDependentColumns(const column_info &cinfo)
+{
+    const bool deltaDisTime = (timestamp_get_type() == TS_DELTA_DIS);
+    for (unsigned i = 0; i < cinfo.num_cols; ++i) {
+        switch (cinfo.columns[i].col_fmt) {
+        case COL_NUMBER_DIS:
+        case COL_DELTA_TIME_DIS:
+        case COL_CUMULATIVE_BYTES:
+        case COL_CUSTOM:
+            return true;
+        case COL_CLS_TIME:
+            if (deltaDisTime) {
+                return true;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return false;
+}
+
+} // namespace
 
 CaptureSession::CaptureSession(AppContext *app, QObject *parent)
     : QObject(parent), app_(app), packet_source_(nullptr, &capture_)
@@ -404,6 +432,11 @@ void CaptureSession::clearSelection()
 
 void CaptureSession::close()
 {
+    closeInternal(false);
+}
+
+void CaptureSession::closeInternal(bool preserveStagedFilter)
+{
     if (!isInitialized() || busy_) {
         return;
     }
@@ -418,9 +451,11 @@ void CaptureSession::close()
     if (capture_.state != FILE_CLOSED) {
         cf_close(&capture_);
     }
-    cf_filter_packets(&capture_, nullptr, false);
+    if (!preserveStagedFilter) {
+        cf_filter_packets(&capture_, nullptr, false);
+    }
     packet_source_.clear();
-    if (!filter_.isEmpty()) {
+    if (!preserveStagedFilter && !filter_.isEmpty()) {
         filter_.clear();
         emit filterChanged();
     }
@@ -604,7 +639,7 @@ bool CaptureSession::open(const QString &path)
         liveCapture_.queueOpen(path);
         return true;
     }
-    close();
+    closeInternal(capture_.state == FILE_CLOSED);
     liveCapture_.clearInterfaceState();
     setBusy(true);
     report(QStringLiteral("Loading ") + path);
@@ -650,7 +685,14 @@ bool CaptureSession::open(const QString &path)
         app_->settings()->recordRecentFile(path);
     }
     emit unsavedStateChanged();
-    report(QStringLiteral("%1 packets | loaded in %2 ms").arg(capture_.count).arg(elapsed));
+    if (!filter_.trimmed().isEmpty()) {
+        report(QStringLiteral("%1 / %2 packets | loaded in %3 ms")
+                   .arg(packets_.rowCount())
+                   .arg(capture_.count)
+                   .arg(elapsed));
+    } else {
+        report(QStringLiteral("%1 packets | loaded in %2 ms").arg(capture_.count).arg(elapsed));
+    }
     return true;
 }
 
@@ -695,7 +737,7 @@ void CaptureSession::updateDataSourcesFromEdt(const frame_data *frame)
 
 void CaptureSession::selectRow(int row)
 {
-    if (busy_) {
+    if (busy_ || selectingPacket_) {
         return;
     }
     selectRowInternal(row);
@@ -703,16 +745,19 @@ void CaptureSession::selectRow(int row)
 
 void CaptureSession::selectRowInternal(int row)
 {
+    if (selectingPacket_) {
+        return;
+    }
     frame_data *frame = (row >= 0 && row < packets_.rowCount()) ? packets_.getRowFdata(row) : nullptr;
     if (frame && row == selectedRow_ && capture_.current_frame == frame && capture_.edt) {
         return;
     }
-    const bool wasBusy = busy_;
-    setBusy(true);
+    selectingPacket_ = true;
+    const auto resetSelecting = qScopeGuard([this] { selectingPacket_ = false; });
     if (frame) {
-        // Detach protocol tree and byte views before cf_select_packet() frees the previous epan_dissect_t.
+        // Detach protocol tree and tvb pointers before cf_select_packet() frees the previous epan_dissect_t.
         protocol_.setRootNode(nullptr, nullptr);
-        packetBytes_.clear();
+        packetBytes_.clearTvbPointers();
         cf_select_packet(&capture_, frame);
         if (capture_.current_frame == frame && capture_.edt) {
             selectedRow_ = row;
@@ -728,7 +773,6 @@ void CaptureSession::selectRowInternal(int row)
     } else {
         clearSelection();
     }
-    setBusy(wasBusy);
 }
 
 bool CaptureSession::applyFilter(const QString &filter)
@@ -773,7 +817,9 @@ bool CaptureSession::applyFilter(const QString &filter)
     // cf_filter_packets makes its own copy.
     const auto result = cf_filter_packets(&capture_, expression.data(), false);
     packets_.flushVisibleRows();
-    packet_source_.invalidateAllColumnStrings();
+    if (hasDisplayFilterDependentColumns(capture_.cinfo)) {
+        packet_source_.invalidateAllColumnStrings();
+    }
     if (sortColumn_ != -1 || sortOrder_ != Qt::AscendingOrder) {
         sortColumn_ = -1;
         sortOrder_ = Qt::AscendingOrder;
@@ -1216,8 +1262,9 @@ void CaptureSession::clearAllMarks()
     }
     QVector<PacketListRecord *> allRecords;
     const int total = packet_source_.rowCount();
-    allRecords.reserve(total);
-    for (int r = 0; r < total; ++r) {
+    const qsizetype expected = static_cast<qsizetype>(capture_.marked_count);
+    allRecords.reserve(expected);
+    for (int r = 0; r < total && allRecords.size() < expected; ++r) {
         if (PacketListRecord *rec = packet_source_.physicalRecordAt(r)) {
             if (rec->frameData() && rec->frameData()->marked) {
                 allRecords.append(rec);
@@ -1239,8 +1286,9 @@ void CaptureSession::clearAllIgnores()
     }
     QVector<PacketListRecord *> allRecords;
     const int total = packet_source_.rowCount();
-    allRecords.reserve(total);
-    for (int r = 0; r < total; ++r) {
+    const qsizetype expected = static_cast<qsizetype>(capture_.ignored_count);
+    allRecords.reserve(expected);
+    for (int r = 0; r < total && allRecords.size() < expected; ++r) {
         if (PacketListRecord *rec = packet_source_.physicalRecordAt(r)) {
             if (rec->frameData() && rec->frameData()->ignored) {
                 allRecords.append(rec);
@@ -1253,6 +1301,11 @@ void CaptureSession::clearAllIgnores()
         emit packetFlagsChanged();
         report(QStringLiteral("Cleared all ignored packets"));
     }
+}
+
+QVariantMap CaptureSession::protocolFieldAction(const QModelIndex &index) const
+{
+    return protocol_.fieldActionInfo(index);
 }
 
 QString CaptureSession::selectedPacketSummary() const

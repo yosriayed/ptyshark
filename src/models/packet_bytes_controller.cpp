@@ -83,6 +83,13 @@ void PacketBytesController::setDataSources(QVector<DataSourceBuffer> sources)
     emit displayChanged();
 }
 
+void PacketBytesController::clearTvbPointers()
+{
+    for (auto &src : sources_) {
+        src.tvb = nullptr;
+    }
+}
+
 void PacketBytesController::clear()
 {
     const bool hadSources = !sources_.isEmpty();

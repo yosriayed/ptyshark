@@ -10,6 +10,7 @@ Item {
 
     required property FileBrowserModel fileBrowser
     required property SettingsStore settings
+    required property bool popupVisible
     required property bool showingRecent
     required property int selectedIndex
     required property int recentSelectedIndex
@@ -27,7 +28,7 @@ Item {
         clip: true
         reuseItems: true
         focusPolicy: Qt.NoFocus
-        model: root.fileBrowser
+        model: (root.popupVisible && !root.showingRecent) ? root.fileBrowser : null
         currentIndex: root.selectedIndex
 
         delegate: Item {
@@ -98,8 +99,9 @@ Item {
         anchors.fill: parent
         rightPadding: 1
         clip: true
+        reuseItems: true
         focusPolicy: Qt.NoFocus
-        model: root.settings.recentFiles
+        model: (root.popupVisible && root.showingRecent) ? root.settings.recentFiles : []
         currentIndex: root.recentSelectedIndex
 
         delegate: Item {

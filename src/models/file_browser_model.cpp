@@ -192,7 +192,8 @@ bool FileBrowserModel::navigateTo(const QString &path)
         return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
     });
 
-    for (auto &item : items) {
+    nextEntries.reserve(nextEntries.size() + items.size());
+    for (FileBrowserEntry &item : items) {
         nextEntries.push_back(std::move(item));
     }
 

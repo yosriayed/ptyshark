@@ -12,9 +12,24 @@
 #include <ui/capture.h>
 #include <ui/qt/manager/interface_statistics.h>
 
-InterfaceListModel::InterfaceListModel(QObject *parent) : QAbstractListModel(parent)
+namespace
 {
+
+// InterfacePicker's ActivitySparkline is 14 cells wide; keeping a small bounded
+// history avoids copying thousands of samples per interface on every tick.
+constexpr int kSparklineHistoryCapacity = 24;
+
+} // namespace
+
+InterfaceListModel::InterfaceListModel(QObject *parent) : QAbstractListModel(parent) {}
+
+void InterfaceListModel::ensureStats()
+{
+    if (stats_) {
+        return;
+    }
     stats_ = new InterfaceStatistics(this);
+    stats_->setHistoryCapacity(kSparklineHistoryCapacity);
     connect(stats_, &InterfaceStatistics::statisticsUpdated, this, &InterfaceListModel::onStatisticsUpdated);
 }
 
@@ -84,8 +99,18 @@ void InterfaceListModel::setPickerOpen(bool open)
         return;
     }
     pickerOpen_ = open;
+    if (pickerOpen_) {
+        ensureRefreshed();
+    }
     syncSamplingState();
     emit pickerOpenChanged();
+}
+
+void InterfaceListModel::ensureRefreshed()
+{
+    if (!discovered_) {
+        refresh();
+    }
 }
 
 void InterfaceListModel::setSamplingSuspended(bool suspended)
@@ -104,16 +129,14 @@ void InterfaceListModel::startStatsIfNeeded()
 
 void InterfaceListModel::syncSamplingState()
 {
-    if (!stats_) {
-        return;
-    }
     if (pickerOpen_ && !samplingSuspended_) {
+        ensureStats();
         if (stats_->isRunning()) {
             stats_->resumeSampling();
         } else {
             stats_->start();
         }
-    } else if (stats_->isRunning()) {
+    } else if (stats_ && stats_->isRunning()) {
         stats_->pauseSampling();
     }
 }
@@ -224,6 +247,7 @@ void InterfaceListModel::refresh()
         stats_->resetActivity();
     }
 
+    discovered_ = true;
     const int prevCount = static_cast<int>(entries_.size());
     beginResetModel();
     entries_ = std::move(nextEntries);

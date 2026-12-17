@@ -21,7 +21,7 @@
 #include <wsutil/wslog.h>
 
 bool WiresharkRuntime::initialize(const char *executable, QString &errorOut,
-                                  const std::function<void(const QString &)> &onWarning)
+                                  const std::function<void(const QString &)> &onWarning, bool enableColorFilters)
 {
     if (initialized_) {
         return true;
@@ -73,18 +73,20 @@ bool WiresharkRuntime::initialize(const char *executable, QString &errorOut,
     epan_load_settings();
     prefs_apply_all();
     recent_init();
-    recent.packet_list_colorize = true;
+    recent.packet_list_colorize = enableColorFilters;
     recent.aggregation_view = false;
     timestamp_set_type(TS_RELATIVE);
     timestamp_set_precision(TS_PREC_AUTO);
     timestamp_set_seconds_type(TS_SECONDS_DEFAULT);
 
-    char *colorError = nullptr;
-    if (!color_filters_init(&colorError, nullptr, application_configuration_environment_prefix())) {
-        if (onWarning && colorError) {
-            onWarning(QString::fromUtf8(colorError));
+    if (enableColorFilters) {
+        char *colorError = nullptr;
+        if (!color_filters_init(&colorError, nullptr, application_configuration_environment_prefix())) {
+            if (onWarning && colorError) {
+                onWarning(QString::fromUtf8(colorError));
+            }
+            g_free(colorError);
         }
-        g_free(colorError);
     }
 
     PacketListRecord::setMaxCache(prefs.gui_packet_list_cached_rows_max);

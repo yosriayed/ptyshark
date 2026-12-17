@@ -367,6 +367,9 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
     }
     QString targetIface = iface.trimmed();
     if (targetIface.isEmpty()) {
+        if (host_.interfaces) {
+            host_.interfaces->ensureRefreshed();
+        }
         const QString defaultName = host_.interfaces ? host_.interfaces->defaultInterfaceName() : QString();
         if (!defaultName.isEmpty()) {
             targetIface = defaultName;

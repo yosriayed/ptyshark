@@ -164,8 +164,9 @@ Popup {
                 }
                 rightPadding: 1
                 clip: true
+                reuseItems: true
                 focusPolicy: Qt.NoFocus
-                model: root.helpRows
+                model: root.visible ? root.helpRows : []
                 currentIndex: root.scrollRow
 
                 delegate: Item {

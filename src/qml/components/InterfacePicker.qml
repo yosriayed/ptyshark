@@ -361,10 +361,11 @@ Popup {
                 }
                 rightPadding: 1
                 clip: true
-                model: root.interfaces
-                currentIndex: root.selectedIndex
+                reuseItems: true
+                model: root.visible ? root.interfaces : null
+                currentIndex: root.visible ? root.selectedIndex : -1
                 onCurrentIndexChanged: {
-                    if (root.selectedIndex !== currentIndex) {
+                    if (root.visible && currentIndex >= 0 && root.selectedIndex !== currentIndex) {
                         root.selectedIndex = currentIndex;
                     }
                 }

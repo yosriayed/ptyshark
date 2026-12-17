@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 #include <optional>
 
@@ -92,6 +93,7 @@ public:
     static constexpr int kDefaultPreviewLines = 5000;
     static constexpr int kPreviewLinesStep = 5000;
     static constexpr int kMaxPreviewLinesCap = 50000;
+    static constexpr int kDefaultIdleWorkerTimeoutMs = 30000;
 
     explicit FollowStreamService(QObject *parent = nullptr);
     ~FollowStreamService() override;
@@ -106,10 +108,13 @@ public:
     void invalidateStreamInfoCache();
     void invalidateFormattedCache();
     void setIncrementalTailTap(bool enabled) { incrementalTailTap_ = enabled; }
+    bool prepareInitialTailTap(const QString &protocol, unsigned streamIndex);
     void clearFollowStreamCache();
     void closeFollowStream();
     void stopFollowWorker();
     void shutdown();
+    void setIdleWorkerTimeoutMs(int timeoutMs);
+    bool hasLiveWorker() const;
 
     void requestFollowStream(const FollowStreamRequest &request);
     void requestExportStream(const FollowStreamRequest &request, const QString &savePath, bool allowOverwrite);
@@ -138,6 +143,8 @@ private:
     void finishExportRequest(const FollowExportResult &result);
 
     QProcess *followWorker_ = nullptr;
+    QTimer followWorkerIdleTimer_;
+    int idleWorkerTimeoutMs_ = kDefaultIdleWorkerTimeoutMs;
     QString followWorkerPath_;
     QByteArray pendingWorkerCommand_;
     QByteArray followWorkerOutput_;

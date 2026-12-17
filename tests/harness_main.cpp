@@ -15,6 +15,7 @@
 #include "app/log_redirection.h"
 #include "core/capture_session.h"
 #include "inspect_harness.h"
+#include "runtime/wireshark_runtime.h"
 
 #include <wsutil/socket.h>
 #include <wsutil/version_info.h>
@@ -94,19 +95,34 @@ int main(int argc, char **argv)
         return log.reportStartupError(2, QStringLiteral("Missing -r with --inspect"));
     }
 
+    if (isFollowWorker) {
+        const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
+        if (!doc.isObject()) {
+            return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
+        }
+        WiresharkRuntime runtime;
+        QString initError;
+        if (!runtime.initialize(paths.executableUtf8.constData(), initError, {}, false)) {
+            return log.reportStartupError(1, initError);
+        }
+        return PtysharkApp::runFollowWorker(doc.object());
+    }
+
     QElapsedTimer startup;
     startup.start();
     AppContext appContext;
     appContext.setLogPath(resolvedLogPath);
-    const auto discovery =
-        isFollowWorker ? Ptyshark::InterfaceDiscovery::Disabled : Ptyshark::InterfaceDiscovery::Enabled;
-    if (!appContext.initialize(paths.executableUtf8.constData(), discovery)) {
+    const auto colorFilters = isListInterfaces ? Ptyshark::ColorFilters::Disabled : Ptyshark::ColorFilters::Enabled;
+    // Defer interface discovery until -D, the interface picker, or a live
+    // capture without an explicit interface actually needs the list.
+    if (!appContext.initialize(paths.executableUtf8.constData(), Ptyshark::InterfaceDiscovery::Disabled,
+                               colorFilters)) {
         return log.reportStartupError(1, appContext.lastError());
     }
     const qint64 initMs = startup.elapsed();
 
     QString colorError;
-    if (!isFollowWorker && !PtysharkApp::validateAndApplyColorMode(parser, appContext, colorError)) {
+    if (!PtysharkApp::validateAndApplyColorMode(parser, appContext, colorError)) {
         return log.reportStartupError(2, colorError);
     }
 
@@ -116,14 +132,6 @@ int main(int argc, char **argv)
 
     CaptureSession session(&appContext);
     appContext.setActiveSession(&session);
-
-    if (isFollowWorker) {
-        const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
-        if (!doc.isObject()) {
-            return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
-        }
-        return PtysharkApp::runFollowWorker(session, doc.object());
-    }
 
     if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
          parser.isSet(QStringLiteral("write"))) &&
@@ -152,6 +160,12 @@ int main(int argc, char **argv)
         appContext.setNoMouse(true);
     }
 
+    const bool hasFilter = parser.isSet(QStringLiteral("filter"));
+    const bool isExercise = parser.isSet(exerciseOption);
+    if (hasFilter && !isExercise && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
+        return log.reportStartupError(2, session.status());
+    }
+
     if (!inputFile.isEmpty()) {
         if (!session.open(inputFile)) {
             return log.reportStartupError(2, session.status());
@@ -168,7 +182,7 @@ int main(int argc, char **argv)
     }
     const qint64 loadMs = startup.elapsed() - initMs;
 
-    if (parser.isSet(exerciseOption) && !inputFile.isEmpty()) {
+    if (isExercise && !inputFile.isEmpty()) {
         if (!PtysharkTest::runExerciseChecks(appContext, session, inputFile)) {
             return 3;
         }
@@ -176,10 +190,10 @@ int main(int argc, char **argv)
 
     QElapsedTimer filterTimer;
     filterTimer.start();
-    if (parser.isSet(QStringLiteral("filter")) && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
+    if (hasFilter && isExercise && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
         return log.reportStartupError(2, session.status());
     }
-    const qint64 filterMs = filterTimer.elapsed();
+    const qint64 filterMs = (hasFilter && isExercise) ? filterTimer.elapsed() : 0;
 
     if (requestedRow > 0 && requestedRow >= session.packets()->rowCount()) {
         return log.reportStartupError(2, QStringLiteral("Row outside the filtered capture"));

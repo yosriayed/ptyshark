@@ -144,6 +144,7 @@ public:
     Q_INVOKABLE bool followCurrentStream();
     Q_INVOKABLE QModelIndex findFieldAtOffset(int offset) const;
     Q_INVOKABLE QModelIndex selectByteAt(int offset);
+    Q_INVOKABLE QVariantMap protocolFieldAction(const QModelIndex &index) const;
     Q_INVOKABLE bool cancelOperation();
     Q_INVOKABLE QString selectedPacketSummary() const;
 
@@ -189,6 +190,7 @@ private:
     void onTerminalProgressUpdate(int percent, const QString &status) override;
     void onTerminalProgressEnd() override;
 
+    void closeInternal(bool preserveStagedFilter);
     void beginProgress(const QString &task, bool cancellable, bool *stopFlag);
     void updateProgress(int percent, const QString &status);
     void endProgress();
@@ -223,6 +225,7 @@ private:
     bool sortDidStart_ = false;
     bool lastOpCancelled_ = false;
     bool busy_ = false;
+    bool selectingPacket_ = false;
     bool progressActive_ = false;
     bool progressCancellable_ = false;
     bool progressCancelled_ = false;

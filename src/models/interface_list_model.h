@@ -62,6 +62,7 @@ public:
     QString defaultInterfaceName() const;
 
     Q_INVOKABLE void refresh();
+    void ensureRefreshed();
     void setSamplingSuspended(bool suspended);
     void startStatsIfNeeded();
     void shutdown();
@@ -75,11 +76,13 @@ signals:
     void reportMessage(const QString &message);
 
 private:
+    void ensureStats();
     void onStatisticsUpdated();
     void syncSamplingState();
 
     QVector<CaptureInterfaceEntry> entries_;
     InterfaceStatistics *stats_ = nullptr;
+    bool discovered_ = false;
     bool pickerOpen_ = false;
     bool samplingSuspended_ = false;
     int highlightedRow_ = 0;

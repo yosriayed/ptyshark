@@ -325,25 +325,15 @@ Item {
             spacing: 0
 
             Text {
-                text: " "
-                textFormat: Text.PlainText
-                color: Theme.divLine
-            }
-            Text {
-                text: badge.keyText
+                text: " " + badge.keyText
                 textFormat: Text.PlainText
                 color: Theme.hiFg
                 bold: true
             }
             Text {
-                text: badge.labelText.length > 0 ? (" " + badge.labelText) : ""
+                text: badge.labelText.length > 0 ? (" " + badge.labelText + " ") : " "
                 textFormat: Text.PlainText
                 color: Theme.textSecondary
-            }
-            Text {
-                text: " "
-                textFormat: Text.PlainText
-                color: Theme.divLine
             }
         }
 
@@ -371,15 +361,20 @@ Item {
         clip: true
 
         Repeater {
-            model: root.actions
+            model: root.actions.length
             delegate: ShortcutBadge {
                 id: badgeDelegate
-                required property var modelData
+                required property int index
+                readonly property var entry: badgeDelegate.index < root.actions.length ? root.actions[badgeDelegate.index] : null
 
-                keyText: badgeDelegate.modelData.key
-                labelText: badgeDelegate.modelData.label
-                clickable: badgeDelegate.modelData.action.length > 0
-                onClicked: Qt.callLater(root.triggerAction, badgeDelegate.modelData.action)
+                keyText: badgeDelegate.entry ? badgeDelegate.entry.key : ""
+                labelText: badgeDelegate.entry ? badgeDelegate.entry.label : ""
+                clickable: badgeDelegate.entry ? badgeDelegate.entry.action.length > 0 : false
+                onClicked: {
+                    if (badgeDelegate.entry && badgeDelegate.entry.action.length > 0) {
+                        Qt.callLater(root.triggerAction, badgeDelegate.entry.action);
+                    }
+                }
             }
         }
     }

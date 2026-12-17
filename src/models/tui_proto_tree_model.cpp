@@ -34,16 +34,30 @@ QHash<int, QByteArray> TuiProtoTreeModel::roleNames() const
 {
     static const QHash<int, QByteArray> roles = [this]() {
         QHash<int, QByteArray> r = ProtoTreeModel::roleNames();
+        // Keep expensive string-formatting roles (FieldAbbrev, FieldFilterExpr,
+        // FieldValue) out of roleNames() so TreeView does not compute them for
+        // every visible row during rendering; fieldActionInfo() fetches them on demand.
         r[static_cast<int>(ProtoTreeRole::FieldStart)] = "fieldStart";
         r[static_cast<int>(ProtoTreeRole::FieldLength)] = "fieldLength";
         r[static_cast<int>(ProtoTreeRole::DataSourceIndex)] = "dataSourceIndex";
-        r[static_cast<int>(ProtoTreeRole::FieldAbbrev)] = "fieldAbbrev";
-        r[static_cast<int>(ProtoTreeRole::FieldFilterExpr)] = "fieldFilterExpr";
-        r[static_cast<int>(ProtoTreeRole::FieldValue)] = "fieldValue";
         r[static_cast<int>(ProtoTreeRole::HasChildren)] = "hasChildren";
+        r[static_cast<int>(ProtoTreeRole::ModelIndex)] = "modelIndex";
         return r;
     }();
     return roles;
+}
+
+QVariantMap TuiProtoTreeModel::fieldActionInfo(const QModelIndex &index) const
+{
+    QVariantMap info;
+    if (!index.isValid()) {
+        return info;
+    }
+    info.insert(QStringLiteral("label"), ProtoTreeModel::data(index, Qt::DisplayRole).toString());
+    info.insert(QStringLiteral("abbrev"), data(index, static_cast<int>(ProtoTreeRole::FieldAbbrev)).toString());
+    info.insert(QStringLiteral("filterExpr"), data(index, static_cast<int>(ProtoTreeRole::FieldFilterExpr)).toString());
+    info.insert(QStringLiteral("value"), data(index, static_cast<int>(ProtoTreeRole::FieldValue)).toString());
+    return info;
 }
 
 QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
@@ -54,6 +68,9 @@ QVariant TuiProtoTreeModel::data(const QModelIndex &index, int role) const
 
     if (role == static_cast<int>(ProtoTreeRole::HasChildren)) {
         return rowCount(index) > 0;
+    }
+    if (role == static_cast<int>(ProtoTreeRole::ModelIndex)) {
+        return QVariant::fromValue(index);
     }
 
     const int fieldStartRole = static_cast<int>(ProtoTreeRole::FieldStart);

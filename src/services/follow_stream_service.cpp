@@ -73,7 +73,33 @@ void formatHexLine(char *buf, uint32_t pos, const uint8_t *data, unsigned chunkL
 
 } // namespace
 
-FollowStreamService::FollowStreamService(QObject *parent) : QObject(parent) {}
+FollowStreamService::FollowStreamService(QObject *parent) : QObject(parent)
+{
+    followWorkerIdleTimer_.setSingleShot(true);
+    connect(&followWorkerIdleTimer_, &QTimer::timeout, this, [this]() {
+        if (!followLoading_ && !followRefreshing_ && !exporting_) {
+            stopFollowWorker();
+        }
+    });
+}
+
+void FollowStreamService::setIdleWorkerTimeoutMs(int timeoutMs)
+{
+    idleWorkerTimeoutMs_ = (std::max)(0, timeoutMs);
+    if (idleWorkerTimeoutMs_ == 0 && followWorkerIdleTimer_.isActive()) {
+        followWorkerIdleTimer_.stop();
+        if (!followLoading_ && !followRefreshing_ && !exporting_) {
+            stopFollowWorker();
+        }
+    } else if (followWorkerIdleTimer_.isActive()) {
+        followWorkerIdleTimer_.start(idleWorkerTimeoutMs_);
+    }
+}
+
+bool FollowStreamService::hasLiveWorker() const
+{
+    return followWorker_ != nullptr && followWorker_->state() != QProcess::NotRunning;
+}
 
 void FollowStreamService::shutdown()
 {
@@ -124,10 +150,75 @@ void FollowStreamService::clearFollowStreamCache()
 
 void FollowStreamService::closeFollowStream()
 {
-    stopFollowWorker();
+    pendingLiveRefresh_ = std::nullopt;
+    const bool inFlight = followLoading_ || followRefreshing_ || exporting_;
+    const bool workerAlive = followWorker_ && followWorker_->state() == QProcess::Running;
+    if (inFlight || !workerAlive || idleWorkerTimeoutMs_ <= 0) {
+        stopFollowWorker();
+    } else {
+        ++followRequest_;
+        followWorkerIdleTimer_.start(idleWorkerTimeoutMs_);
+    }
     clearFollowStreamCache();
     followProtocol_.clear();
     activeFollowProto_.clear();
+}
+
+bool FollowStreamService::prepareInitialTailTap(const QString &protocol, unsigned streamIndex)
+{
+    QString proto = protocol;
+    register_follow_t *follower = proto.isEmpty() ? nullptr : get_follow_by_name(proto.toUtf8().constData());
+    if (!follower) {
+        follower = get_follow_by_name("TCP");
+        if (!follower) {
+            return false;
+        }
+        proto = QStringLiteral("TCP");
+    }
+
+    const unsigned sub_stream_num = 0;
+    QString filter;
+    follow_index_filter_func indexFunc = get_follow_index_func(follower);
+    if (indexFunc) {
+        char *flt = indexFunc(streamIndex, sub_stream_num);
+        if (flt) {
+            filter = QString::fromUtf8(flt);
+            g_free(flt);
+        }
+    }
+    if (filter.isEmpty()) {
+        filter = QStringLiteral("%1.stream eq %2").arg(proto.toLower()).arg(streamIndex);
+    }
+
+    clearFollowStreamCache();
+    follow_info_.stream_id = streamIndex;
+    follow_sub_stream_id_func subStreamFunc = get_follow_sub_stream_id_func(follower);
+    follow_info_.substream_id = subStreamFunc ? sub_stream_num : SUBSTREAM_UNUSED;
+    follow_info_.show_stream = BOTH_HOSTS;
+
+    const char *tap_name = get_follow_tap_string(follower);
+    tap_packet_cb tap_handler = get_follow_tap_handler(follower);
+    GString *err_str = register_tap_listener(
+        tap_name, &follow_info_, filter.toUtf8().constData(), TL_REQUIRES_NOTHING,
+        [](void *tap_data) {
+            auto *fi = static_cast<follow_info_t *>(tap_data);
+            follow_reset_stream(fi);
+        },
+        tap_handler, nullptr, nullptr);
+
+    if (err_str != nullptr) {
+        g_string_free(err_str, TRUE);
+        std::memset(&follow_info_, 0, sizeof(follow_info_));
+        return false;
+    }
+
+    tapListenerRegistered_ = true;
+    followInfoValid_ = true;
+    followCachedProto_ = proto;
+    followCachedStreamNum_ = streamIndex;
+    followCacheHasFormat_ = false;
+    followCachedResult_ = std::nullopt;
+    return true;
 }
 
 namespace
@@ -230,7 +321,8 @@ QVector<StreamInfo> FollowStreamService::availableStreams(const capture_file *ca
         },
         &ctx);
 
-    if (ctx.results.isEmpty() && capture->edt->tree) {
+    if (ctx.results.isEmpty() && capture->edt->tree &&
+        (proto_is_frame_protocol(pi->layers, "tcp") || proto_is_frame_protocol(pi->layers, "udp"))) {
         QVector<proto_node *> stack;
         if (capture->edt->tree->first_child) {
             stack.push_back(capture->edt->tree->first_child);
@@ -335,6 +427,7 @@ FollowExportResult FollowStreamService::makeExportError(const QString &error, bo
 
 void FollowStreamService::stopFollowWorker()
 {
+    followWorkerIdleTimer_.stop();
     ++followRequest_;
     pendingLiveRefresh_ = std::nullopt;
     if (auto *process = followWorker_) {
@@ -500,8 +593,13 @@ void FollowStreamService::requestFollowStream(const FollowStreamRequest &req)
         if (exporting_) {
             return;
         }
-        if (followLoading_ || followRefreshing_) {
+        if (followLoading_) {
             stopFollowWorker();
+        } else if (followRefreshing_) {
+            followRefreshing_ = false;
+            if (!followWorker_ || followWorker_->state() != QProcess::Running) {
+                stopFollowWorker();
+            }
         }
     }
     if (!req.initialized || req.busy || !req.capture || req.capture->state == FILE_CLOSED || !req.capture->filename) {
@@ -565,6 +663,7 @@ void FollowStreamService::requestFollowStream(const FollowStreamRequest &req)
 void FollowStreamService::dispatchWorkerCommand(const FollowStreamRequest &req, const QString &capturePath,
                                                 const QByteArray &command, bool isLiveUpdate, bool isExport)
 {
+    followWorkerIdleTimer_.stop();
     auto reportWorkerFailure = [this](const QString &errText) {
         const bool wasExport = exporting_;
         const bool notifyFollow = followLoading_;

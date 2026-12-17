@@ -13,6 +13,7 @@
 #include "app/follow_worker.h"
 #include "app/log_redirection.h"
 #include "core/capture_session.h"
+#include "runtime/wireshark_runtime.h"
 
 #include <wsutil/socket.h>
 #include <wsutil/version_info.h>
@@ -72,16 +73,31 @@ int main(int argc, char **argv)
                                   ? parser.value(QStringLiteral("read"))
                                   : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
 
+    if (isFollowWorker) {
+        const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
+        if (!doc.isObject()) {
+            return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
+        }
+        WiresharkRuntime runtime;
+        QString initError;
+        if (!runtime.initialize(paths.executableUtf8.constData(), initError, {}, false)) {
+            return log.reportStartupError(1, initError);
+        }
+        return PtysharkApp::runFollowWorker(doc.object());
+    }
+
     AppContext appContext;
     appContext.setLogPath(resolvedLogPath);
-    const auto discovery =
-        isFollowWorker ? Ptyshark::InterfaceDiscovery::Disabled : Ptyshark::InterfaceDiscovery::Enabled;
-    if (!appContext.initialize(paths.executableUtf8.constData(), discovery)) {
+    const auto colorFilters = isListInterfaces ? Ptyshark::ColorFilters::Disabled : Ptyshark::ColorFilters::Enabled;
+    // Defer interface discovery until -D, the interface picker, or a live
+    // capture without an explicit interface actually needs the list.
+    if (!appContext.initialize(paths.executableUtf8.constData(), Ptyshark::InterfaceDiscovery::Disabled,
+                               colorFilters)) {
         return log.reportStartupError(1, appContext.lastError());
     }
 
     QString colorError;
-    if (!isFollowWorker && !PtysharkApp::validateAndApplyColorMode(parser, appContext, colorError)) {
+    if (!PtysharkApp::validateAndApplyColorMode(parser, appContext, colorError)) {
         return log.reportStartupError(2, colorError);
     }
 
@@ -91,14 +107,6 @@ int main(int argc, char **argv)
 
     CaptureSession session(&appContext);
     appContext.setActiveSession(&session);
-
-    if (isFollowWorker) {
-        const auto doc = QJsonDocument::fromJson(parser.value(followWorkerOption).toUtf8());
-        if (!doc.isObject()) {
-            return log.reportStartupError(2, QStringLiteral("Invalid follow-worker specification"));
-        }
-        return PtysharkApp::runFollowWorker(session, doc.object());
-    }
 
     if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
          parser.isSet(QStringLiteral("write"))) &&
@@ -121,6 +129,10 @@ int main(int argc, char **argv)
         appContext.setNoMouse(true);
     }
 
+    if (parser.isSet(QStringLiteral("filter")) && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
+        return log.reportStartupError(2, session.status());
+    }
+
     if (!inputFile.isEmpty()) {
         if (!session.open(inputFile)) {
             return log.reportStartupError(2, session.status());
@@ -134,10 +146,6 @@ int main(int argc, char **argv)
         }
     } else {
         appContext.interfaces()->setPickerOpen(true);
-    }
-
-    if (parser.isSet(QStringLiteral("filter")) && !session.applyFilter(parser.value(QStringLiteral("filter")))) {
-        return log.reportStartupError(2, session.status());
     }
 
     if (session.packets()->rowCount() > 0) {

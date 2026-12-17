@@ -155,8 +155,19 @@ private slots:
         const int dataSourceRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::DataSourceIndex);
         const int filterExprRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldFilterExpr);
 
+        // Expensive field-action roles must stay out of roleNames() so TreeView does not
+        // compute them eagerly for every visible row; protocolFieldAction() serves them on demand.
+        const QHash<int, QByteArray> treeRoles = session_->protocol()->roleNames();
+        QVERIFY(!treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldAbbrev)));
+        QVERIFY(!treeRoles.contains(filterExprRole));
+        QVERIFY(!treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldValue)));
+        QVERIFY(treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::ModelIndex)));
+
+        bool foundActionInfo = false;
         for (int row = 0; row < session_->visibleCount(); ++row) {
             session_->selectRow(row);
+            const int primarySize = session_->packetBytes()->frameByteCount();
+            QCOMPARE(primarySize, session_->packetBytes()->byteCount());
             if (session_->packetBytes()->dataSourceCount() > 1) {
                 foundSecondaryBuffer = true;
             }
@@ -173,6 +184,12 @@ private slots:
                 const QString filterExpr = tree->data(idx, filterExprRole).toString();
                 if (!filterExpr.isEmpty()) {
                     foundFilterExpr = true;
+                    if (!foundActionInfo) {
+                        const QVariantMap actionInfo = session_->protocolFieldAction(idx);
+                        QCOMPARE(actionInfo.value(QStringLiteral("filterExpr")).toString(), filterExpr);
+                        QVERIFY(!actionInfo.value(QStringLiteral("label")).toString().isEmpty());
+                        foundActionInfo = true;
+                    }
                 }
                 if (start >= 0 && length > 0 && dsIdx == 0) {
                     foundPrimaryField = true;
@@ -181,6 +198,7 @@ private slots:
                     foundSecondaryField = true;
                     session_->packetBytes()->selectField(start, length, dsIdx);
                     QCOMPARE(session_->packetBytes()->activeDataSourceIndex(), dsIdx);
+                    QCOMPARE(session_->packetBytes()->frameByteCount(), primarySize);
                     const QModelIndex reverseIdx = session_->selectByteAt(start);
                     QVERIFY(reverseIdx.isValid());
                 }
@@ -194,6 +212,7 @@ private slots:
         QVERIFY2(foundSecondaryField,
                  "Expected Brotli-decompressed secondary-tvb fields to expose valid offsets and dataSourceIndex > 0");
         QVERIFY(foundFilterExpr);
+        QVERIFY(foundActionInfo);
         session_->close();
     }
 
@@ -290,14 +309,25 @@ private slots:
         QCOMPARE(session_->visibleCount(), 0);
         QVERIFY(session_->filename().isEmpty());
 
-        // Pre-capture display filter staging (CLI `-i <iface> -Y <filter>` / empty session):
-        // invalid syntax fails with diagnostic status, valid filter stages cleanly while FILE_CLOSED.
+        // Pre-capture display filter staging (CLI `-i <iface> -Y <filter>` / `-r <file> -Y <filter>`):
+        // invalid syntax fails with diagnostic status, valid filter stages cleanly while FILE_CLOSED
+        // and is applied in a single pass by open(); reopening over an already-open file clears the filter.
         QVERIFY(!session_->applyFilter(QStringLiteral("ip == (")));
         QVERIFY(!session_->status().isEmpty());
-        QVERIFY(session_->applyFilter(QStringLiteral("udp")));
-        QCOMPARE(session_->filter(), QStringLiteral("udp"));
-        QVERIFY(session_->clearFilter());
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number == 2")));
+        QCOMPARE(session_->filter(), QStringLiteral("frame.number == 2"));
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 1);
+        QCOMPARE(session_->selectedFrame(), 2);
+        QCOMPARE(session_->filter(), QStringLiteral("frame.number == 2"));
+
+        // Opening another file while already open clears the previous capture's filter.
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 4);
         QVERIFY(session_->filter().isEmpty());
+        session_->close();
     }
 
     void testInterfaceListModelContract()

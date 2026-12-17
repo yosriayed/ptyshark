@@ -16,7 +16,7 @@ public:
     WiresharkRuntime &operator=(WiresharkRuntime &&) = delete;
 
     bool initialize(const char *executable, QString &errorOut,
-                    const std::function<void(const QString &)> &onWarning = {});
+                    const std::function<void(const QString &)> &onWarning = {}, bool enableColorFilters = true);
     bool isInitialized() const { return initialized_; }
 
 private:

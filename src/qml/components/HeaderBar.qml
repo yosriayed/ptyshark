@@ -132,11 +132,7 @@ Item {
 
                 Text {
                     visible: root.session.selectedFrame > 0 && root.width >= 130
-                    text: {
-                        const sources = root.packetBytes.dataSources;
-                        const frameLen = (sources && sources.length > 0) ? Number(sources[0].length) : root.packetBytes.byteCount;
-                        return qsTr("Size: %1 B").arg(frameLen);
-                    }
+                    text: qsTr("Size: %1 B").arg(root.packetBytes.frameByteCount)
                     textFormat: Text.PlainText
                     color: Theme.textSecondary
                 }

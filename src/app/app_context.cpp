@@ -17,7 +17,8 @@ AppContext::~AppContext()
     interfaces_.shutdown();
 }
 
-bool AppContext::initialize(const char *executable, Ptyshark::InterfaceDiscovery discovery)
+bool AppContext::initialize(const char *executable, Ptyshark::InterfaceDiscovery discovery,
+                            Ptyshark::ColorFilters colorFilters)
 {
     if (runtime_.isInitialized()) {
         return true;
@@ -25,7 +26,9 @@ bool AppContext::initialize(const char *executable, Ptyshark::InterfaceDiscovery
 
     lastError_.clear();
     QString initError;
-    if (!runtime_.initialize(executable, initError, [this](const QString &warning) { forwardNotice(warning); })) {
+    const bool enableColorFilters = (colorFilters == Ptyshark::ColorFilters::Enabled);
+    if (!runtime_.initialize(
+            executable, initError, [this](const QString &warning) { forwardNotice(warning); }, enableColorFilters)) {
         lastError_ = initError;
         forwardNotice(initError);
         return false;
