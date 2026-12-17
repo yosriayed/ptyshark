@@ -88,6 +88,10 @@ bool PacketSearchController::findPrevious()
 bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::FindMode mode, Ptyshark::FindScope scope,
                                              bool caseSensitive, bool forward)
 {
+    if (host_.isBusy && host_.isBusy()) {
+        return false;
+    }
+
     setMode(mode);
     setScope(scope);
     setCaseSensitive(caseSensitive);
@@ -97,9 +101,6 @@ bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::Fin
         if (host_.report) {
             host_.report(lastError_);
         }
-        return false;
-    }
-    if (host_.isBusy && host_.isBusy()) {
         return false;
     }
 
@@ -221,6 +222,17 @@ bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::Fin
         }
     }
 
+    // Check stop_flag before found: Wireshark's find_packet() re-selects the
+    // starting frame and returns true when cancelled while a frame is selected.
+    if (cf->stop_flag) {
+        const QString cancelledMsg = QStringLiteral("Search cancelled");
+        setSearchResult(false, cancelledMsg);
+        if (host_.report) {
+            host_.report(cancelledMsg);
+        }
+        return false;
+    }
+
     if (found) {
         if (mode == Ptyshark::FindMode::String && scope == Ptyshark::FindScope::PacketDetails && cf->edt &&
             cf->edt->tree && host_.selectMatchedField) {
@@ -230,6 +242,8 @@ bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::Fin
         } else if ((mode == Ptyshark::FindMode::HexBytes ||
                     (mode == Ptyshark::FindMode::String && scope == Ptyshark::FindScope::PacketBytes)) &&
                    host_.packetBytes) {
+            // cf_find_packet_data() matches offsets in the primary wire buffer (source 0).
+            host_.packetBytes->setActiveDataSourceIndex(0);
             const int fallbackLen =
                 (mode == Ptyshark::FindMode::HexBytes) ? static_cast<int>(hexLen) : static_cast<int>(queryUtf8.size());
             const int matchLen = (cf->search_len > 0) ? static_cast<int>(cf->search_len) : fallbackLen;
@@ -245,15 +259,6 @@ bool PacketSearchController::findWithOptions(const QString &query, Ptyshark::Fin
                                       : QStringLiteral("Match found"));
         }
         return true;
-    }
-
-    if (cf->stop_flag) {
-        const QString cancelledMsg = QStringLiteral("Search cancelled");
-        setSearchResult(false, cancelledMsg);
-        if (host_.report) {
-            host_.report(cancelledMsg);
-        }
-        return false;
     }
 
     QString notFoundMsg;

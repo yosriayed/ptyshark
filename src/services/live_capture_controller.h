@@ -30,6 +30,8 @@ struct LiveCaptureHost {
     std::function<void(const QString &)> openCapture;
     std::function<void(const QString &)> setFilename;
     std::function<QString()> filename;
+    std::function<QString()> displayFilter;
+    std::function<bool(const QString &)> applyDisplayFilter;
     std::function<void()> onLivePacketsArrived;
     std::function<void()> onCaptureFinished;
 };
@@ -42,6 +44,7 @@ class LiveCaptureController : public QObject
     Q_DISABLE_COPY_MOVE(LiveCaptureController)
 
     Q_PROPERTY(bool capturing READ isCapturing NOTIFY capturingChanged FINAL)
+    Q_PROPERTY(bool stopping READ isStopping NOTIFY capturingChanged FINAL)
     Q_PROPERTY(bool captureStopped READ isCaptureStopped NOTIFY capturingChanged FINAL)
     Q_PROPERTY(QString captureInterface READ captureInterface NOTIFY captureInterfaceChanged FINAL)
     Q_PROPERTY(QString writeFile READ writeFile NOTIFY writeFileChanged FINAL)

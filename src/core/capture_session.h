@@ -220,6 +220,7 @@ private:
     int lastVisibleCount_ = 0;
     int sortColumn_ = -1;
     Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
+    bool sortDidStart_ = false;
     bool lastOpCancelled_ = false;
     bool busy_ = false;
     bool progressActive_ = false;

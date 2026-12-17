@@ -269,15 +269,26 @@ void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *se
         }
         break;
     case capture_cb_capture_update_finished:
-    case capture_cb_capture_fixed_finished:
+    case capture_cb_capture_fixed_finished: {
         capturing_ = false;
         captureStopping_ = false;
-        captureStopped_ = true;
+        const bool hasCapturedFrames = host_.capture && host_.capture->count > 0;
+        captureStopped_ = hasCapturedFrames;
+        const bool hadWriteFile = !writeFile_.isEmpty();
+        // Match upstream Wireshark capture_input_closed(): clear -w output path on stop
+        // so restarting a capture writes to a fresh tempfile instead of truncating the saved file.
+        writeFile_.clear();
+        if (!hasCapturedFrames && host_.setFilename) {
+            host_.setFilename(QString());
+        }
         if (host_.telemetry) {
             host_.telemetry->resetRate(false);
         }
         if (host_.onCaptureFinished) {
             host_.onCaptureFinished();
+        }
+        if (hadWriteFile) {
+            emit writeFileChanged();
         }
         emit capturingChanged();
         if (host_.report && host_.capture) {
@@ -288,6 +299,7 @@ void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *se
         }
         QMetaObject::invokeMethod(this, &LiveCaptureController::executePendingAction, Qt::QueuedConnection);
         break;
+    }
     case capture_cb_capture_stopping:
         capturing_ = false;
         captureStopping_ = true;
@@ -297,16 +309,26 @@ void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *se
             host_.report(QStringLiteral("Stopping capture..."));
         }
         break;
-    case capture_cb_capture_failed:
+    case capture_cb_capture_failed: {
+        const bool wasStopped = captureStopped_;
+        const bool hadWriteFile = !writeFile_.isEmpty();
         capturing_ = false;
         captureStopping_ = false;
+        captureStopped_ = false;
+        writeFile_.clear();
+        if (host_.setFilename && (!host_.capture || host_.capture->state == FILE_CLOSED)) {
+            host_.setFilename(QString());
+        }
         if (host_.telemetry) {
             host_.telemetry->resetRate(false);
         }
-        if (!captureStopped_ && host_.reportSerial && host_.reportSerial() == captureStatusSerial_) {
+        if (!wasStopped && host_.reportSerial && host_.reportSerial() == captureStatusSerial_) {
             if (host_.report) {
                 host_.report(QStringLiteral("Capture failed"));
             }
+        }
+        if (hadWriteFile) {
+            emit writeFileChanged();
         }
         emit capturingChanged();
         if (host_.interfaces) {
@@ -314,6 +336,7 @@ void LiveCaptureController::onCaptureSessionEvent(int event, capture_session *se
         }
         QMetaObject::invokeMethod(this, &LiveCaptureController::executePendingAction, Qt::QueuedConnection);
         break;
+    }
     default:
         break;
     }
@@ -342,19 +365,6 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         }
         return true;
     }
-    if (host_.closeCapture) {
-        host_.closeCapture();
-    }
-
-    if (host_.interfaces) {
-        host_.interfaces->setSamplingSuspended(true);
-    }
-    auto resumeStatsOnFail = qScopeGuard([this] {
-        if (host_.interfaces) {
-            host_.interfaces->setSamplingSuspended(false);
-        }
-    });
-
     QString targetIface = iface.trimmed();
     if (targetIface.isEmpty()) {
         const QString defaultName = host_.interfaces ? host_.interfaces->defaultInterfaceName() : QString();
@@ -427,21 +437,41 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         }
     }
 
+    const QString preservedDisplayFilter = host_.displayFilter ? host_.displayFilter() : QString();
+    if (host_.closeCapture) {
+        host_.closeCapture();
+    }
+    if (!preservedDisplayFilter.isEmpty() && host_.applyDisplayFilter) {
+        host_.applyDisplayFilter(preservedDisplayFilter);
+    }
+
+    if (host_.interfaces) {
+        host_.interfaces->setSamplingSuspended(true);
+    }
+    auto resumeStatsOnFail = qScopeGuard([this] {
+        if (host_.interfaces) {
+            host_.interfaces->setSamplingSuspended(false);
+        }
+    });
+
     capture_opts_.real_time_mode = true;
     capture_opts_.show_info = false;
 
     capture_input_init(&cap_session_, host_.capture);
 
     const QString prevIface = captureInterface_;
-    const QString prevFilter = captureFilter_;
-    const int prevMaxPackets = maxPackets_;
     const QString prevWriteFile = writeFile_;
-    const QString prevFilename = host_.filename ? host_.filename() : QString();
 
     captureInterface_ = targetIface;
     captureFilter_ = trimmedFilter;
     maxPackets_ = maxPackets;
     writeFile_ = trimmedWriteFile;
+    if (prevIface != captureInterface_) {
+        emit captureInterfaceChanged();
+    }
+    if (prevWriteFile != writeFile_) {
+        emit writeFileChanged();
+    }
     if (host_.setFilename) {
         host_.setFilename(QStringLiteral("live:%1").arg(targetIface));
     }
@@ -458,15 +488,23 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
         capturing_ = false;
         captureStopping_ = false;
         captureStopped_ = false;
-        captureInterface_ = prevIface;
-        captureFilter_ = prevFilter;
-        maxPackets_ = prevMaxPackets;
-        writeFile_ = prevWriteFile;
+        const bool hadIface = !captureInterface_.isEmpty();
+        const bool hadWrite = !writeFile_.isEmpty();
+        captureInterface_.clear();
+        captureFilter_.clear();
+        maxPackets_ = 0;
+        writeFile_.clear();
         if (host_.setFilename) {
-            host_.setFilename(prevFilename);
+            host_.setFilename(QString());
         }
         if (host_.setBusy) {
             host_.setBusy(false);
+        }
+        if (hadIface) {
+            emit captureInterfaceChanged();
+        }
+        if (hadWrite) {
+            emit writeFileChanged();
         }
         emit capturingChanged();
         if (host_.report && (!host_.reportSerial || host_.reportSerial() == preStartSerial)) {
@@ -477,11 +515,6 @@ bool LiveCaptureController::startCapture(const QString &iface, const QString &cf
     resumeStatsOnFail.dismiss();
     if (host_.setBusy) {
         host_.setBusy(false);
-    }
-
-    emit captureInterfaceChanged();
-    if (prevWriteFile != writeFile_) {
-        emit writeFileChanged();
     }
 
     capturing_ = true;

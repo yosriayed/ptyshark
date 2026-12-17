@@ -45,14 +45,17 @@ CaptureSession::CaptureSession(AppContext *app, QObject *parent)
     }
 
     connect(&packets_, &PacketListProxyModel::statusMessage, this, &CaptureSession::report);
-    connect(&packets_, &PacketListProxyModel::sortStarted, this,
-            [this](const QString &msg, bool *stopFlag) { beginProgress(msg, stopFlag != nullptr, stopFlag); });
+    connect(&packets_, &PacketListProxyModel::sortStarted, this, [this](const QString &msg, bool *stopFlag) {
+        sortDidStart_ = true;
+        beginProgress(msg, stopFlag != nullptr, stopFlag);
+    });
     connect(&packets_, &PacketListProxyModel::sortProgress, this,
             [this](int percent) { updateProgress(percent, QStringLiteral("%1%").arg(std::clamp(percent, 0, 100))); });
     connect(&packets_, &PacketListProxyModel::sortFinished, this, [this]() { endProgress(); });
     connect(&packets_, &QAbstractItemModel::rowsInserted, this, &CaptureSession::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::rowsRemoved, this, &CaptureSession::syncVisibleCount);
     connect(&packets_, &QAbstractItemModel::modelReset, this, &CaptureSession::syncVisibleCount);
+    connect(&packets_, &QAbstractItemModel::layoutChanged, this, &CaptureSession::syncVisibleCount);
 
     connect(&followStream_, &FollowStreamModel::reportMessage, this, &CaptureSession::report);
 
@@ -75,6 +78,8 @@ CaptureSession::CaptureSession(AppContext *app, QObject *parent)
     host.openCapture = [this](const QString &path) { open(path); };
     host.setFilename = [this](const QString &name) { setFilename(name); };
     host.filename = [this]() { return filename_; };
+    host.displayFilter = [this]() { return filter_; };
+    host.applyDisplayFilter = [this](const QString &flt) { return applyFilter(flt); };
     host.onLivePacketsArrived = [this]() {
         packets_.flushVisibleRows();
         telemetry_.syncTotalBytes();
@@ -128,6 +133,8 @@ CaptureSession::~CaptureSession()
         cfCallbackRegistered_ = false;
     }
     if (captureInitialized_) {
+        g_free(capture_.sfilter);
+        capture_.sfilter = nullptr;
         g_free(capture_.source);
         capture_.source = nullptr;
         col_cleanup(&capture_.cinfo);
@@ -144,8 +151,14 @@ void CaptureSession::captureEventCallback(int event, void *data, void *userData)
 
 void CaptureSession::handleCaptureFileEvent(int event, const void *data)
 {
-    if (data == &capture_ && event == cf_cb_file_closing) {
+    if (data != &capture_) {
+        return;
+    }
+    if (event == cf_cb_file_closing) {
         clearSelection();
+        if (!busy_ && !liveCapture_.isCapturing()) {
+            setFilename(QString());
+        }
     }
 }
 
@@ -234,7 +247,9 @@ void CaptureSession::updateProgress(int percent, const QString &status)
     }
     emit progressChanged();
 
-    if (!pumpingEvents_ && QCoreApplication::instance() != nullptr &&
+    // Avoid pumping GLib sync_pipe callbacks while live capture is active/stopping,
+    // preventing re-entrant cf_continue_tail / cf_close mutations mid-rescan or mid-search.
+    if (!pumpingEvents_ && !liveCapture_.isActiveOrStopping() && QCoreApplication::instance() != nullptr &&
         (!progressPumpTimer_.isValid() || progressPumpTimer_.elapsed() >= 25)) {
         pumpingEvents_ = true;
         const auto resetPump = qScopeGuard([this] { pumpingEvents_ = false; });
@@ -261,7 +276,7 @@ void CaptureSession::endProgress()
 
 bool CaptureSession::cancelOperation()
 {
-    if (!progressActive_ || !progressCancellable_ || !progressStopFlag_) {
+    if (!progressActive_ || !progressCancellable_ || !progressStopFlag_ || progressCancelled_) {
         return false;
     }
     *progressStopFlag_ = true;
@@ -492,16 +507,22 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
     unsigned saveFormat = static_cast<unsigned>(wtap_pcapng_file_type_subtype());
     bool discardComments = false;
     if (lower.endsWith(QLatin1String(".pcap")) || lower.endsWith(QLatin1String(".cap"))) {
-        saveFormat = static_cast<unsigned>(wtap_pcap_file_type_subtype());
+        const int nsecType = wtap_pcap_nsec_file_type_subtype();
+        if (nsecType >= 0 && capture_.cd_t == static_cast<unsigned>(nsecType)) {
+            saveFormat = static_cast<unsigned>(nsecType);
+        } else {
+            saveFormat = static_cast<unsigned>(wtap_pcap_file_type_subtype());
+        }
         discardComments = true;
     }
 
     const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    const int preSaveCount = static_cast<int>(capture_.count);
     const quint64 preSaveSerial = reportSerial_;
     setBusy(true);
 
     cf_write_status_t status = CF_WRITE_ERROR;
-    int exportedCount = static_cast<int>(capture_.count);
+    int exportedCount = preSaveCount;
     if (isDisplayedExport) {
         packet_range_t range = {};
         packet_range_init(&range, &capture_);
@@ -527,14 +548,27 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
         return fail(errMsg);
     }
 
+    int reportedCount = isDisplayedExport ? exportedCount : preSaveCount;
+    bool closedAfterSave = false;
     if (!isDisplayedExport) {
+        liveCapture_.clearInterfaceState();
         if (capture_.state != FILE_CLOSED) {
+            reportedCount = static_cast<int>(capture_.count);
             setFilename(fi.fileName());
+            if (discardComments) {
+                packet_source_.invalidateAllColumnStrings();
+                clearSelection();
+            }
             int nextRow = prevFrame ? packets_.packetNumberToRow(prevFrame) : -1;
             if (nextRow < 0 && packets_.rowCount() > 0) {
                 nextRow = 0;
             }
             selectRow(nextRow);
+        } else {
+            closedAfterSave = true;
+            setFilename(QString());
+            clearSelection();
+            packet_source_.clear();
         }
         emit totalCountChanged();
         syncVisibleCount();
@@ -545,14 +579,18 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
         app_->settings()->recordRecentFile(resolvedPath);
     }
     const QString successMsg =
-        isDisplayedExport ? QStringLiteral("Exported %1 displayed packets to %2").arg(exportedCount).arg(fi.fileName())
-                          : QStringLiteral("Saved %1 packets to %2").arg(capture_.count).arg(fi.fileName());
+        isDisplayedExport
+            ? QStringLiteral("Exported %1 displayed packets to %2").arg(reportedCount).arg(fi.fileName())
+            : (closedAfterSave ? QStringLiteral("Saved %1 packets to %2 (capture closed during rescan)")
+                                     .arg(reportedCount)
+                                     .arg(fi.fileName())
+                               : QStringLiteral("Saved %1 packets to %2").arg(reportedCount).arg(fi.fileName()));
     report(successMsg);
     SaveCaptureResult res;
     res.ok = true;
     res.exists = false;
     res.path = resolvedPath;
-    res.count = isDisplayedExport ? exportedCount : static_cast<int>(capture_.count);
+    res.count = reportedCount;
     res.message = successMsg;
     return res;
 }
@@ -672,8 +710,9 @@ void CaptureSession::selectRowInternal(int row)
     const bool wasBusy = busy_;
     setBusy(true);
     if (frame) {
-        // Detach protocol tree before cf_select_packet() frees the previous epan_dissect_t.
+        // Detach protocol tree and byte views before cf_select_packet() frees the previous epan_dissect_t.
         protocol_.setRootNode(nullptr, nullptr);
+        packetBytes_.clear();
         cf_select_packet(&capture_, frame);
         if (capture_.current_frame == frame && capture_.edt) {
             selectedRow_ = row;
@@ -694,7 +733,7 @@ void CaptureSession::selectRowInternal(int row)
 
 bool CaptureSession::applyFilter(const QString &filter)
 {
-    if (busy_ || capture_.state == FILE_CLOSED) {
+    if (!isInitialized() || busy_) {
         return false;
     }
     QByteArray expression = filter.toUtf8();
@@ -706,6 +745,25 @@ bool CaptureSession::applyFilter(const QString &filter)
         return false;
     }
     dfilter_free(compiled);
+
+    if (capture_.state == FILE_CLOSED) {
+        const auto stagedResult = cf_filter_packets(&capture_, expression.data(), false);
+        if (stagedResult != CF_OK) {
+            return false;
+        }
+        if (filter_ != filter) {
+            filter_ = filter;
+            emit filterChanged();
+        }
+        if (!filter.trimmed().isEmpty() && app_) {
+            app_->settings()->recordFilterHistory(filter);
+        }
+        if (!liveCapture_.isActiveOrStopping()) {
+            report(filter.trimmed().isEmpty() ? QStringLiteral("Display filter cleared")
+                                              : QStringLiteral("Display filter staged: %1").arg(filter));
+        }
+        return true;
+    }
     const unsigned selected = capture_.current_frame ? capture_.current_frame->num : 0;
     setBusy(true);
     clearSelection();
@@ -883,7 +941,7 @@ FollowExportResult CaptureSession::exportFollowStream(const QString &savePath, b
 
 QModelIndex CaptureSession::findFieldAtOffset(int offset) const
 {
-    if (offset < 0 || !capture_.edt || !capture_.edt->tree) {
+    if (busy_ || offset < 0 || !capture_.edt || !capture_.edt->tree) {
         return QModelIndex();
     }
     tvbuff_t *targetTvb = packetBytes_.activeTvb();
@@ -905,7 +963,7 @@ QModelIndex CaptureSession::findFieldAtOffset(int offset) const
 
 QModelIndex CaptureSession::selectByteAt(int offset)
 {
-    if (offset < 0 || offset >= packetBytes_.byteCount()) {
+    if (busy_ || offset < 0 || offset >= packetBytes_.byteCount()) {
         return QModelIndex();
     }
 
@@ -1011,16 +1069,21 @@ void CaptureSession::sortByColumn(int column)
     if (busy_ || capture_.state == FILE_CLOSED || column < 0 || column >= packets_.columnCount()) {
         return;
     }
+    if (liveCapture_.isActiveOrStopping()) {
+        report(QStringLiteral("Stop live capture before sorting packets"));
+        return;
+    }
     const Qt::SortOrder nextOrder =
         (sortColumn_ == column && sortOrder_ == Qt::AscendingOrder) ? Qt::DescendingOrder : Qt::AscendingOrder;
 
     const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    sortDidStart_ = false;
     lastOpCancelled_ = false;
     setBusy(true);
     packets_.sort(column, nextOrder);
     setBusy(false);
 
-    if (lastOpCancelled_) {
+    if (!sortDidStart_ || lastOpCancelled_) {
         return;
     }
 
@@ -1072,16 +1135,21 @@ void CaptureSession::resetSort()
     if (busy_ || capture_.state == FILE_CLOSED) {
         return;
     }
+    if (liveCapture_.isActiveOrStopping()) {
+        report(QStringLiteral("Stop live capture before sorting packets"));
+        return;
+    }
     if (sortColumn_ == -1) {
         return;
     }
     const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
+    sortDidStart_ = false;
     lastOpCancelled_ = false;
     setBusy(true);
     packets_.sort(0, Qt::AscendingOrder);
     setBusy(false);
 
-    if (lastOpCancelled_) {
+    if (!sortDidStart_ || lastOpCancelled_) {
         return;
     }
 

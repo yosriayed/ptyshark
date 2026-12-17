@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QModelIndex>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -14,6 +15,8 @@
 #include "app/app_context.h"
 #include "core/capture_session.h"
 #include "file.h"
+#include <epan/column.h>
+#include <epan/prefs.h>
 #include <ui/progress_dlg.h>
 
 #ifndef PTYSHARK_TEST_CAPTURES_DIR
@@ -286,6 +289,15 @@ private slots:
         QCOMPARE(session_->totalCount(), 0);
         QCOMPARE(session_->visibleCount(), 0);
         QVERIFY(session_->filename().isEmpty());
+
+        // Pre-capture display filter staging (CLI `-i <iface> -Y <filter>` / empty session):
+        // invalid syntax fails with diagnostic status, valid filter stages cleanly while FILE_CLOSED.
+        QVERIFY(!session_->applyFilter(QStringLiteral("ip == (")));
+        QVERIFY(!session_->status().isEmpty());
+        QVERIFY(session_->applyFilter(QStringLiteral("udp")));
+        QCOMPARE(session_->filter(), QStringLiteral("udp"));
+        QVERIFY(session_->clearFilter());
+        QVERIFY(session_->filter().isEmpty());
     }
 
     void testInterfaceListModelContract()
@@ -338,6 +350,26 @@ private slots:
         QCOMPARE(session_->totalCount(), 2);
         QVERIFY(session_->open(savedAllPath));
         QCOMPARE(session_->totalCount(), 4);
+
+        // Unsaved temporary capture: DisplayedPackets export preserves hasUnsavedData,
+        // whereas AllPackets save reloads into the target file and clears hasUnsavedData.
+        const QString tempLivePath = outDir.filePath(QStringLiteral("temp_live.pcap"));
+        QVERIFY(QFile::copy(capturePath(QStringLiteral("dhcp.pcap")), tempLivePath));
+        QVERIFY(session_->open(tempLivePath));
+        session_->capture()->is_tempfile = true;
+        QVERIFY(session_->hasUnsavedData());
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number <= 2")));
+        const SaveCaptureResult tempDisplayed = session_->saveCapture(
+            outDir.filePath(QStringLiteral("temp_displayed.pcapng")), Ptyshark::SaveScope::DisplayedPackets, false);
+        QVERIFY2(tempDisplayed.ok, qPrintable(tempDisplayed.error));
+        QCOMPARE(tempDisplayed.count, 2);
+        QVERIFY(session_->hasUnsavedData());
+
+        const SaveCaptureResult tempAll = session_->saveCapture(outDir.filePath(QStringLiteral("temp_saved.pcapng")),
+                                                                Ptyshark::SaveScope::AllPackets, false);
+        QVERIFY2(tempAll.ok, qPrintable(tempAll.error));
+        QCOMPARE(tempAll.count, 4);
+        QVERIFY(!session_->hasUnsavedData());
 
         QVERIFY(!app_->settings()->recentFiles().isEmpty());
         session_->close();
@@ -396,6 +428,25 @@ private slots:
 
         // Display filter history recorded
         QVERIFY(app_->settings()->filterHistory().contains(QStringLiteral("frame.number == 1 || frame.number == 4")));
+
+        // Cancelling an active search while a packet is selected must report "Search cancelled"
+        // and return false rather than falsely reporting a match on the starting frame.
+        QVERIFY(session_->clearFilter());
+        session_->selectRow(0);
+        QCOMPARE(session_->selectedFrame(), 1);
+        QMetaObject::Connection cancelConn =
+            connect(session_.get(), &CaptureSession::progressChanged, session_.get(), [this]() {
+                if (session_->progressActive() && session_->progressCancellable()) {
+                    session_->cancelOperation();
+                }
+            });
+        const bool cancelledFound =
+            search->findWithOptions(QStringLiteral("frame.number == 999"), Ptyshark::FindMode::DisplayFilter,
+                                    Ptyshark::FindScope::PacketDetails, false, true);
+        disconnect(cancelConn);
+        QVERIFY(!cancelledFound);
+        QVERIFY(!search->lastMatchFound());
+        QCOMPARE(session_->status(), QStringLiteral("Search cancelled"));
 
         session_->close();
     }
@@ -542,6 +593,27 @@ private slots:
         QCOMPARE(session_->sortColumn(), 0);
         session_->cycleSortColumn();
         QCOMPARE(session_->sortColumn(), 1);
+        session_->resetSort();
+        QCOMPARE(session_->sortColumn(), -1);
+
+        // When PacketListProxyModel refuses to sort a dissection-backed text column
+        // (> gui_packet_list_cached_rows_max visible rows), sortColumn must remain -1
+        // and the refusal diagnostic must not be clobbered by "Sorted by ...".
+        const unsigned savedMaxCached = prefs.gui_packet_list_cached_rows_max;
+        prefs.gui_packet_list_cached_rows_max = 1;
+        const auto restorePrefs =
+            qScopeGuard([savedMaxCached] { prefs.gui_packet_list_cached_rows_max = savedMaxCached; });
+        int infoCol = -1;
+        for (int c = 0; c < session_->packets()->columnCount(); ++c) {
+            if (get_column_format(c) == COL_INFO) {
+                infoCol = c;
+                break;
+            }
+        }
+        QVERIFY(infoCol >= 0);
+        session_->sortByColumn(infoCol);
+        QCOMPARE(session_->sortColumn(), -1);
+        QVERIFY(!session_->status().startsWith(QStringLiteral("Sorted by")));
 
         session_->close();
         QCOMPARE(session_->sortColumn(), -1);
