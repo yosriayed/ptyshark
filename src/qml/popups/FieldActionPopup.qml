@@ -152,7 +152,7 @@ Popup {
 
     anchors.centerIn: parent
     width: Math.min(parent ? Math.max(44, parent.width - 6) : 64, 68)
-    height: Math.min(parent ? Math.max(10, parent.height - 4) : 18, root.menuItems.length + 6)
+    height: Math.min(parent ? Math.max(9, parent.height - 4) : 17, root.menuItems.length + 5)
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnOutsideClick
@@ -180,84 +180,79 @@ Popup {
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
             anchors.fill: parent
 
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Text {
-                    Layout.fillWidth: true
-                    clip: true
-                    text: qsTr("Field Actions")
-                    textFormat: Text.PlainText
-                    color: Theme.title
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    text: qsTr("[Esc] Close")
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
+
+                    Text {
+                        Layout.fillWidth: true
+                        clip: true
+                        text: qsTr("Field Actions")
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
+
+                    Text {
+                        text: qsTr("[Esc] Close")
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                    }
                 }
             }
 
-            Text {
-                id: topDivider
+            // Expression preview strip
+            Item {
+                id: exprStrip
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: titleBar.bottom
                 }
                 height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
 
-            // Expression preview
-            Text {
-                id: exprPreview
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: topDivider.bottom
-                    leftMargin: 2
-                    rightMargin: 2
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.barBg
                 }
-                height: 1
-                clip: true
-                text: root.fieldFilterExpr.length > 0 ? root.fieldFilterExpr : root.fieldLabel
-                textFormat: Text.PlainText
-                color: Theme.accentCyan
-                bold: true
-            }
 
-            Text {
-                id: previewDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: exprPreview.bottom
+                Text {
+                    id: exprPreview
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    clip: true
+                    text: root.fieldFilterExpr.length > 0 ? root.fieldFilterExpr : root.fieldLabel
+                    textFormat: Text.PlainText
+                    color: Theme.accentCyan
+                    bold: true
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
             }
 
             ListView {
@@ -266,7 +261,8 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: previewDivider.bottom
+                    top: exprStrip.bottom
+                    topMargin: 1
                     bottom: parent.bottom
                 }
                 clip: true

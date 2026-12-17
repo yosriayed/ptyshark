@@ -5,13 +5,22 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Box {
+Item {
     id: root
 
     required property PacketSearchController search
     property bool isOpen: false
 
     readonly property bool isInputActive: root.isOpen && findInput.activeFocus
+    readonly property color accentColor: !root.search.lastMatchFound && root.search.hasLastSearch ? Theme.accentRed : Theme.borderFocus
+    readonly property string modeBadgeText: {
+        const modeName = root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Ptyshark.FindMode.String ? qsTr("String") : qsTr("Hex"));
+        if (root.search.mode === Ptyshark.FindMode.String) {
+            const scopeName = root.search.scope === Ptyshark.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Ptyshark.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"));
+            return "[" + modeName + ":" + scopeName + (root.search.caseSensitive ? " Aa]" : "]");
+        }
+        return "[" + modeName + "]";
+    }
 
     signal closed
 
@@ -35,35 +44,40 @@ Box {
     }
 
     visible: root.isOpen
-    implicitHeight: visible ? 3 : 0
-    active: root.isOpen
-    borderColor: !root.search.lastMatchFound && root.search.hasLastSearch ? Theme.accentRed : Theme.borderFocus
-    heading: qsTr("Find Packet")
-    headingColor: Theme.accentCyan
-    badge: {
-        const modeName = root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Ptyshark.FindMode.String ? qsTr("String") : qsTr("Hex"));
-        if (root.search.mode === Ptyshark.FindMode.String) {
-            const scopeName = root.search.scope === Ptyshark.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Ptyshark.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"));
-            return "[" + modeName + ":" + scopeName + (root.search.caseSensitive ? " Aa]" : "]");
-        }
-        return "[" + modeName + "]";
+    implicitHeight: visible ? 1 : 0
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.barBg
     }
-    badgeColor: Theme.accentAmber
-    trailingTitle: qsTr("[Enter] Next  [⇧Enter] Prev  [Alt+M] Mode  [Esc] Close")
-    trailingTitleColor: Theme.textDim
+
+    Text {
+        anchors {
+            left: parent.left
+            top: parent.top
+        }
+        text: "▌"
+        textFormat: Text.PlainText
+        color: root.accentColor
+    }
 
     RowLayout {
         anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
+            fill: parent
             leftMargin: 1
             rightMargin: 1
         }
-        height: 1
         spacing: 1
 
-        // Mode toggle pill
+        Text {
+            Layout.minimumWidth: implicitWidth
+            text: qsTr("Find Packet")
+            textFormat: Text.PlainText
+            color: Theme.accentCyan
+            bold: true
+        }
+
+        // Combined mode/scope/case toggle pill
         Item {
             implicitWidth: modeText.implicitWidth + 2
             implicitHeight: 1
@@ -77,7 +91,7 @@ Box {
             Text {
                 id: modeText
                 anchors.centerIn: parent
-                text: root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Filter") : (root.search.mode === Ptyshark.FindMode.String ? qsTr("String") : qsTr("Hex"))
+                text: root.modeBadgeText
                 textFormat: Text.PlainText
                 color: Theme.selectedFg
                 bold: true
@@ -91,25 +105,20 @@ Box {
             }
         }
 
-        // Scope pill (String mode only)
+        // Quick scope click target (String mode, wide enough)
         Item {
-            visible: root.search.mode === Ptyshark.FindMode.String
-            implicitWidth: scopeText.implicitWidth + 2
+            visible: root.search.mode === Ptyshark.FindMode.String && root.width >= 96
+            implicitWidth: scopeText.implicitWidth
             implicitHeight: 1
             Layout.minimumWidth: visible ? implicitWidth : 0
             Layout.preferredHeight: 1
 
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.bg
-            }
             Text {
                 id: scopeText
                 anchors.centerIn: parent
-                text: "[" + (root.search.scope === Ptyshark.FindScope.PacketDetails ? qsTr("Details") : (root.search.scope === Ptyshark.FindScope.PacketList ? qsTr("List") : qsTr("Bytes"))) + "]"
+                text: qsTr("Alt+S")
                 textFormat: Text.PlainText
-                color: Theme.accentCyan
-                bold: true
+                color: Theme.textDim
             }
             MouseArea {
                 anchors.fill: parent
@@ -120,10 +129,10 @@ Box {
             }
         }
 
-        // Case-sensitivity pill (String mode only)
+        // Quick case-sensitivity toggle (String mode, wide enough)
         Item {
-            visible: root.search.mode === Ptyshark.FindMode.String
-            implicitWidth: caseText.implicitWidth + 2
+            visible: root.search.mode === Ptyshark.FindMode.String && root.width >= 96
+            implicitWidth: caseText.implicitWidth
             implicitHeight: 1
             Layout.minimumWidth: visible ? implicitWidth : 0
             Layout.preferredHeight: 1
@@ -154,7 +163,7 @@ Box {
             Layout.preferredHeight: 1
             color: Theme.title
             cursorVisible: true
-            placeholderText: root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Display filter expression (e.g. tcp.flags.syn == 1)") : (root.search.mode === Ptyshark.FindMode.HexBytes ? qsTr("Hex bytes (e.g. 47 45 54 or 47:45:54)") : qsTr("Search text…"))
+            placeholderText: root.search.mode === Ptyshark.FindMode.DisplayFilter ? qsTr("Display filter (e.g. tcp.flags.syn == 1)") : (root.search.mode === Ptyshark.FindMode.HexBytes ? qsTr("Hex bytes (e.g. 47 45 54)") : qsTr("Search text…"))
 
             Keys.onPressed: event => {
                 const alt = (event.modifiers & Qt.AltModifier) !== 0;
@@ -179,6 +188,13 @@ Box {
                     event.accepted = true;
                 }
             }
+        }
+
+        Text {
+            visible: root.width >= 104
+            text: qsTr("[Alt+M] Mode")
+            textFormat: Text.PlainText
+            color: Theme.textDim
         }
 
         Text {

@@ -19,6 +19,7 @@
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
 #include "views/activity_sparkline.h"
+#include "views/dim_scrim.h"
 #include "views/packet_bytes_view.h"
 #include "core/ptyshark_types.h"
 
@@ -40,6 +41,16 @@ class TestableActivitySparkline : public ActivitySparkline
 {
 public:
     using ActivitySparkline::ActivitySparkline;
+    void renderInto(qmltui::TextGridBuffer &buf, int x, int y, const qmltui::ClipRect &clip) const
+    {
+        paint(buf, x, y, clip);
+    }
+};
+
+class TestableDimScrim : public DimScrim
+{
+public:
+    using DimScrim::DimScrim;
     void renderInto(qmltui::TextGridBuffer &buf, int x, int y, const qmltui::ClipRect &clip) const
     {
         paint(buf, x, y, clip);
@@ -394,6 +405,54 @@ private slots:
         QCOMPARE(buf.cellAt(2, 0).fgColor, lowCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).bgColor, qmltui::Color::DefaultTag);
+    }
+
+    void testDimScrimPaint()
+    {
+        TestableDimScrim scrim;
+        scrim.setWidth(3);
+        scrim.setHeight(2);
+
+        qmltui::TextGridBuffer buf;
+        QVERIFY(buf.resize(5, 3));
+
+        const uint32_t rgbBg = qmltui::Color::fromString(QStringLiteral("#50a0f0")).paintedArgb32();
+        const uint32_t ansiBg = qmltui::Color::fromAnsiIndex(4).argb32();
+        const uint32_t fg = qmltui::Color::fromString(QStringLiteral("#e6edf3")).paintedArgb32();
+
+        // Cell (0,0) outside scrim stays untouched; (1,0) RGB bg + Bold+Underline;
+        // (2,0) ANSI bg + Bold; (3,0) default bg + Bold; (1,1) clipped out.
+        buf.setGrapheme(0, 0, QByteArrayView("A"), 1, fg, rgbBg, qmltui::TextAttribute::Bold);
+        buf.setGrapheme(1, 0, QByteArrayView("B"), 1, fg, rgbBg,
+                        qmltui::TextAttribute::Bold | qmltui::TextAttribute::Underline);
+        buf.setGrapheme(2, 0, QByteArrayView("C"), 1, fg, ansiBg, qmltui::TextAttribute::Bold);
+        buf.setGrapheme(3, 0, QByteArrayView("D"), 1, fg, qmltui::Color::DefaultTag, qmltui::TextAttribute::Bold);
+        buf.setGrapheme(1, 1, QByteArrayView("E"), 1, fg, rgbBg, qmltui::TextAttribute::Bold);
+
+        scrim.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 3, 1});
+
+        // Outside scrim bounds
+        QCOMPARE(buf.cellAt(0, 0).bgColor, rgbBg);
+        QCOMPARE(buf.cellAt(0, 0).attributes, qmltui::TextAttribute::Bold);
+
+        // Inside scrim + clip: RGB dimmed to 3/5 (#306090), Bold cleared, Underline preserved, Dim set
+        QCOMPARE(buf.cellAt(1, 0).bgColor, qmltui::Color::fromString(QStringLiteral("#306090")).paintedArgb32());
+        QCOMPARE(buf.cellAt(1, 0).attributes, qmltui::TextAttribute::Underline | qmltui::TextAttribute::Dim);
+
+        // ANSI and default backgrounds stay untouched, attributes switch from Bold to Dim
+        QCOMPARE(buf.cellAt(2, 0).bgColor, ansiBg);
+        QCOMPARE(buf.cellAt(2, 0).attributes, qmltui::TextAttribute::Dim);
+        QCOMPARE(buf.cellAt(3, 0).bgColor, qmltui::Color::DefaultTag);
+        QCOMPARE(buf.cellAt(3, 0).attributes, qmltui::TextAttribute::Dim);
+
+        // Outside clipRect stays untouched
+        QCOMPARE(buf.cellAt(1, 1).bgColor, rgbBg);
+        QCOMPARE(buf.cellAt(1, 1).attributes, qmltui::TextAttribute::Bold);
+
+        // Hidden scrim is a no-op
+        scrim.setVisible(false);
+        scrim.renderInto(buf, 0, 0, qmltui::ClipRect{0, 0, 5, 3});
+        QCOMPARE(buf.cellAt(0, 0).attributes, qmltui::TextAttribute::Bold);
     }
 
     void testFollowStreamModelIncrementalAppend()

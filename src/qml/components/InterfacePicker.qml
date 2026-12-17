@@ -90,7 +90,7 @@ Popup {
         id: dialogFrame
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
@@ -98,57 +98,53 @@ Popup {
             anchors.fill: parent
 
             // Interior title bar
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Text {
-                    text: qsTr("Select Capture Interface")
-                    textFormat: Text.PlainText
-                    color: Theme.title
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("%1 available").arg(root.interfaces.count)
-                    textFormat: Text.PlainText
-                    color: root.interfaces.count > 0 ? Theme.accentGreen : Theme.textDim
-                    clip: true
-                }
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
 
-                ActionPill {
-                    id: closeButton
-                    Layout.preferredWidth: implicitWidth
-                    Layout.minimumWidth: implicitWidth
-                    Layout.preferredHeight: 1
-                    keyText: qsTr("[Esc]")
-                    labelText: qsTr("Close")
-                    onActivated: root.close()
-                }
-            }
+                    Text {
+                        text: qsTr("Select Capture Interface")
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
 
-            // Top hairline divider
-            Text {
-                id: topDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("%1 available").arg(root.interfaces.count)
+                        textFormat: Text.PlainText
+                        color: root.interfaces.count > 0 ? Theme.accentGreen : Theme.textDim
+                        clip: true
+                    }
+
+                    ActionPill {
+                        id: closeButton
+                        Layout.preferredWidth: implicitWidth
+                        Layout.minimumWidth: implicitWidth
+                        Layout.preferredHeight: 1
+                        keyText: qsTr("[Esc]")
+                        labelText: qsTr("Close")
+                        onActivated: root.close()
+                    }
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
             }
 
             // Column headers
@@ -157,7 +153,8 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: topDivider.bottom
+                    top: titleBar.bottom
+                    topMargin: 1
                 }
                 height: 1
                 leftPadding: 2
@@ -214,112 +211,131 @@ Popup {
             }
 
             // Interior footer bar
-            RowLayout {
+            Item {
                 id: footerBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: parent.bottom
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                ActionPill {
-                    id: startButton
-                    Layout.preferredWidth: implicitWidth
-                    Layout.minimumWidth: implicitWidth
-                    Layout.preferredHeight: 1
-                    keyText: qsTr("[Enter]")
-                    labelText: qsTr("Start Capture")
-                    deferActivation: true
-                    onActivated: root.selectCurrent()
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    visible: root.interfaces.highlightedSummary.length > 0
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    text: root.interfaces.highlightedSummary
-                    textFormat: Text.PlainText
-                    color: Theme.accentGreen
-                    clip: true
-                }
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
 
-                Item {
-                    visible: root.interfaces.highlightedSummary.length === 0
-                    Layout.fillWidth: true
-                }
+                    ActionPill {
+                        id: startButton
+                        Layout.preferredWidth: implicitWidth
+                        Layout.minimumWidth: implicitWidth
+                        Layout.preferredHeight: 1
+                        keyText: qsTr("[Enter]")
+                        labelText: qsTr("Start Capture")
+                        deferActivation: true
+                        onActivated: root.selectCurrent()
+                    }
 
-                Text {
-                    text: qsTr("↑↓ Select  Type BPF")
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
-                    clip: true
+                    Text {
+                        visible: root.interfaces.highlightedSummary.length > 0
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        text: root.interfaces.highlightedSummary
+                        textFormat: Text.PlainText
+                        color: Theme.accentGreen
+                        clip: true
+                    }
+
+                    Item {
+                        visible: root.interfaces.highlightedSummary.length === 0
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        text: qsTr("↑↓ Select  Type BPF")
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                        clip: true
+                    }
                 }
             }
 
-            // Bottom hairline divider
-            Text {
-                id: bottomDivider
+            // Capture filter input row
+            Item {
+                id: cfilterRow
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: footerBar.top
                 }
                 height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
 
-            // Capture filter input row
-            RowLayout {
-                id: cfilterRow
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: bottomDivider.top
-                    leftMargin: 2
-                    rightMargin: 2
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.barBg
                 }
-                height: 1
-                spacing: 1
 
                 Text {
-                    Layout.minimumWidth: implicitWidth
-                    text: qsTr("Capture filter:")
+                    anchors {
+                        left: parent.left
+                        top: parent.top
+                    }
+                    visible: cfilterInput.activeFocus
+                    text: "▌"
                     textFormat: Text.PlainText
-                    color: Theme.title
-                    bold: true
+                    color: Theme.borderFocus
                 }
 
-                TextInput {
-                    id: cfilterInput
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    Layout.minimumWidth: 10
-                    Layout.preferredHeight: 1
-                    color: Theme.title
-                    placeholderText: qsTr("BPF expression, e.g. tcp port 80 or icmp")
-                    onAccepted: {
-                        root.selectCurrent();
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
                     }
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Up) {
-                            root.selectPrevious();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Down) {
-                            root.selectNext();
-                            event.accepted = true;
+                    spacing: 1
+
+                    Text {
+                        Layout.minimumWidth: implicitWidth
+                        text: qsTr("Capture filter:")
+                        textFormat: Text.PlainText
+                        color: Theme.title
+                        bold: true
+                    }
+
+                    TextInput {
+                        id: cfilterInput
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 10
+                        Layout.preferredHeight: 1
+                        color: Theme.title
+                        cursorVisible: true
+                        placeholderText: qsTr("BPF expression, e.g. tcp port 80 or icmp")
+                        onAccepted: {
+                            root.selectCurrent();
+                        }
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Up) {
+                                root.selectPrevious();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Down) {
+                                root.selectNext();
+                                event.accepted = true;
+                            }
                         }
                     }
                 }
             }
 
-            // Middle hairline divider above capture filter
+            // Single hairline divider above capture filter
             Text {
                 id: filterDivider
                 anchors {

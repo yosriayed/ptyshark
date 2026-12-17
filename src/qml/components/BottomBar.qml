@@ -18,6 +18,8 @@ Item {
     }
 
     required property LiveCaptureController liveCapture
+    property string activePaneId: "packets"
+    property int dataSourceCount: 1
     property string selectedStream: ""
     property bool hasFilter: false
     property bool isProgressActive: false
@@ -49,7 +51,24 @@ Item {
         return BottomBar.Mode.Normal;
     }
 
+    function fitToWidth(candidates: var, availWidth: int): var {
+        const result = [];
+        let used = 0;
+        const limit = Math.max(0, availWidth);
+        for (let i = 0; i < candidates.length; ++i) {
+            const item = candidates[i];
+            const itemW = item.key.length + (item.label.length > 0 ? (1 + item.label.length) : 0) + 2;
+            if (result.length > 0 && used + itemW > limit) {
+                continue;
+            }
+            result.push(item);
+            used += itemW;
+        }
+        return result;
+    }
+
     readonly property var actions: {
+        const avail = Math.max(0, root.width - 2);
         switch (root.mode) {
         case BottomBar.Mode.Progress:
             return root.isProgressCancellable ? [
@@ -66,7 +85,7 @@ Item {
                 }
             ];
         case BottomBar.Mode.Filter:
-            return [
+            return root.fitToWidth([
                 {
                     key: qsTr("Enter"),
                     label: qsTr("Apply Filter"),
@@ -92,9 +111,9 @@ Item {
                     label: qsTr("Cancel"),
                     action: "filterCancel"
                 }
-            ];
+            ], avail);
         case BottomBar.Mode.Find:
-            return [
+            return root.fitToWidth([
                 {
                     key: qsTr("Enter"),
                     label: qsTr("Find Next"),
@@ -115,7 +134,7 @@ Item {
                     label: qsTr("Close"),
                     action: "findClose"
                 }
-            ];
+            ], avail);
         case BottomBar.Mode.GoTo:
             return [
                 {
@@ -130,7 +149,7 @@ Item {
                 }
             ];
         case BottomBar.Mode.Resize:
-            return [
+            return root.fitToWidth([
                 {
                     key: "↑↓←→/HJKL",
                     label: qsTr("Resize Pane"),
@@ -146,32 +165,79 @@ Item {
                     label: qsTr("Done"),
                     action: "resizeDone"
                 }
-            ];
+            ], avail);
         default:
             {
-                const list = [
-                    {
+                const list = [];
+                if (root.isZoomed) {
+                    list.push({
+                        key: "Z",
+                        label: qsTr("Unzoom"),
+                        action: "zoom"
+                    });
+                }
+                if (root.activePaneId === "details") {
+                    list.push({
+                        key: "A",
+                        label: qsTr("Actions"),
+                        action: "fieldActions"
+                    });
+                    list.push({
                         key: "Y",
                         label: qsTr("Copy"),
                         action: "copy"
-                    },
-                    {
+                    });
+                    list.push({
                         key: "/",
                         label: qsTr("Filter"),
                         action: "filter"
+                    });
+                    list.push({
+                        key: "←→",
+                        label: qsTr("Fold"),
+                        action: ""
+                    });
+                } else if (root.activePaneId === "bytes") {
+                    list.push({
+                        key: "Y",
+                        label: qsTr("Copy Hex"),
+                        action: "copy"
+                    });
+                    if (root.dataSourceCount > 1) {
+                        list.push({
+                            key: "[/]",
+                            label: qsTr("Buffer"),
+                            action: "nextBuffer"
+                        });
                     }
-                ];
-                if (root.selectedStream.length > 0) {
                     list.push({
-                        key: "→",
-                        label: root.selectedStream,
-                        action: "followStream"
+                        key: "/",
+                        label: qsTr("Filter"),
+                        action: "filter"
+                    });
+                } else {
+                    list.push({
+                        key: "Y",
+                        label: qsTr("Copy"),
+                        action: "copy"
                     });
                     list.push({
-                        key: qsTr("Shift+→"),
-                        label: qsTr("Follow"),
-                        action: "followDialog"
+                        key: "/",
+                        label: qsTr("Filter"),
+                        action: "filter"
                     });
+                    if (root.selectedStream.length > 0) {
+                        list.push({
+                            key: "→",
+                            label: root.selectedStream,
+                            action: "followStream"
+                        });
+                        list.push({
+                            key: qsTr("Shift+→"),
+                            label: qsTr("Follow"),
+                            action: "followDialog"
+                        });
+                    }
                 }
                 if (root.liveCapture.capturing) {
                     list.push({
@@ -190,42 +256,46 @@ Item {
                     label: qsTr("Iface"),
                     action: "openPicker"
                 });
-                if (root.width >= LayoutMetrics.bottomBarClearWidth || root.selectedStream.length === 0 || root.hasFilter) {
+                if (root.hasFilter || root.selectedStream.length === 0 || root.width >= LayoutMetrics.bottomBarClearWidth) {
                     list.push({
                         key: "C",
                         label: qsTr("Clear"),
                         action: "clearFilter"
                     });
                 }
-                if (root.width >= LayoutMetrics.bottomBarZoomWidth || root.isZoomed) {
+                list.push({
+                    key: qsTr("Ctrl+F"),
+                    label: qsTr("Find"),
+                    action: "find"
+                });
+                if (!root.isZoomed) {
                     list.push({
                         key: "Z",
-                        label: root.isZoomed ? qsTr("Unzoom") : qsTr("Zoom"),
+                        label: qsTr("Zoom"),
                         action: "zoom"
                     });
                 }
-                if (root.width >= LayoutMetrics.bottomBarSettingsWidth) {
-                    list.push({
-                        key: "O",
-                        label: qsTr("Settings"),
-                        action: "settings"
-                    });
-                }
-                if (root.width >= LayoutMetrics.bottomBarHelpWidth) {
-                    list.push({
-                        key: "?",
-                        label: qsTr("Help"),
-                        action: "help"
-                    });
-                }
-                if (root.width >= LayoutMetrics.bottomBarQuitWidth) {
-                    list.push({
-                        key: "Q",
-                        label: qsTr("Quit"),
-                        action: "quit"
-                    });
-                }
-                return list;
+                list.push({
+                    key: "O",
+                    label: qsTr("Settings"),
+                    action: "settings"
+                });
+                list.push({
+                    key: "?",
+                    label: qsTr("Help"),
+                    action: "help"
+                });
+                list.push({
+                    key: ":",
+                    label: qsTr("Go To"),
+                    action: "goto"
+                });
+                list.push({
+                    key: "Q",
+                    label: qsTr("Quit"),
+                    action: "quit"
+                });
+                return root.fitToWidth(list, avail);
             }
         }
     }
@@ -268,7 +338,7 @@ Item {
             Text {
                 text: badge.labelText.length > 0 ? (" " + badge.labelText) : ""
                 textFormat: Text.PlainText
-                color: Theme.title
+                color: Theme.textSecondary
             }
             Text {
                 text: " "

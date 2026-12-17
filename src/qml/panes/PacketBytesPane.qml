@@ -52,6 +52,7 @@ Item {
             left: parent.left
             right: parent.right
             top: parent.top
+            leftMargin: 1
         }
         height: visible ? 1 : 0
         visible: root.packetBytes.dataSourceCount > 1 && root.height >= 2
@@ -102,11 +103,12 @@ Item {
             left: parent.left
             right: parent.right
             top: dataSourceTabs.bottom
+            leftMargin: 1
         }
         height: visible ? 1 : 0
         visible: root.height >= 1
         clip: true
-        text: bytesView.headerTextForWidth(root.width)
+        text: bytesView.headerTextForWidth(Math.max(1, root.width - 1))
         textFormat: Text.PlainText
         color: Theme.textDim
     }
@@ -120,6 +122,7 @@ Item {
             right: parent.right
             top: bytesHeader.bottom
             bottom: parent.bottom
+            leftMargin: 1
         }
         rightPadding: 1
         focusPolicy: Qt.StrongFocus

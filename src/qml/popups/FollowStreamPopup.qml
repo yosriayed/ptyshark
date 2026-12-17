@@ -479,127 +479,135 @@ Popup {
         id: dialogFrame
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
             id: innerArea
             anchors.fill: parent
 
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Row {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    spacing: 0
-                    clip: true
-
-                    Text {
-                        text: root.followModel.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.followModel.proto) : qsTr("Follow Stream")
-                        textFormat: Text.PlainText
-                        color: Theme.title
-                        bold: true
-                    }
-
-                    Text {
-                        visible: root.followModel.filter.length > 0
-                        text: " (" + root.followModel.filter + ")"
-                        textFormat: Text.PlainText
-                        color: Theme.accentCyan
-                    }
-
-                    Text {
-                        visible: root.liveCapture.capturing
-                        text: qsTr("  ● LIVE")
-                        textFormat: Text.PlainText
-                        color: Theme.accentGreen
-                        bold: true
-                    }
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                ActionPill {
-                    visible: root.showCaptureToggle
-                    keyText: "[S]"
-                    labelText: root.liveCapture.capturing ? qsTr("Stop") : qsTr("Capture")
-                    onActivated: root.toggleCapture()
-                }
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
 
-                ActionPill {
-                    keyText: qsTr("[Esc]")
-                    labelText: root.followModel.loading ? qsTr("Cancel") : (root.hasMultiSelection ? qsTr("Clear Sel") : qsTr("Close"))
-                    onActivated: {
-                        if (root.hasMultiSelection) {
-                            root.clearMultiSelection();
-                        } else {
-                            root.closeStream();
+                    Row {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        spacing: 0
+                        clip: true
+
+                        Text {
+                            text: root.followModel.proto.length > 0 ? qsTr("Follow %1 Stream").arg(root.followModel.proto) : qsTr("Follow Stream")
+                            textFormat: Text.PlainText
+                            color: Theme.title
+                            bold: true
+                        }
+
+                        Text {
+                            visible: root.followModel.filter.length > 0
+                            text: " (" + root.followModel.filter + ")"
+                            textFormat: Text.PlainText
+                            color: Theme.accentCyan
+                        }
+
+                        Text {
+                            visible: root.liveCapture.capturing
+                            text: qsTr("  ● LIVE")
+                            textFormat: Text.PlainText
+                            color: Theme.accentGreen
+                            bold: true
+                        }
+                    }
+
+                    ActionPill {
+                        visible: root.showCaptureToggle
+                        keyText: "[S]"
+                        labelText: root.liveCapture.capturing ? qsTr("Stop") : qsTr("Capture")
+                        onActivated: root.toggleCapture()
+                    }
+
+                    ActionPill {
+                        keyText: qsTr("[Esc]")
+                        labelText: root.followModel.loading ? qsTr("Cancel") : (root.hasMultiSelection ? qsTr("Clear Sel") : qsTr("Close"))
+                        onActivated: {
+                            if (root.hasMultiSelection) {
+                                root.clearMultiSelection();
+                            } else {
+                                root.closeStream();
+                            }
                         }
                     }
                 }
             }
 
-            Text {
-                id: topDivider
+            Rectangle {
+                id: headerBackdrop
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: titleBar.bottom
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
+                height: headerArea.implicitHeight
+                color: Theme.barBg
 
-            FollowStreamHeader {
-                id: headerArea
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: topDivider.bottom
-                    leftMargin: 2
-                    rightMargin: 2
-                }
-                followModel: root.followModel
-                hasMultipleProtocols: root.hasMultipleProtocols
-                nativeMouseMode: root.nativeMouseMode
-                searchBarOpen: root.searchBarOpen
-                exportBarOpen: root.exportBarOpen
-                exportOverwritePending: root.exportOverwritePending
-                exportPendingPath: root.exportPendingPath
-                onCycleProtocolRequested: root.cycleProtocol()
-                onToggleDirectionRequested: root.toggleDirection()
-                onToggleFormatRequested: root.toggleFormat()
-                onNextStreamRequested: root.nextStream()
-                onToggleMouseModeRequested: root.toggleMouseMode()
-                onSearchTextEdited: text => root.followModel.setSearchQuery(text)
-                onSearchSubmitted: (text, backwards) => {
-                    const first = root.followModel.setSearchQuery(text);
-                    if (first >= 0) {
-                        if (backwards) {
-                            root.stepSearch(false);
-                        } else {
-                            root.jumpToLine(first);
-                            root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
-                        }
-                    } else if (text.length > 0) {
-                        root.followModel.statusMessage = qsTr("No matches");
+                FollowStreamHeader {
+                    id: headerArea
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        leftMargin: 2
+                        rightMargin: 2
                     }
-                    root.closeSearch(false);
+                    followModel: root.followModel
+                    hasMultipleProtocols: root.hasMultipleProtocols
+                    nativeMouseMode: root.nativeMouseMode
+                    searchBarOpen: root.searchBarOpen
+                    exportBarOpen: root.exportBarOpen
+                    exportOverwritePending: root.exportOverwritePending
+                    exportPendingPath: root.exportPendingPath
+                    onCycleProtocolRequested: root.cycleProtocol()
+                    onToggleDirectionRequested: root.toggleDirection()
+                    onToggleFormatRequested: root.toggleFormat()
+                    onNextStreamRequested: root.nextStream()
+                    onToggleMouseModeRequested: root.toggleMouseMode()
+                    onSearchTextEdited: text => root.followModel.setSearchQuery(text)
+                    onSearchSubmitted: (text, backwards) => {
+                        const first = root.followModel.setSearchQuery(text);
+                        if (first >= 0) {
+                            if (backwards) {
+                                root.stepSearch(false);
+                            } else {
+                                root.jumpToLine(first);
+                                root.followModel.statusMessage = qsTr("Match %1/%2").arg(root.followModel.currentSearchMatch).arg(root.followModel.searchMatchCount);
+                            }
+                        } else if (text.length > 0) {
+                            root.followModel.statusMessage = qsTr("No matches");
+                        }
+                        root.closeSearch(false);
+                    }
+                    onSearchClosed: root.closeSearch(false)
+                    onExportSubmitted: (path, allowOverwrite) => root.submitExport(path, allowOverwrite)
+                    onExportClosed: root.closeExport()
                 }
-                onSearchClosed: root.closeSearch(false)
-                onExportSubmitted: (path, allowOverwrite) => root.submitExport(path, allowOverwrite)
-                onExportClosed: root.closeExport()
             }
 
             Text {
@@ -607,7 +615,7 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: headerArea.bottom
+                    top: headerBackdrop.bottom
                 }
                 height: 1
                 text: "─".repeat(Math.max(1, width))
@@ -616,47 +624,45 @@ Popup {
                 clip: true
             }
 
-            FollowStreamFooter {
+            Item {
                 id: footerBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: parent.bottom
-                    leftMargin: 2
-                    rightMargin: 2
-                }
-                followModel: root.followModel
-                hasMultiSelection: root.hasMultiSelection
-                selectionCount: root.selectionCount
-                currentIndex: streamListView.currentIndex
-                containerWidth: innerArea.width
-                onApplyFilterRequested: root.applyFilterAndClose()
-                onCopyRequested: {
-                    if (root.hasMultiSelection) {
-                        root.copySelection();
-                    } else {
-                        root.copyStream();
-                    }
-                }
-                onFindRequested: root.openSearch()
-                onExportRequested: root.openExport()
-                onLoadMoreRequested: root.loadMoreLines()
-                onJumpToPacketRequested: root.jumpToPacketForRow(streamListView.currentIndex)
-                onCopyLineRequested: root.copyCurrentLine()
-            }
-
-            Text {
-                id: bottomDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: footerBar.top
                 }
                 height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
+
+                FollowStreamFooter {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    followModel: root.followModel
+                    hasMultiSelection: root.hasMultiSelection
+                    selectionCount: root.selectionCount
+                    currentIndex: streamListView.currentIndex
+                    containerWidth: innerArea.width
+                    onApplyFilterRequested: root.applyFilterAndClose()
+                    onCopyRequested: {
+                        if (root.hasMultiSelection) {
+                            root.copySelection();
+                        } else {
+                            root.copyStream();
+                        }
+                    }
+                    onFindRequested: root.openSearch()
+                    onExportRequested: root.openExport()
+                    onLoadMoreRequested: root.loadMoreLines()
+                    onJumpToPacketRequested: root.jumpToPacketForRow(streamListView.currentIndex)
+                    onCopyLineRequested: root.copyCurrentLine()
+                }
             }
 
             ListView {
@@ -665,7 +671,8 @@ Popup {
                     left: parent.left
                     right: parent.right
                     top: bodyDivider.bottom
-                    bottom: bottomDivider.top
+                    bottom: footerBar.top
+                    bottomMargin: Theme.hasSurfaceChrome ? 0 : 1
                 }
                 rightPadding: 1
                 clip: true

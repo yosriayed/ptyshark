@@ -236,6 +236,7 @@ if(WERROR_COMMON_FLAGS)
         ${PTYSHARK_CORE_SRC}
         src/main.cpp
         src/views/activity_sparkline.cpp
+        src/views/dim_scrim.cpp
         src/views/packet_bytes_view.cpp
         PROPERTIES
         COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
@@ -332,6 +333,7 @@ qt_add_qml_module(ptyshark_core
         src/core/ptyshark_types.h
         src/core/capture_session.h
         src/views/activity_sparkline.cpp src/views/activity_sparkline.h
+        src/views/dim_scrim.cpp src/views/dim_scrim.h
         src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
         src/models/file_browser_model.h
         src/models/filter_suggestion_model.h
@@ -348,7 +350,6 @@ qt_add_qml_module(ptyshark_core
         src/qml/ShortcutRegistry.qml
         src/qml/Theme.qml
         src/qml/components/ActionPill.qml
-        src/qml/components/Box.qml
         src/qml/components/BottomBar.qml
         src/qml/components/CopyToast.qml
         src/qml/components/FilterBar.qml
@@ -356,6 +357,7 @@ qt_add_qml_module(ptyshark_core
         src/qml/components/GoToBar.qml
         src/qml/components/HeaderBar.qml
         src/qml/components/InterfacePicker.qml
+        src/qml/components/StatusBar.qml
         src/qml/panes/PacketListPane.qml
         src/qml/panes/PacketDetailsPane.qml
         src/qml/panes/PacketBytesPane.qml

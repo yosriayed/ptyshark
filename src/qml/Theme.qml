@@ -39,6 +39,11 @@ QtObject {
 
     // Color properties proxying the active theme palette
     readonly property color bg: root.activePalette.bg
+    readonly property color chromeBg: root.activePalette.chromeBg
+    readonly property color barBg: root.activePalette.barBg
+    readonly property color popupBg: root.activePalette.popupBg
+    readonly property color activeHeaderBg: root.activePalette.activeHeaderBg
+    readonly property bool hasSurfaceChrome: root.activeThemeId !== Ptyshark.ThemeId.Terminal
     readonly property color divLine: root.activePalette.divLine
     readonly property color border: root.activePalette.border
     readonly property color borderFocus: root.activePalette.borderFocus
@@ -47,6 +52,8 @@ QtObject {
     readonly property color hiFg: root.activePalette.hiFg
     readonly property color selectedBg: root.activePalette.selectedBg
     readonly property color selectedFg: root.activeThemeId === Ptyshark.ThemeId.Terminal ? root.terminalSelectedFg : root.activePalette.selectedFg
+    readonly property color inactiveSelectedBg: root.activePalette.inactiveSelectedBg
+    readonly property color inactiveSelectedFg: root.activePalette.inactiveSelectedFg
     readonly property color accentAmber: root.activePalette.accentAmber
     readonly property color accentGreen: root.activePalette.accentGreen
     readonly property color accentRed: root.activePalette.accentRed

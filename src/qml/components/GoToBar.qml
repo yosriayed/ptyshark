@@ -5,7 +5,7 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Box {
+Item {
     id: root
 
     required property PacketSearchController search
@@ -43,28 +43,42 @@ Box {
     }
 
     visible: root.isOpen
-    implicitHeight: visible ? 3 : 0
-    active: root.isOpen
-    borderColor: Theme.borderFocus
-    heading: qsTr("Go to Frame")
-    headingColor: Theme.accentCyan
-    trailingTitle: qsTr("[Enter] Jump  [Esc] Cancel")
-    trailingTitleColor: Theme.textDim
+    implicitHeight: visible ? 1 : 0
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.barBg
+    }
+
+    Text {
+        anchors {
+            left: parent.left
+            top: parent.top
+        }
+        text: "▌"
+        textFormat: Text.PlainText
+        color: Theme.borderFocus
+    }
 
     RowLayout {
         anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
+            fill: parent
             leftMargin: 1
             rightMargin: 1
         }
-        height: 1
         spacing: 1
 
         Text {
             Layout.minimumWidth: implicitWidth
-            text: qsTr("Frame #:")
+            text: qsTr("Go to Frame")
+            textFormat: Text.PlainText
+            color: Theme.accentCyan
+            bold: true
+        }
+
+        Text {
+            Layout.minimumWidth: implicitWidth
+            text: qsTr("#")
             textFormat: Text.PlainText
             color: Theme.accentAmber
             bold: true
@@ -90,6 +104,12 @@ Box {
                     event.accepted = true;
                 }
             }
+        }
+
+        Text {
+            text: qsTr("[Enter] Jump  [Esc] Cancel")
+            textFormat: Text.PlainText
+            color: Theme.textDim
         }
     }
 }

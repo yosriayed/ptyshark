@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
+import QmlTui.Controls
 import Ptyshark
 
 Item {
@@ -86,15 +87,30 @@ Item {
     visible: root.filterActive && root.popupOpen && root.suggestionModel.count > 0
     z: 10
 
-    Box {
-        id: popupBox
+    Panel {
+        id: popupFrame
         anchors.fill: parent
-        active: true
-        color: Theme.bg
-        heading: qsTr("Suggestions")
-        headingColor: Theme.accentCyan
-        badge: root.suggestionModel.count > 0 ? qsTr("[%1 matches]").arg(root.suggestionModel.count) : ""
-        badgeColor: Theme.accentGreen
+        color: Theme.popupBg
+        border.style: Border.Single
+        border.color: Theme.borderFocus
+
+        title: Row {
+            spacing: 1
+
+            Text {
+                text: qsTr("Suggestions")
+                textFormat: Text.PlainText
+                color: Theme.accentCyan
+                bold: true
+            }
+
+            Text {
+                visible: root.suggestionModel.count > 0
+                text: qsTr("[%1 matches]").arg(root.suggestionModel.count)
+                textFormat: Text.PlainText
+                color: Theme.accentGreen
+            }
+        }
 
         ListView {
             id: suggestionList
@@ -138,7 +154,7 @@ Item {
                         Layout.preferredWidth: 2
                         Layout.minimumWidth: 2
                         Layout.preferredHeight: 1
-                        text: itemDelegate.isSelected ? "▶" : " "
+                        text: itemDelegate.isSelected ? "▸" : " "
                         textFormat: Text.PlainText
                         color: itemDelegate.isSelected ? Theme.selectedFg : "transparent"
                         bold: true

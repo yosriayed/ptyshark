@@ -38,7 +38,7 @@ Popup {
 
     anchors.centerIn: parent
     width: Math.min(parent ? Math.max(44, parent.width - 6) : 64, 68)
-    height: 9
+    height: 8
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnOutsideClick
@@ -67,57 +67,54 @@ Popup {
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.accentAmber
 
         Item {
             anchors.fill: parent
 
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
 
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("Unsaved Live Capture")
-                    textFormat: Text.PlainText
-                    color: Theme.accentAmber
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
                 }
 
-                Text {
-                    text: qsTr("[Esc] Cancel")
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
-                }
-            }
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
 
-            Text {
-                id: topDivider
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Unsaved Live Capture")
+                        textFormat: Text.PlainText
+                        color: Theme.accentAmber
+                        bold: true
+                    }
+
+                    Text {
+                        text: qsTr("[Esc] Cancel")
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                    }
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
             }
 
             Column {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: topDivider.bottom
+                    top: titleBar.bottom
                     topMargin: 1
                     leftMargin: 2
                     rightMargin: 2

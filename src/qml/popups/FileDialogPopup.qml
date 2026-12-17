@@ -294,7 +294,7 @@ Popup {
         id: dialogFrame
         anchors.fill: parent
         color: Theme.bg
-        border.style: Border.Rounded
+        border.style: Border.Single
         border.color: Theme.borderFocus
 
         Item {
@@ -302,237 +302,256 @@ Popup {
             anchors.fill: parent
 
             // Title bar
-            RowLayout {
+            Item {
                 id: titleBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Row {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
+
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
                     spacing: 2
-                    clip: true
 
-                    Text {
-                        text: root.isSaveMode ? qsTr("Save / Export Capture") : qsTr("Open Capture File")
-                        textFormat: Text.PlainText
-                        color: Theme.title
-                        bold: true
-                    }
-
-                    // Open mode tabs: Browse / Recent
                     Row {
-                        visible: !root.isSaveMode
-                        spacing: 1
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        spacing: 2
+                        clip: true
 
-                        Item {
-                            implicitWidth: browseTabText.implicitWidth + 2
-                            implicitHeight: 1
-                            width: implicitWidth
-                            height: 1
+                        Text {
+                            text: root.isSaveMode ? qsTr("Save / Export Capture") : qsTr("Open Capture File")
+                            textFormat: Text.PlainText
+                            color: Theme.title
+                            bold: true
+                        }
 
-                            Rectangle {
-                                anchors.fill: parent
-                                color: !root.showingRecent ? Theme.selectedBg : "transparent"
-                            }
-                            Text {
-                                id: browseTabText
-                                anchors.centerIn: parent
-                                text: qsTr("Browse")
-                                textFormat: Text.PlainText
-                                color: !root.showingRecent ? Theme.selectedFg : Theme.textDim
-                                bold: !root.showingRecent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    if (root.showingRecent) {
-                                        root.toggleOpenTab();
+                        // Open mode tabs: Browse / Recent
+                        Row {
+                            visible: !root.isSaveMode
+                            spacing: 1
+
+                            Item {
+                                implicitWidth: browseTabText.implicitWidth + 2
+                                implicitHeight: 1
+                                width: implicitWidth
+                                height: 1
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: !root.showingRecent ? Theme.selectedBg : "transparent"
+                                }
+                                Text {
+                                    id: browseTabText
+                                    anchors.centerIn: parent
+                                    text: qsTr("Browse")
+                                    textFormat: Text.PlainText
+                                    color: !root.showingRecent ? Theme.selectedFg : Theme.textDim
+                                    bold: !root.showingRecent
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (root.showingRecent) {
+                                            root.toggleOpenTab();
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Item {
-                            implicitWidth: recentTabText.implicitWidth + 2
-                            implicitHeight: 1
-                            width: implicitWidth
-                            height: 1
+                            Item {
+                                implicitWidth: recentTabText.implicitWidth + 2
+                                implicitHeight: 1
+                                width: implicitWidth
+                                height: 1
 
-                            Rectangle {
-                                anchors.fill: parent
-                                color: root.showingRecent ? Theme.selectedBg : "transparent"
-                            }
-                            Text {
-                                id: recentTabText
-                                anchors.centerIn: parent
-                                text: qsTr("Recent (%1)").arg(root.settings.recentFiles.length)
-                                textFormat: Text.PlainText
-                                color: root.showingRecent ? Theme.selectedFg : Theme.textDim
-                                bold: root.showingRecent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    if (!root.showingRecent) {
-                                        root.toggleOpenTab();
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: root.showingRecent ? Theme.selectedBg : "transparent"
+                                }
+                                Text {
+                                    id: recentTabText
+                                    anchors.centerIn: parent
+                                    text: qsTr("Recent (%1)").arg(root.settings.recentFiles.length)
+                                    textFormat: Text.PlainText
+                                    color: root.showingRecent ? Theme.selectedFg : Theme.textDim
+                                    bold: root.showingRecent
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (!root.showingRecent) {
+                                            root.toggleOpenTab();
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                ActionPill {
-                    visible: !root.isSaveMode
-                    keyText: qsTr("[Tab]")
-                    labelText: root.showingRecent ? qsTr("Browse") : qsTr("Recent")
-                    onActivated: root.toggleOpenTab()
-                }
+                    ActionPill {
+                        visible: !root.isSaveMode
+                        keyText: qsTr("[Tab]")
+                        labelText: root.showingRecent ? qsTr("Browse") : qsTr("Recent")
+                        onActivated: root.toggleOpenTab()
+                    }
 
-                ActionPill {
-                    keyText: qsTr("[Esc]")
-                    labelText: qsTr("Cancel")
-                    onActivated: root.cancelDialog()
+                    ActionPill {
+                        keyText: qsTr("[Esc]")
+                        labelText: qsTr("Cancel")
+                        onActivated: root.cancelDialog()
+                    }
                 }
             }
 
-            Text {
-                id: topDivider
+            // Current directory strip (hidden on Recent tab)
+            Item {
+                id: dirStrip
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: titleBar.bottom
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
-
-            // Current directory strip (hidden on Recent tab)
-            RowLayout {
-                id: dirStrip
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: topDivider.bottom
-                    leftMargin: 2
-                    rightMargin: 2
-                }
                 height: visible ? 1 : 0
                 visible: !root.showingRecent
-                spacing: 1
 
-                Text {
-                    Layout.minimumWidth: implicitWidth
-                    text: qsTr("Dir:")
-                    textFormat: Text.PlainText
-                    color: Theme.accentCyan
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.barBg
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    clip: true
-                    text: root.fileBrowser.currentDir
-                    textFormat: Text.PlainText
-                    color: Theme.textSecondary
-                }
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 1
 
-                ActionPill {
-                    visible: root.fileBrowser.canGoUp
-                    keyText: "[..]"
-                    labelText: qsTr("Up")
-                    onActivated: {
-                        if (root.fileBrowser.goUp()) {
-                            root.selectedIndex = 0;
+                    Text {
+                        Layout.minimumWidth: implicitWidth
+                        text: qsTr("Dir:")
+                        textFormat: Text.PlainText
+                        color: Theme.accentCyan
+                        bold: true
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        clip: true
+                        text: root.fileBrowser.currentDir
+                        textFormat: Text.PlainText
+                        color: Theme.textSecondary
+                    }
+
+                    ActionPill {
+                        visible: root.fileBrowser.canGoUp
+                        keyText: "[..]"
+                        labelText: qsTr("Up")
+                        onActivated: {
+                            if (root.fileBrowser.goUp()) {
+                                root.selectedIndex = 0;
+                            }
                         }
                     }
                 }
             }
 
             // Save scope row (only in Save mode)
-            Row {
+            Item {
                 id: scopeStrip
                 anchors {
                     left: parent.left
                     right: parent.right
                     top: dirStrip.bottom
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: visible ? 1 : 0
                 visible: root.isSaveMode
-                spacing: 2
-                clip: true
 
-                Text {
-                    text: qsTr("Scope:")
-                    textFormat: Text.PlainText
-                    color: Theme.accentAmber
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.barBg
                 }
 
-                Item {
-                    implicitWidth: allScopeText.implicitWidth + 2
-                    implicitHeight: 1
-                    width: implicitWidth
-                    height: 1
+                Row {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 2
+                    clip: true
 
-                    Rectangle {
-                        anchors.fill: parent
-                        color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedBg : "transparent"
-                    }
                     Text {
-                        id: allScopeText
-                        anchors.centerIn: parent
-                        text: (root.saveScope === Ptyshark.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.session.totalCount)
+                        text: qsTr("Scope:")
                         textFormat: Text.PlainText
-                        color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedFg : Theme.textDim
-                        bold: root.saveScope === Ptyshark.SaveScope.AllPackets
+                        color: Theme.accentAmber
+                        bold: true
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            root.saveScope = Ptyshark.SaveScope.AllPackets;
-                            root.overwritePending = false;
+
+                    Item {
+                        implicitWidth: allScopeText.implicitWidth + 2
+                        implicitHeight: 1
+                        width: implicitWidth
+                        height: 1
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedBg : "transparent"
+                        }
+                        Text {
+                            id: allScopeText
+                            anchors.centerIn: parent
+                            text: (root.saveScope === Ptyshark.SaveScope.AllPackets ? "● " : "○ ") + qsTr("All Packets (%1)").arg(root.session.totalCount)
+                            textFormat: Text.PlainText
+                            color: root.saveScope === Ptyshark.SaveScope.AllPackets ? Theme.selectedFg : Theme.textDim
+                            bold: root.saveScope === Ptyshark.SaveScope.AllPackets
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                root.saveScope = Ptyshark.SaveScope.AllPackets;
+                                root.overwritePending = false;
+                            }
                         }
                     }
-                }
 
-                Item {
-                    implicitWidth: dispScopeText.implicitWidth + 2
-                    implicitHeight: 1
-                    width: implicitWidth
-                    height: 1
+                    Item {
+                        implicitWidth: dispScopeText.implicitWidth + 2
+                        implicitHeight: 1
+                        width: implicitWidth
+                        height: 1
 
-                    Rectangle {
-                        anchors.fill: parent
-                        color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedBg : "transparent"
-                    }
-                    Text {
-                        id: dispScopeText
-                        anchors.centerIn: parent
-                        text: (root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.session.visibleCount)
-                        textFormat: Text.PlainText
-                        color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedFg : Theme.textDim
-                        bold: root.saveScope === Ptyshark.SaveScope.DisplayedPackets
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            root.saveScope = Ptyshark.SaveScope.DisplayedPackets;
-                            root.overwritePending = false;
+                        Rectangle {
+                            anchors.fill: parent
+                            color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedBg : "transparent"
+                        }
+                        Text {
+                            id: dispScopeText
+                            anchors.centerIn: parent
+                            text: (root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? "● " : "○ ") + qsTr("Displayed Only (%1)").arg(root.session.visibleCount)
+                            textFormat: Text.PlainText
+                            color: root.saveScope === Ptyshark.SaveScope.DisplayedPackets ? Theme.selectedFg : Theme.textDim
+                            bold: root.saveScope === Ptyshark.SaveScope.DisplayedPackets
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                root.saveScope = Ptyshark.SaveScope.DisplayedPackets;
+                                root.overwritePending = false;
+                            }
                         }
                     }
                 }
@@ -554,176 +573,184 @@ Popup {
             }
 
             // Footer strip
-            RowLayout {
+            Item {
                 id: footerBar
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: parent.bottom
-                    leftMargin: 2
-                    rightMargin: 2
                 }
                 height: 1
-                spacing: 2
 
-                Row {
-                    id: footerActions
-                    Layout.minimumWidth: footerActions.implicitWidth
-                    Layout.preferredHeight: 1
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
+
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
                     spacing: 2
 
-                    ActionPill {
-                        visible: !root.overwritePending
-                        keyText: qsTr("[Enter]")
-                        labelText: root.isSaveMode ? qsTr("Save") : qsTr("Open")
-                        onActivated: {
-                            if (root.isSaveMode) {
-                                root.submitSave(false);
-                            } else {
-                                root.submitOpen();
+                    Row {
+                        id: footerActions
+                        Layout.minimumWidth: footerActions.implicitWidth
+                        Layout.preferredHeight: 1
+                        spacing: 2
+
+                        ActionPill {
+                            visible: !root.overwritePending
+                            keyText: qsTr("[Enter]")
+                            labelText: root.isSaveMode ? qsTr("Save") : qsTr("Open")
+                            onActivated: {
+                                if (root.isSaveMode) {
+                                    root.submitSave(false);
+                                } else {
+                                    root.submitOpen();
+                                }
+                            }
+                        }
+
+                        ActionPill {
+                            visible: root.isSaveMode && !root.overwritePending
+                            keyText: qsTr("[Tab]")
+                            labelText: qsTr("Scope")
+                            onActivated: root.toggleSaveScope()
+                        }
+
+                        ActionPill {
+                            visible: root.overwritePending
+                            keyText: "[Y]"
+                            labelText: qsTr("Overwrite")
+                            labelColor: Theme.accentRed
+                            labelBold: true
+                            onActivated: root.submitSave(true)
+                        }
+
+                        ActionPill {
+                            visible: root.overwritePending
+                            keyText: "[N]"
+                            labelText: qsTr("Keep Existing")
+                            onActivated: {
+                                root.overwritePending = false;
+                                root.pendingOverwritePath = "";
+                                pathInput.focus = true;
                             }
                         }
                     }
 
-                    ActionPill {
-                        visible: root.isSaveMode && !root.overwritePending
-                        keyText: qsTr("[Tab]")
-                        labelText: qsTr("Scope")
-                        onActivated: root.toggleSaveScope()
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        horizontalAlignment: Qt.AlignRight
+                        clip: true
+                        text: {
+                            if (root.overwritePending) {
+                                return qsTr("File exists — overwrite?");
+                            }
+                            if (root.errorText.length > 0) {
+                                return root.errorText;
+                            }
+                            if (root.fileBrowser.errorMessage.length > 0) {
+                                return root.fileBrowser.errorMessage;
+                            }
+                            if (root.isSaveMode) {
+                                return qsTr("Format: .pcapng (default), .pcap, .gz, .zst");
+                            }
+                            if (root.showingRecent) {
+                                const n = root.settings.recentFiles.length;
+                                return n === 1 ? qsTr("1 recent file") : qsTr("%1 recent files").arg(n);
+                            }
+                            return qsTr("%1 items").arg(root.fileBrowser.count);
+                        }
+                        textFormat: Text.PlainText
+                        color: (root.overwritePending || root.errorText.length > 0 || root.fileBrowser.errorMessage.length > 0) ? Theme.accentRed : Theme.textDim
+                        bold: root.overwritePending || root.errorText.length > 0
                     }
-
-                    ActionPill {
-                        visible: root.overwritePending
-                        keyText: "[Y]"
-                        labelText: qsTr("Overwrite")
-                        labelColor: Theme.accentRed
-                        labelBold: true
-                        onActivated: root.submitSave(true)
-                    }
-
-                    ActionPill {
-                        visible: root.overwritePending
-                        keyText: "[N]"
-                        labelText: qsTr("Keep Existing")
-                        onActivated: {
-                            root.overwritePending = false;
-                            root.pendingOverwritePath = "";
-                            pathInput.focus = true;
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    horizontalAlignment: Qt.AlignRight
-                    clip: true
-                    text: {
-                        if (root.overwritePending) {
-                            return qsTr("File exists — overwrite?");
-                        }
-                        if (root.errorText.length > 0) {
-                            return root.errorText;
-                        }
-                        if (root.fileBrowser.errorMessage.length > 0) {
-                            return root.fileBrowser.errorMessage;
-                        }
-                        if (root.isSaveMode) {
-                            return qsTr("Format: .pcapng (default), .pcap, .gz, .zst");
-                        }
-                        if (root.showingRecent) {
-                            const n = root.settings.recentFiles.length;
-                            return n === 1 ? qsTr("1 recent file") : qsTr("%1 recent files").arg(n);
-                        }
-                        return qsTr("%1 items").arg(root.fileBrowser.count);
-                    }
-                    textFormat: Text.PlainText
-                    color: (root.overwritePending || root.errorText.length > 0 || root.fileBrowser.errorMessage.length > 0) ? Theme.accentRed : Theme.textDim
-                    bold: root.overwritePending || root.errorText.length > 0
                 }
             }
 
-            Text {
-                id: bottomDivider
+            // Path / Filename input row (hidden on Recent tab)
+            Item {
+                id: inputRow
                 anchors {
                     left: parent.left
                     right: parent.right
                     bottom: footerBar.top
                 }
-                height: 1
-                text: "─".repeat(Math.max(1, width))
-                textFormat: Text.PlainText
-                color: Theme.divLine
-                clip: true
-            }
-
-            // Path / Filename input row (hidden on Recent tab)
-            RowLayout {
-                id: inputRow
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: bottomDivider.top
-                    leftMargin: 2
-                    rightMargin: 2
-                }
                 height: visible ? 1 : 0
                 visible: !root.showingRecent
-                spacing: 1
 
-                Text {
-                    Layout.minimumWidth: implicitWidth
-                    text: root.isSaveMode ? qsTr("Save as:") : qsTr("Path:")
-                    textFormat: Text.PlainText
-                    color: Theme.accentAmber
-                    bold: true
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.barBg
                 }
 
-                TextInput {
-                    id: pathInput
-                    objectName: "fileDialogInput"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    Layout.minimumWidth: 10
-                    Layout.preferredHeight: 1
-                    color: Theme.title
-                    cursorVisible: true
-                    placeholderText: root.isSaveMode ? qsTr("filename.pcapng") : qsTr("Type path or press Enter on highlighted file")
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    spacing: 1
 
-                    Keys.onPressed: event => {
-                        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
-                        if (event.key === Qt.Key_Up) {
-                            root.selectPrevious();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Down) {
-                            root.selectNext();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_PageUp) {
-                            root.pageMove(-fileLists.pageStep);
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_PageDown) {
-                            root.pageMove(fileLists.pageStep);
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                            if (!root.isSaveMode) {
-                                root.toggleOpenTab();
-                            } else {
+                    Text {
+                        Layout.minimumWidth: implicitWidth
+                        text: root.isSaveMode ? qsTr("Save as:") : qsTr("Path:")
+                        textFormat: Text.PlainText
+                        color: Theme.accentAmber
+                        bold: true
+                    }
+
+                    TextInput {
+                        id: pathInput
+                        objectName: "fileDialogInput"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 10
+                        Layout.preferredHeight: 1
+                        color: Theme.title
+                        cursorVisible: true
+                        placeholderText: root.isSaveMode ? qsTr("filename.pcapng") : qsTr("Type path or press Enter on highlighted file")
+
+                        Keys.onPressed: event => {
+                            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                            if (event.key === Qt.Key_Up) {
+                                root.selectPrevious();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Down) {
+                                root.selectNext();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_PageUp) {
+                                root.pageMove(-fileLists.pageStep);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_PageDown) {
+                                root.pageMove(fileLists.pageStep);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                                if (!root.isSaveMode) {
+                                    root.toggleOpenTab();
+                                } else {
+                                    root.toggleSaveScope();
+                                }
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_D && ctrl && root.isSaveMode) {
                                 root.toggleSaveScope();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Escape) {
+                                root.cancelDialog();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                if (root.isSaveMode) {
+                                    root.submitSave(false);
+                                } else {
+                                    root.submitOpen();
+                                }
+                                event.accepted = true;
                             }
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_D && ctrl && root.isSaveMode) {
-                            root.toggleSaveScope();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Escape) {
-                            root.cancelDialog();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            if (root.isSaveMode) {
-                                root.submitSave(false);
-                            } else {
-                                root.submitOpen();
-                            }
-                            event.accepted = true;
                         }
                     }
                 }
@@ -737,7 +764,7 @@ Popup {
                     bottom: inputRow.top
                 }
                 height: visible ? 1 : 0
-                visible: !root.showingRecent
+                visible: !root.showingRecent && !Theme.hasSurfaceChrome
                 text: "─".repeat(Math.max(1, width))
                 textFormat: Text.PlainText
                 color: Theme.divLine
@@ -749,8 +776,10 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: listTopDivider.bottom
-                    bottom: root.showingRecent ? bottomDivider.top : inputDivider.top
+                    top: root.showingRecent ? titleBar.bottom : listTopDivider.bottom
+                    topMargin: root.showingRecent ? 1 : 0
+                    bottom: root.showingRecent ? footerBar.top : inputDivider.top
+                    bottomMargin: (root.showingRecent && !Theme.hasSurfaceChrome) ? 1 : 0
                 }
                 fileBrowser: root.fileBrowser
                 settings: root.settings

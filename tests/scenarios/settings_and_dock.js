@@ -11,7 +11,7 @@ function main(app) {
     app.expectText("Settings");
     app.expectText("UI Theme");
     app.expectText("● Terminal Default");
-    app.expectNoText("DHCP Discover");
+    app.expectNoText("DHCP Request");
     const termStyled = app.styledText();
     if (termStyled.includes("#0000FFFF") || termStyled.includes("#00FFFFFF")) {
         app.fail("TerminalDefault theme leaked literal CSS RGB instead of ansi:* palette colors");
@@ -126,7 +126,7 @@ function main(app) {
     app.press("Escape");
     app.captureText("dock-tabbed.txt");
     app.press("2");
-    app.expectText("[Tree]");
+    app.expectText("Frame 1:");
     app.press("3");
     app.expectText("Offset  00 01");
     app.press("0", ["Alt"]);
