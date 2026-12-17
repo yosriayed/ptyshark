@@ -11,6 +11,8 @@ Item {
     required property CaptureSession session
     required property PacketBytesController packetBytes
     property bool syncingByte: false
+    property bool revealingField: false
+    property bool pendingRightClickAction: false
     readonly property alias treeItem: protocol
 
     signal fieldScrollRequested(int line)
@@ -27,7 +29,12 @@ Item {
     }
 
     function expandToIndex(idx: var): void {
-        protocol.expandToIndex(idx);
+        root.revealingField = true;
+        try {
+            protocol.expandToIndex(idx);
+        } finally {
+            root.revealingField = false;
+        }
     }
 
     function triggerCurrentFieldAction(): bool {
@@ -47,7 +54,7 @@ Item {
     }
 
     function updateHighlight(): void {
-        if (root.syncingByte) {
+        if (root.syncingByte || (!protocol.activeFocus && !root.revealingField)) {
             return;
         }
         const data = protocol.currentItemData;
@@ -104,8 +111,20 @@ Item {
             }
         }
 
+        onActiveFocusChanged: {
+            if (protocol.activeFocus) {
+                root.updateHighlight();
+            }
+        }
         onCurrentItemDataChanged: root.updateHighlight()
         onCurrentIndexChanged: root.updateHighlight()
+        onItemActivated: index => {
+            if (root.pendingRightClickAction) {
+                root.pendingRightClickAction = false;
+                protocol.toggleExpanded(index);
+                root.triggerCurrentFieldAction();
+            }
+        }
 
         // Explicit data list avoids overriding TreeView's default `delegate`
         // property while keeping MouseArea a child of TreeView so unhandled
@@ -115,9 +134,11 @@ Item {
                 anchors.fill: parent
                 acceptedButtons: Qt.RightButton
                 onPressed: event => {
-                    protocol.focus = true;
-                    root.triggerCurrentFieldAction();
-                    event.accepted = true;
+                    root.pendingRightClickAction = true;
+                    Qt.callLater(() => {
+                        root.pendingRightClickAction = false;
+                    });
+                    event.accepted = false;
                 }
             }
         ]

@@ -97,6 +97,31 @@ function main(app) {
     app.expectText("Packet (386 B)");
     app.captureText("multibuffer-148x46.txt");
 
+    // Verify Follow Stream active search match contrast in Wireshark Dark theme
+    app.press("O");
+    app.press("Right");
+    app.press("Down"); // Wireshark Dark
+    app.expectText("● Wireshark Dark");
+    app.press("Escape");
+
+    app.press("Right", ["Shift"]);
+    app.waitForText("Follow HTTP Stream");
+    app.waitForCondition(text => !text.includes("Loading stream"));
+    app.press("/");
+    app.typeText("HTTP");
+    app.press("Enter");
+    app.expectText("Match 1/");
+    const matchPos = app.findText("GET /test.txt HTTP/1.1");
+    if (matchPos.length === 0) {
+        app.fail("Expected active search match line in Follow HTTP Stream");
+    }
+    app.expectStyle(matchPos[0].x, matchPos[0].y, {
+        foreground: "#FFFFFFFF",
+        background: "#1F4B82FF"
+    });
+    app.press("Escape");
+    app.press("Escape");
+
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {
         app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);

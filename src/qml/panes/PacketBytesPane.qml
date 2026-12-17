@@ -125,6 +125,7 @@ Item {
             leftMargin: 1
         }
         rightPadding: 1
+        contentHeight: bytesView.implicitHeight
         focusPolicy: Qt.StrongFocus
         clip: true
 
@@ -225,6 +226,28 @@ Item {
                 const maxScroll = Math.max(0, root.packetBytes.rowCount - bytes.height);
                 bytes.contentY = Math.min(maxScroll, bytes.contentY + 1);
                 event.accepted = true;
+            }
+        }
+    }
+
+    Connections {
+        target: root.session
+        function onSelectedPacketChanged(): void {
+            if (root.packetBytes.selectedByte >= 0) {
+                root.scrollToLine(Math.floor(root.packetBytes.selectedByte / 16));
+            } else if (root.packetBytes.fieldStart >= 0 && root.packetBytes.fieldLength > 0) {
+                root.scrollToLine(Math.floor(root.packetBytes.fieldStart / 16));
+            } else {
+                bytes.contentY = 0;
+            }
+        }
+    }
+
+    Connections {
+        target: root.packetBytes
+        function onHighlightChanged(): void {
+            if (!root.syncingByte && root.packetBytes.selectedByte >= 0) {
+                root.scrollToLine(Math.floor(root.packetBytes.selectedByte / 16));
             }
         }
     }

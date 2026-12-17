@@ -117,9 +117,11 @@ Popup {
         if (row < 0 || row >= root.followModel.count) {
             return;
         }
+        const needsCenter = (row < streamListView.contentY || row >= streamListView.contentY + streamListView.height);
         root.moveCursor(row, false);
-        if (row < streamListView.contentY || row >= streamListView.contentY + streamListView.height) {
-            streamListView.contentY = Math.max(0, row - Math.floor(streamListView.height / 2));
+        if (needsCenter) {
+            const maxScroll = Math.max(0, root.followModel.count - streamListView.height);
+            streamListView.contentY = Math.min(maxScroll, Math.max(0, row - Math.floor(streamListView.height / 2)));
         }
     }
 
@@ -434,11 +436,20 @@ Popup {
                 }
                 const prevBottom = Math.max(0, previousCount - streamListView.height);
                 const wasAtBottom = (streamListView.currentIndex >= previousCount - 2) || (streamListView.contentY >= prevBottom);
+                const hadMultiSelection = root.hasMultiSelection;
+                const maxIdx = Math.max(0, newCount - 1);
                 if (wasAtBottom && newCount > previousCount) {
                     streamListView.currentIndex = newCount - 1;
                     streamListView.contentY = Math.max(0, streamListView.contentHeight - streamListView.height);
                 } else {
-                    streamListView.currentIndex = Math.min(streamListView.currentIndex, Math.max(0, newCount - 1));
+                    streamListView.currentIndex = Math.min(streamListView.currentIndex, maxIdx);
+                }
+                if (!hadMultiSelection) {
+                    root.selectionAnchor = streamListView.currentIndex;
+                    root.selectionLead = streamListView.currentIndex;
+                } else {
+                    root.selectionAnchor = Math.min(Math.max(0, root.selectionAnchor), maxIdx);
+                    root.selectionLead = Math.min(Math.max(0, root.selectionLead), maxIdx);
                 }
             } else {
                 streamListView.currentIndex = 0;
@@ -721,38 +732,52 @@ Popup {
                             clip: true
                             textFormat: Text.PlainText
                             text: lineDelegate.text
-                            color: lineDelegate.isInMultiSelection ? Theme.selectedFg : (lineDelegate.isCurrentSearchMatch ? Theme.bytesSelectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan))
+                            color: (lineDelegate.isInMultiSelection || lineDelegate.isCurrent) ? Theme.selectedFg : (lineDelegate.isCurrentSearchMatch ? Theme.bytesSelectedFg : (lineDelegate.isServer ? Theme.accentAmber : Theme.accentCyan))
                             bold: lineDelegate.isInMultiSelection || lineDelegate.isCurrent || lineDelegate.isSearchMatch
+                            underline: !lineDelegate.isInMultiSelection && !lineDelegate.isCurrent && lineDelegate.isSearchMatch && Theme.activeThemeId === Ptyshark.ThemeId.Terminal
+                            reversed: !lineDelegate.isInMultiSelection && !lineDelegate.isCurrent && lineDelegate.isCurrentSearchMatch && Theme.activeThemeId === Ptyshark.ThemeId.Terminal
                         }
                     }
+                }
+            }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
-                        onPressed: mouse => {
-                            if (mouse.modifiers & Qt.ShiftModifier) {
-                                root.extendSelection(lineDelegate.index);
-                            } else {
-                                const now = Date.now();
-                                if (root.lastClickRow === lineDelegate.index && (now - root.lastClickMs) < 400) {
-                                    root.lastClickRow = -1;
-                                    root.jumpToPacketForRow(lineDelegate.index);
-                                    return;
-                                }
-                                root.lastClickRow = lineDelegate.index;
-                                root.lastClickMs = now;
-                                root.startSelection(lineDelegate.index);
-                            }
+            MouseArea {
+                id: streamMouseArea
+                anchors {
+                    left: streamListView.left
+                    right: streamListView.right
+                    top: streamListView.top
+                    bottom: streamListView.bottom
+                    rightMargin: streamListView.rightPadding
+                }
+                visible: root.followModel.count > 0 && !root.followModel.loading
+                acceptedButtons: Qt.LeftButton
+                onPressed: mouse => {
+                    if (root.followModel.count <= 0) {
+                        return;
+                    }
+                    const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, streamListView.contentY + mouse.y));
+                    if (mouse.modifiers & Qt.ShiftModifier) {
+                        root.extendSelection(targetIdx);
+                    } else {
+                        const now = Date.now();
+                        if (root.lastClickRow === targetIdx && (now - root.lastClickMs) < 400) {
+                            root.lastClickRow = -1;
+                            root.jumpToPacketForRow(targetIdx);
+                            return;
                         }
-                        onReleased: mouse => {
-                            root.isSelecting = false;
-                        }
-                        onMouseYChanged: {
-                            if (root.isSelecting && pressed) {
-                                const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, lineDelegate.index + mouseY));
-                                root.extendSelection(targetIdx);
-                            }
-                        }
+                        root.lastClickRow = targetIdx;
+                        root.lastClickMs = now;
+                        root.startSelection(targetIdx);
+                    }
+                }
+                onReleased: mouse => {
+                    root.isSelecting = false;
+                }
+                onMouseYChanged: {
+                    if (root.isSelecting && pressed && root.followModel.count > 0) {
+                        const targetIdx = Math.max(0, Math.min(root.followModel.count - 1, streamListView.contentY + mouseY));
+                        root.extendSelection(targetIdx);
                     }
                 }
             }
