@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQml
 import QmlTui
+import QmlTui.Controls
 import Ptyshark
 
 Item {
@@ -86,69 +87,34 @@ Item {
     visible: root.filterActive && root.popupOpen && root.suggestionModel.count > 0
     z: 10
 
-    Rectangle {
+    Panel {
+        id: popupFrame
         anchors.fill: parent
-        color: Theme.bg
+        color: Theme.popupBg
+        border.style: Border.Single
+        border.color: Theme.borderFocus
 
-        // Header strip (y + 0 so first suggestion row lands cleanly at y + 1)
-        Item {
-            id: headerStrip
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-            height: 1
+        title: Row {
+            spacing: 1
 
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.chromeBg
+            Text {
+                text: qsTr("Suggestions")
+                textFormat: Text.PlainText
+                color: Theme.accentCyan
+                bold: true
             }
 
             Text {
-                anchors {
-                    left: parent.left
-                    top: parent.top
-                }
-                text: "▌"
+                visible: root.suggestionModel.count > 0
+                text: qsTr("[%1 matches]").arg(root.suggestionModel.count)
                 textFormat: Text.PlainText
-                color: Theme.borderFocus
-            }
-
-            Row {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                    leftMargin: 1
-                    rightMargin: 1
-                }
-                spacing: 1
-
-                Text {
-                    text: qsTr("Suggestions")
-                    textFormat: Text.PlainText
-                    color: Theme.accentCyan
-                    bold: true
-                }
-
-                Text {
-                    visible: root.suggestionModel.count > 0
-                    text: qsTr("[%1 matches]").arg(root.suggestionModel.count)
-                    textFormat: Text.PlainText
-                    color: Theme.accentGreen
-                }
+                color: Theme.accentGreen
             }
         }
 
         ListView {
             id: suggestionList
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: headerStrip.bottom
-                bottom: bottomRule.top
-            }
+            anchors.fill: parent
             rightPadding: 1
             clip: true
             focusPolicy: Qt.NoFocus
@@ -235,20 +201,6 @@ Item {
                     }
                 }
             }
-        }
-
-        Text {
-            id: bottomRule
-            anchors {
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
-            height: 1
-            text: "─".repeat(Math.max(1, width))
-            textFormat: Text.PlainText
-            color: Theme.borderFocus
-            clip: true
         }
     }
 }

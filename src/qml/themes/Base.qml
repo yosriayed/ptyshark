@@ -13,6 +13,7 @@ QtObject {
     property color bg: "default"
     property color chromeBg: "transparent"
     property color barBg: "transparent"
+    property color popupBg: "default"
     property color activeHeaderBg: "transparent"
     property color divLine: "transparent"
     property color border: "transparent"

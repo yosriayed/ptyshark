@@ -479,7 +479,7 @@ Terminal {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 0
                 Layout.preferredHeight: visible ? 1 : 0
-                text: "─".repeat(Math.max(1, cockpit.width))
+                text: filterSuggestions.visible ? "" : "─".repeat(Math.max(1, cockpit.width))
                 textFormat: Text.PlainText
                 color: {
                     if (findBar.visible) {
@@ -552,6 +552,28 @@ Terminal {
             }
         }
 
+        DimScrim {
+            id: filterBackdrop
+            objectName: "filterBackdrop"
+            visible: filterSuggestions.visible && !root.anyModalOpen()
+            z: 9
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                bottom: parent.bottom
+                topMargin: headerBar.height + filterBar.height
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    filterSuggestions.dismiss();
+                    filterBar.filterInputItem.focus = true;
+                }
+            }
+        }
+
         FilterSuggestionsPopup {
             id: filterSuggestions
             objectName: "filterSuggestions"
@@ -561,6 +583,8 @@ Terminal {
                 left: parent.left
                 right: parent.right
                 top: parent.top
+                leftMargin: 1
+                rightMargin: 1
                 topMargin: headerBar.height + filterBar.height
             }
             height: Math.min(Math.max(3, cockpit.height - headerBar.height - filterBar.height - 2), Math.min(9, Math.max(3, root.suggestionModel.count + 2)))

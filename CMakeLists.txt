@@ -236,6 +236,7 @@ if(WERROR_COMMON_FLAGS)
         ${PTYSHARK_CORE_SRC}
         src/main.cpp
         src/views/activity_sparkline.cpp
+        src/views/dim_scrim.cpp
         src/views/packet_bytes_view.cpp
         PROPERTIES
         COMPILE_FLAGS "${WERROR_COMMON_FLAGS}"
@@ -332,6 +333,7 @@ qt_add_qml_module(ptyshark_core
         src/core/ptyshark_types.h
         src/core/capture_session.h
         src/views/activity_sparkline.cpp src/views/activity_sparkline.h
+        src/views/dim_scrim.cpp src/views/dim_scrim.h
         src/views/packet_bytes_view.cpp src/views/packet_bytes_view.h
         src/models/file_browser_model.h
         src/models/filter_suggestion_model.h

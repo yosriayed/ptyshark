@@ -41,6 +41,7 @@ QtObject {
     readonly property color bg: root.activePalette.bg
     readonly property color chromeBg: root.activePalette.chromeBg
     readonly property color barBg: root.activePalette.barBg
+    readonly property color popupBg: root.activePalette.popupBg
     readonly property color activeHeaderBg: root.activePalette.activeHeaderBg
     readonly property bool hasSurfaceChrome: root.activeThemeId !== Ptyshark.ThemeId.Terminal
     readonly property color divLine: root.activePalette.divLine

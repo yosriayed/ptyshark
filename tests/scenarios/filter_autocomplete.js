@@ -18,8 +18,12 @@ function main(app) {
     app.captureText("autocomplete-operators.txt");
 
     // Click the first suggestion row dynamically using filterSuggestions bounds
-    // (+1 top border of Box -> first ListView row is at y + 1).
+    // (+1 top border of Panel -> first ListView row is at y + 1).
     const popupRect = app.itemRect("filterSuggestions");
+    const backdropRect = app.itemRect("filterBackdrop");
+    if (backdropRect.height <= popupRect.height) {
+        app.fail("Expected filterBackdrop to cover workspace below filterSuggestions");
+    }
     app.click(popupRect.x + 6, popupRect.y + 1);
     app.expectText("udp.port == ");
     app.typeText("67");
@@ -27,6 +31,17 @@ function main(app) {
     app.press("Enter");
     app.expectText("4 / 4 packets");
     app.press("C");
+    app.expectText("No display filter applied.");
+
+    // Clicking the dimmed backdrop outside the popup dismisses suggestions while keeping filter focus.
+    app.press("/");
+    app.typeText("udp.");
+    app.expectText("Suggestions");
+    const openRect = app.itemRect("filterSuggestions");
+    app.click(openRect.x + 6, openRect.y + openRect.height + 1);
+    app.expectNoText("Suggestions");
+    app.expectText("Enter Apply Filter");
+    app.press("Escape");
     app.expectText("No display filter applied.");
 
     const stats = app.frameStats();

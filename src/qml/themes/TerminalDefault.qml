@@ -13,6 +13,7 @@ Base {
     bg: "default"
     chromeBg: "transparent"
     barBg: "transparent"
+    popupBg: "default"
     activeHeaderBg: "transparent"
     divLine: "ansi:brightblack"
     border: "ansi:brightblack"

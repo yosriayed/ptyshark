@@ -13,6 +13,7 @@ Base {
     bg: "#ffffff"
     chromeBg: "#eaeef2"
     barBg: "#f6f8fa"
+    popupBg: "#f3f6fa"
     activeHeaderBg: "#ddf0ff"
     divLine: "#d0d7de"
     border: "#b8c4d0"
