@@ -17,6 +17,7 @@ Item {
     readonly property bool showBadge: suggestionList.width >= LayoutMetrics.suggestionsBadgeWidth
 
     signal suggestionAccepted(string text, int tokenStart, int tokenLength)
+    signal refocusRequested
 
     function syncAfterModelUpdate(forceOpen: bool): void {
         root.selectedIndex = 0;
@@ -120,6 +121,11 @@ Item {
             focusPolicy: Qt.NoFocus
             model: root.suggestionModel
             currentIndex: root.selectedIndex
+            onActiveFocusChanged: {
+                if (suggestionList.activeFocus) {
+                    root.refocusRequested();
+                }
+            }
             onCurrentIndexChanged: {
                 if (root.selectedIndex !== currentIndex) {
                     root.selectedIndex = currentIndex;

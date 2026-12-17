@@ -101,7 +101,9 @@ Terminal {
         if (anyModalOpen()) {
             return;
         }
-        filterBar.isFilterActive = false;
+        if (filterBar.isFilterActive) {
+            filterBar.closeFilter();
+        }
         workspaceDock.focusFirstVisiblePane();
     }
 
@@ -445,9 +447,16 @@ Terminal {
                 filterHistory: root.settings.filterHistory
                 suggestionsPopup: filterSuggestions
 
+                onIsFilterActiveChanged: {
+                    if (filterBar.isFilterActive) {
+                        root.closeInlineBars();
+                    }
+                }
                 onFilterAccepted: filterText => {
-                    root.session.applyFilter(filterText);
-                    root.focusFirstVisiblePane();
+                    if (root.session.applyFilter(filterText)) {
+                        filterBar.closeFilter();
+                        root.focusFirstVisiblePane();
+                    }
                 }
                 onFilterCancelled: {
                     root.focusFirstVisiblePane();
@@ -569,7 +578,7 @@ Terminal {
                 anchors.fill: parent
                 onClicked: {
                     filterSuggestions.dismiss();
-                    filterBar.filterInputItem.focus = true;
+                    filterBar.filterInputItem.forceActiveFocus();
                 }
             }
         }
@@ -590,6 +599,9 @@ Terminal {
             height: Math.min(Math.max(3, cockpit.height - headerBar.height - filterBar.height - 2), Math.min(9, Math.max(3, root.suggestionModel.count + 2)))
             onSuggestionAccepted: (text, tStart, tLen) => {
                 filterBar.applySuggestion(text, tStart, tLen);
+            }
+            onRefocusRequested: {
+                filterBar.filterInputItem.forceActiveFocus();
             }
         }
     }

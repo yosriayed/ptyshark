@@ -143,20 +143,33 @@ Item {
     }
 
     function applyCurrentFilter(): void {
+        if (root.updateQueued || debounceTimer.running) {
+            root.updateSuggestions(false);
+        }
         debounceTimer.stop();
         root.updateQueued = false;
         if (root.suggestionsPopup) {
             root.suggestionsPopup.dismiss();
         }
-        root.isFilterActive = false;
         root.filterAccepted(filterInput.text);
     }
 
     function acceptCurrentSuggestion(): void {
+        if (root.updateQueued || debounceTimer.running) {
+            root.updateSuggestions(root.pendingForceOpen);
+        }
         debounceTimer.stop();
         root.updateQueued = false;
         if (root.suggestionsPopup && root.suggestionsPopup.visible) {
             root.suggestionsPopup.acceptCurrent();
+        }
+    }
+
+    function flushPendingSuggestions(forceOpen: bool): void {
+        if (root.updateQueued || debounceTimer.running) {
+            root.updateSuggestions(forceOpen || root.pendingForceOpen);
+        } else if (forceOpen && root.suggestionsPopup && !root.suggestionsPopup.popupOpen) {
+            root.updateSuggestions(true);
         }
     }
 
@@ -289,6 +302,16 @@ Item {
             cursorVisible: true
             placeholderText: qsTr("Apply a display filter… (e.g. ip.addr == 1.2.3.4)")
 
+            onActiveFocusChanged: {
+                if (!filterInput.activeFocus && root.isFilterActive) {
+                    Qt.callLater(() => {
+                        if (!filterInput.activeFocus && root.isFilterActive) {
+                            root.closeFilter();
+                        }
+                    });
+                }
+            }
+
             onTextChanged: {
                 if (root.isFilterActive && !root.navigatingHistory) {
                     root.historyIndex = -1;
@@ -338,10 +361,24 @@ Item {
                     return;
                 }
 
-                const popupOpen = Boolean(root.suggestionsPopup && root.suggestionsPopup.visible);
+                if (event.key === Qt.Key_Tab && !ctrl && !alt) {
+                    root.flushPendingSuggestions(true);
+                    if (root.suggestionsPopup && root.suggestionsPopup.visible) {
+                        root.suggestionsPopup.acceptCurrent();
+                    }
+                    event.accepted = true;
+                    return;
+                }
 
-                // History recall on Up/Down when suggestions popup is closed OR input is empty (or already browsing history)
-                if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (!popupOpen || filterInput.text.length === 0 || root.historyIndex >= 0)) {
+                if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (root.updateQueued || debounceTimer.running)) {
+                    root.updateSuggestions(root.pendingForceOpen);
+                }
+
+                const popupOpen = Boolean(root.suggestionsPopup && root.suggestionsPopup.visible);
+                const userNavigatingPopup = popupOpen && Boolean(root.suggestionsPopup && root.suggestionsPopup.userNavigated);
+
+                // History recall on Up/Down when suggestions popup is closed OR input is empty (unless actively navigating suggestions)
+                if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (!popupOpen || root.historyIndex >= 0 || (filterInput.text.length === 0 && !userNavigatingPopup))) {
                     if (root.filterHistory.length > 0 && (event.key === Qt.Key_Up || root.historyIndex >= 0)) {
                         debounceTimer.stop();
                         if (root.browseHistory(event.key === Qt.Key_Up ? 1 : -1)) {
@@ -359,12 +396,6 @@ Item {
                     }
                     if (event.key === Qt.Key_Up) {
                         root.suggestionsPopup.selectPrevious();
-                        event.accepted = true;
-                        return;
-                    }
-                    if (event.key === Qt.Key_Tab) {
-                        debounceTimer.stop();
-                        root.suggestionsPopup.acceptCurrent();
                         event.accepted = true;
                         return;
                     }

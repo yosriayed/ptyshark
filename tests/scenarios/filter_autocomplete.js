@@ -44,6 +44,29 @@ function main(app) {
     app.press("Escape");
     app.expectText("No display filter applied.");
 
+    // Immediate Tab completion without waiting for the 75 ms debounce timer
+    app.press("/");
+    app.typeText("udp.srcp");
+    app.press("Tab");
+    app.expectText("udp.srcport ");
+    app.press("Escape");
+    app.press("Escape");
+    app.expectText("No display filter applied.");
+
+    // Empty-input Down/Up navigates suggestions without hijacking into filter history;
+    // clicking a workspace pane after suggestions dismiss cleanly closes FilterBar.
+    app.press("/");
+    app.expectText("Suggestions");
+    app.press("Down");
+    app.press("Up");
+    app.expectText("Suggestions");
+    app.expectNoText("udp.port == 67");
+    const bytesRect = app.itemRect("bytes");
+    app.click(bytesRect.x + 8, bytesRect.y + 1);
+    app.expectNoText("Suggestions");
+    app.expectText("Enter Apply Filter");
+    app.click(bytesRect.x + 8, bytesRect.y + 1);
+    app.expectText("No display filter applied.");
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {
         app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);
