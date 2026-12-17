@@ -346,12 +346,12 @@ Terminal {
         } else if (((event.key === Qt.Key_S && !ctrl) || (event.key === Qt.Key_E && ctrl)) && !textActive) {
             if (root.liveCapture.capturing) {
                 root.liveCapture.stopCapture();
-            } else if (root.liveCapture.stopping) {
-                // Stop already in progress.
-            } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
-                root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
-            } else {
-                root.requestGuardedAction("picker", qsTr("starting a new capture"));
+            } else if (!root.liveCapture.stopping) {
+                if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
+                    root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
+                } else {
+                    root.requestGuardedAction("picker", qsTr("starting a new capture"));
+                }
             }
         } else if (event.key === Qt.Key_I && !ctrl && !textActive) {
             root.requestGuardedAction("picker", qsTr("switching capture interface"));
