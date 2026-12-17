@@ -38,6 +38,7 @@ constexpr std::array<QByteArrayView, 9> kBarGlyphs = {
 
 ActivitySparkline::ActivitySparkline(QObject *parent) : qmltui::Item(parent)
 {
+    setItemFlag(ItemFlag::BoundedSelfPaint, true);
     setImplicitWidth(kDefaultSparklineWidth);
     setImplicitHeight(1);
 }
@@ -194,7 +195,7 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
         const int barIdx = static_cast<int>(std::clamp<qint64>((static_cast<qint64>(v) * 8) / maxVal, 1, 8));
 
         uint32_t fg = kDefaultColor;
-        if (selected_ && selectedColor_.isValid()) {
+        if (selected_ && selectedColor_.isValid() && !selectedColor_.isTransparent() && !selectedColor_.isDefault()) {
             fg = selectedColor_.paintedArgb32();
         } else if (v < kRateLowThreshold) {
             fg = lowFg;

@@ -29,12 +29,12 @@ inline constexpr int kWideHeaderMinWidth = 70;
 
 inline int rowCountForBytes(int byteCount)
 {
-    return (byteCount > 0) ? ((byteCount + kBytesPerRow - 1) / kBytesPerRow) : 0;
+    return (byteCount > 0) ? (((byteCount - 1) / kBytesPerRow) + 1) : 0;
 }
 
 inline int byteOffsetAt(int col, int row, int byteCount)
 {
-    if (row < 0 || byteCount <= 0) {
+    if (row < 0 || byteCount <= 0 || row >= rowCountForBytes(byteCount)) {
         return -1;
     }
     int byteInRow = -1;
@@ -46,8 +46,8 @@ inline int byteOffsetAt(int col, int row, int byteCount)
     if (byteInRow < 0 || byteInRow >= kBytesPerRow) {
         return -1;
     }
-    const int offset = row * kBytesPerRow + byteInRow;
-    return (offset >= 0 && offset < byteCount) ? offset : -1;
+    const qint64 offset = static_cast<qint64>(row) * kBytesPerRow + byteInRow;
+    return (offset >= 0 && offset < byteCount) ? static_cast<int>(offset) : -1;
 }
 
 inline QString headerText(int availableWidth)

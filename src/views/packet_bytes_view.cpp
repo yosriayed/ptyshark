@@ -16,6 +16,7 @@ constexpr char kHexChars[] = "0123456789abcdef";
 
 PacketBytesView::PacketBytesView(QObject *parent) : qmltui::Item(parent)
 {
+    setItemFlag(ItemFlag::BoundedSelfPaint, true);
     setImplicitWidth(PacketBytesLayout::kRowWidth);
     setImplicitHeight(0);
 }
@@ -115,7 +116,7 @@ QString PacketBytesView::headerTextForWidth(int availableWidth) const
 
 void PacketBytesView::paint(qmltui::TextGridBuffer &buffer, int absX, int absY, const qmltui::ClipRect &clipRect) const
 {
-    if (!visible() || !source_) {
+    if (!visible() || !source_ || width() <= 0 || height() <= 0) {
         return;
     }
     const QByteArray &bytes = source_->rawBytes();
@@ -125,36 +126,42 @@ void PacketBytesView::paint(qmltui::TextGridBuffer &buffer, int absX, int absY, 
     }
 
     const int totalRows = PacketBytesLayout::rowCountForBytes(byteCount);
+    const int itemRight = absX + (std::min)(width(), PacketBytesLayout::kRowWidth);
+    const int itemBottom = absY + (std::min)(height(), totalRows);
     const int visLeft = (std::max)({clipRect.x, absX, 0});
-    const int visRight = (std::min)({clipRect.x + clipRect.width, absX + PacketBytesLayout::kRowWidth, buffer.width()});
+    const int visRight = (std::min)({clipRect.x + clipRect.width, itemRight, buffer.width()});
     const int visTop = (std::max)({clipRect.y, absY, 0});
-    const int visBottom = (std::min)({clipRect.y + clipRect.height, absY + totalRows, buffer.height()});
+    const int visBottom = (std::min)({clipRect.y + clipRect.height, itemBottom, buffer.height()});
     if (visLeft >= visRight || visTop >= visBottom) {
         return;
     }
 
+    const auto hasExplicitColor = [](const qmltui::Color &c) {
+        return c.isValid() && !c.isTransparent() && !c.isDefault();
+    };
+
     const auto *data = reinterpret_cast<const unsigned char *>(bytes.constData());
     const int fieldStart = source_->fieldStart();
-    const int fieldEnd = (fieldStart >= 0 && source_->fieldLength() > 0) ? (fieldStart + source_->fieldLength()) : -1;
+    const qint64 fieldEnd = (fieldStart >= 0 && source_->fieldLength() > 0)
+                                ? (static_cast<qint64>(fieldStart) + static_cast<qint64>(source_->fieldLength()))
+                                : -1;
     const int selectedByte = source_->selectedByte();
 
-    const uint32_t offsetFg = offsetColor_.isValid() ? offsetColor_.paintedArgb32() : qmltui::Color::DefaultTag;
-    const qmltui::TextAttribute offsetAttrs =
-        (!offsetColor_.isValid() || offsetColor_.isDefault() || offsetColor_.isTransparent())
-            ? qmltui::TextAttribute::Dim
-            : qmltui::TextAttribute::None;
+    const bool hasOffsetFg = hasExplicitColor(offsetColor_);
+    const uint32_t offsetFg = hasOffsetFg ? offsetColor_.paintedArgb32() : qmltui::Color::DefaultTag;
+    const qmltui::TextAttribute offsetAttrs = hasOffsetFg ? qmltui::TextAttribute::None : qmltui::TextAttribute::Dim;
 
-    const uint32_t plainFg = textColor_.isValid() ? textColor_.paintedArgb32() : qmltui::Color::DefaultTag;
+    const uint32_t plainFg = hasExplicitColor(textColor_) ? textColor_.paintedArgb32() : qmltui::Color::DefaultTag;
     constexpr uint32_t kTransparentBg = qmltui::Color::DefaultTag;
 
-    const bool hasFieldBg = fieldBg_.isValid() && !fieldBg_.isTransparent() && !fieldBg_.isDefault();
-    const uint32_t fFg = fieldFg_.isValid() ? fieldFg_.paintedArgb32() : plainFg;
+    const bool hasFieldBg = hasExplicitColor(fieldBg_);
+    const uint32_t fFg = hasExplicitColor(fieldFg_) ? fieldFg_.paintedArgb32() : plainFg;
     const uint32_t fBg = hasFieldBg ? fieldBg_.paintedArgb32() : kTransparentBg;
     const qmltui::TextAttribute fAttrs =
         hasFieldBg ? qmltui::TextAttribute::Bold : (qmltui::TextAttribute::Bold | qmltui::TextAttribute::Underline);
 
-    const bool hasByteBg = byteBg_.isValid() && !byteBg_.isTransparent() && !byteBg_.isDefault();
-    const uint32_t bFg = byteFg_.isValid() ? byteFg_.paintedArgb32() : plainFg;
+    const bool hasByteBg = hasExplicitColor(byteBg_);
+    const uint32_t bFg = hasExplicitColor(byteFg_) ? byteFg_.paintedArgb32() : plainFg;
     const uint32_t bBg = hasByteBg ? byteBg_.paintedArgb32() : kTransparentBg;
     const qmltui::TextAttribute bAttrs =
         hasByteBg ? qmltui::TextAttribute::Bold : (qmltui::TextAttribute::Bold | qmltui::TextAttribute::Reversed);
@@ -173,9 +180,11 @@ void PacketBytesView::paint(qmltui::TextGridBuffer &buffer, int absX, int absY, 
         const int baseOffset = row * PacketBytesLayout::kBytesPerRow;
 
         char offsetBuf[12];
-        std::snprintf(offsetBuf, sizeof(offsetBuf), "%06x", baseOffset);
+        const int formattedLen = std::snprintf(offsetBuf, sizeof(offsetBuf), "%06x", static_cast<unsigned>(baseOffset));
+        const int digitStart =
+            (formattedLen > PacketBytesLayout::kOffsetDigits) ? (formattedLen - PacketBytesLayout::kOffsetDigits) : 0;
         for (int i = 0; i < PacketBytesLayout::kOffsetDigits; ++i) {
-            putChar(absX + i, y, offsetBuf[i], offsetFg, kTransparentBg, offsetAttrs);
+            putChar(absX + i, y, offsetBuf[digitStart + i], offsetFg, kTransparentBg, offsetAttrs);
         }
         putChar(absX + 6, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
         putChar(absX + 7, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
@@ -213,6 +222,7 @@ void PacketBytesView::paint(qmltui::TextGridBuffer &buffer, int absX, int absY, 
                 putChar(hexX, y, ' ', plainFg, kTransparentBg, qmltui::TextAttribute::None);
                 putChar(hexX + 1, y, ' ', plainFg, kTransparentBg, qmltui::TextAttribute::None);
                 putChar(hexX + 2, y, ' ', plainFg, kTransparentBg, qmltui::TextAttribute::None);
+                putChar(asciiX, y, ' ', plainFg, kTransparentBg, qmltui::TextAttribute::None);
             }
         }
         putChar(absX + PacketBytesLayout::kHexColEnd, y, ' ', plainFg, kTransparentBg, qmltui::TextAttribute::None);

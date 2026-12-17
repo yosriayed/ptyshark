@@ -170,8 +170,9 @@ void PacketBytesController::selectField(int start, int length, int dataSourceInd
     fieldStart_ = start;
     fieldLength_ = length;
     bool byteCleared = false;
+    const qint64 fieldEnd = static_cast<qint64>(start) + static_cast<qint64>(length);
     if (selectedByte_ >= 0 &&
-        (sourceChanged || start < 0 || length <= 0 || selectedByte_ < start || selectedByte_ >= start + length)) {
+        (sourceChanged || start < 0 || length <= 0 || selectedByte_ < start || selectedByte_ >= fieldEnd)) {
         selectedByte_ = -1;
         byteCleared = true;
     }

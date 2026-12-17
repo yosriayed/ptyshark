@@ -133,10 +133,13 @@ private slots:
         QCOMPARE(PacketBytesLayout::byteOffsetAt(57, 0, 32), 0);
         QCOMPARE(PacketBytesLayout::byteOffsetAt(72, 0, 32), 15);
         QCOMPARE(PacketBytesLayout::byteOffsetAt(73, 0, 32), -1);
-        // Second row and out-of-range
+        // Second row, overflow protection, and out-of-range
         QCOMPARE(PacketBytesLayout::byteOffsetAt(8, 1, 32), 16);
         QCOMPARE(PacketBytesLayout::byteOffsetAt(8, 2, 32), -1);
         QCOMPARE(PacketBytesLayout::byteOffsetAt(8, -1, 32), -1);
+        QCOMPARE(PacketBytesLayout::byteOffsetAt(8, (std::numeric_limits<int>::max)() / 4, 32), -1);
+        QCOMPARE(PacketBytesLayout::rowCountForBytes((std::numeric_limits<int>::max)()),
+                 (((std::numeric_limits<int>::max)() - 1) / 16) + 1);
     }
 
     void testPacketBytesControllerCoalescing()
@@ -169,6 +172,12 @@ private slots:
         ctrl.selectField(4, 2);
         QCOMPARE(ctrl.selectedByte(), -1);
         QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("01 02"));
+
+        // Oversized wire length (start + length > INT_MAX) must not overflow signed int.
+        ctrl.selectByteAndField(5, 4, (std::numeric_limits<int>::max)());
+        QCOMPARE(ctrl.selectedByte(), 5);
+        ctrl.selectField(4, (std::numeric_limits<int>::max)());
+        QCOMPARE(ctrl.selectedByte(), 5);
 
         ctrl.clear();
         QCOMPARE(ctrl.byteCount(), 0);
@@ -373,6 +382,14 @@ private slots:
         view.setByteBg(qmltui::Color::transparent());
         buf.clear();
         view.renderInto(buf, 0, -4, qmltui::ClipRect{0, 0, PacketBytesLayout::kRowWidth, 4});
+        // Transparent/default highlight foregrounds fall back to plain textColor instead of DefaultTag.
+        const uint32_t expectedPlainFg = qmltui::Color::fromString(QStringLiteral("#e6edf3")).paintedArgb32();
+        view.setFieldFg(qmltui::Color::transparent());
+        view.setByteFg(qmltui::Color());
+        buf.clear();
+        view.renderInto(buf, 0, -4, qmltui::ClipRect{0, 0, PacketBytesLayout::kRowWidth, 4});
+        QCOMPARE(buf.cellAt(8, 0).fgColor, expectedPlainFg);
+        QCOMPARE(buf.cellAt(11, 0).fgColor, expectedPlainFg);
         QVERIFY((buf.cellAt(8, 0).attributes & qmltui::TextAttribute::Underline) != qmltui::TextAttribute::None);
         QVERIFY((buf.cellAt(11, 0).attributes & qmltui::TextAttribute::Reversed) != qmltui::TextAttribute::None);
     }
@@ -405,6 +422,14 @@ private slots:
         QCOMPARE(buf.cellAt(2, 0).fgColor, lowCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).bgColor, qmltui::Color::DefaultTag);
+
+        // Selecting a sparkline with default/transparent selectedColor preserves tier colors.
+        spark.setSelected(true);
+        spark.setSelectedColor(qmltui::Color::transparent());
+        buf.clear();
+        spark.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 5, 1});
+        QCOMPARE(buf.cellAt(2, 0).fgColor, lowCol.paintedArgb32());
+        QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
     }
 
     void testDimScrimPaint()
@@ -575,7 +600,7 @@ private slots:
             store.recordFilterHistory(QStringLiteral("tcp"));
             store.recordFilterHistory(QStringLiteral("dns"));
             store.recordFilterHistory(QStringLiteral("tcp")); // deduplicated to front
-            QCOMPARE(store.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
+            QCOMPARE_EQ(store.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
 
             const QString f1 = dir.filePath(QStringLiteral("a.pcapng"));
             const QString f2 = dir.filePath(QStringLiteral("b.pcap"));
@@ -591,7 +616,7 @@ private slots:
             SettingsStore reloaded;
             reloaded.setSettingsPathOverride(iniPath);
             reloaded.load();
-            QCOMPARE(reloaded.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
+            QCOMPARE_EQ(reloaded.filterHistory(), QStringList({QStringLiteral("tcp"), QStringLiteral("dns")}));
             QCOMPARE(reloaded.recentFiles().size(), 2);
             QVERIFY(reloaded.recentFiles().first().endsWith(QStringLiteral("a.pcapng")));
         }
@@ -603,14 +628,13 @@ private slots:
         QVERIFY(dir.isValid());
         QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("subdir")));
 
-        auto touch = [&](const QString &name) {
+        auto touch = [&](const QString &name) -> bool {
             QFile f(dir.filePath(name));
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("test", 4);
+            return f.open(QIODevice::WriteOnly) && f.write("test", 4) == 4;
         };
-        touch(QStringLiteral("notes.txt"));
-        touch(QStringLiteral("capture.pcapng"));
-        touch(QStringLiteral("archive.pcap.gz"));
+        QVERIFY(touch(QStringLiteral("notes.txt")));
+        QVERIFY(touch(QStringLiteral("capture.pcapng")));
+        QVERIFY(touch(QStringLiteral("archive.pcap.gz")));
 
         FileBrowserModel model;
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
