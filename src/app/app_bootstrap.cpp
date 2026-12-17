@@ -216,33 +216,41 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
         QObject glibMainloopParent;
         GLibMainloopOnQEventLoop::setup(&glibMainloopParent);
         QQmlApplicationEngine engine;
-        bool addedLocalQmlPath = false;
-        {
-            const QString bundledQmlDir = QDir::cleanPath(QDir(appDir).filePath(QStringLiteral("../qml")));
-            if (QDir(bundledQmlDir).exists(QStringLiteral("QmlTui/qmldir"))) {
-                engine.addImportPath(bundledQmlDir);
-                addedLocalQmlPath = true;
+        QStringList addedQmlDirs;
+        bool hasQmlTuiPath = false;
+        bool hasDockPath = false;
+        const auto considerQmlRoot = [&](const QString &candidateDir) {
+            const QString cleaned = QDir::cleanPath(candidateDir);
+            const QDir dir(cleaned);
+            if (!dir.exists()) {
+                return;
             }
-        }
+            const bool providesQmlTui = !hasQmlTuiPath && dir.exists(QStringLiteral("QmlTui/qmldir"));
+            const bool providesDock = !hasDockPath && dir.exists(QStringLiteral("QmlTui/Dock/qmldir"));
+            if (!providesQmlTui && !providesDock) {
+                return;
+            }
+            if (!addedQmlDirs.contains(cleaned)) {
+                engine.addImportPath(cleaned);
+                addedQmlDirs.append(cleaned);
+            }
+            if (providesQmlTui) {
+                hasQmlTuiPath = true;
+            }
+            if (providesDock) {
+                hasDockPath = true;
+            }
+        };
+
+        considerQmlRoot(QDir(appDir).filePath(QStringLiteral("../qml")));
 #ifdef PTYSHARK_INSTALLED_QML_REL_PATH
-        if (!addedLocalQmlPath) {
-            const QString installedQmlDir =
-                QDir::cleanPath(QDir(appDir).filePath(QStringLiteral(PTYSHARK_INSTALLED_QML_REL_PATH)));
-            if (QDir(installedQmlDir).exists()) {
-                engine.addImportPath(installedQmlDir);
-                addedLocalQmlPath = true;
-            }
-        }
+        considerQmlRoot(QDir(appDir).filePath(QStringLiteral(PTYSHARK_INSTALLED_QML_REL_PATH)));
 #endif
 #ifdef PTYSHARK_QML_IMPORT_PATH
-        if (!addedLocalQmlPath && QDir(QStringLiteral(PTYSHARK_QML_IMPORT_PATH)).exists()) {
-            engine.addImportPath(QStringLiteral(PTYSHARK_QML_IMPORT_PATH));
-        }
+        considerQmlRoot(QStringLiteral(PTYSHARK_QML_IMPORT_PATH));
 #endif
 #ifdef PTYSHARK_DOCK_QML_IMPORT_PATH
-        if (!addedLocalQmlPath && QDir(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH)).exists()) {
-            engine.addImportPath(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH));
-        }
+        considerQmlRoot(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH));
 #endif
         engine.setInitialProperties({{QStringLiteral("app"), QVariant::fromValue(&appContext)}});
         engine.loadFromModule(QStringLiteral("Ptyshark"), QStringLiteral("Main"));

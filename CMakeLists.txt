@@ -35,6 +35,7 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Qml)
 qt_standard_project_setup(REQUIRES 6.8)
+include(GNUInstallDirs)
 
 option(ENABLE_PTYSHARK_TESTS "Enable ptyshark automated tests" ON)
 option(PTYSHARK_ENABLE_COVERAGE "Instrument ptyshark targets for Clang source-based code coverage" OFF)
@@ -100,9 +101,15 @@ if(NOT _ptyshark_default_dock_ref)
     set(_ptyshark_default_dock_ref "main")
 endif()
 
+set(_ptyshark_fc_exclude_args)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.28")
+    set(_ptyshark_fc_exclude_args EXCLUDE_FROM_ALL)
+endif()
+
 set(QMLTUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(QMLTUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(QMLTUI_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+set(QMLTUI_INSTALL OFF CACHE BOOL "" FORCE)
 set(QMLTUI_ENABLE_IMAGE OFF CACHE BOOL "" FORCE)
 set(QMLTUI_ENABLE_PRIVATE_QT OFF CACHE BOOL "" FORCE)
 set(QMLTUI_ENABLE_RUNNER ${ENABLE_PTYSHARK_TESTS} CACHE BOOL "" FORCE)
@@ -128,6 +135,7 @@ else()
         GIT_REPOSITORY ${QMLTUI_GIT_REPOSITORY}
         GIT_TAG        ${QMLTUI_GIT_TAG}
         GIT_SHALLOW    ${_qmltui_git_shallow}
+        ${_ptyshark_fc_exclude_args}
     )
     FetchContent_MakeAvailable(qmltui)
 endif()
@@ -157,6 +165,7 @@ else()
         GIT_REPOSITORY ${QMLTUI_DOCK_GIT_REPOSITORY}
         GIT_TAG        ${QMLTUI_DOCK_GIT_TAG}
         GIT_SHALLOW    ${_qmltui_dock_git_shallow}
+        ${_ptyshark_fc_exclude_args}
     )
     FetchContent_MakeAvailable(qmltui_dock)
 endif()
@@ -171,15 +180,19 @@ endfunction()
 
 function(_ptyshark_configure_rpath target_name)
     if(UNIX AND NOT APPLE)
+        set(_install_rpath "\$ORIGIN;\$ORIGIN/../${CMAKE_INSTALL_LIBDIR};\$ORIGIN/../lib")
+        list(REMOVE_DUPLICATES _install_rpath)
         target_link_options(${target_name} PRIVATE "-Wl,--disable-new-dtags")
         set_target_properties(${target_name} PROPERTIES
             BUILD_RPATH "${PTYSHARK_WS_RUNTIME_DIR};\$ORIGIN;\$ORIGIN/../lib"
-            INSTALL_RPATH "\$ORIGIN;\$ORIGIN/../lib"
+            INSTALL_RPATH "${_install_rpath}"
         )
     elseif(APPLE)
+        set(_install_rpath "@executable_path;@executable_path/../${CMAKE_INSTALL_LIBDIR};@executable_path/../lib;@executable_path/../Frameworks")
+        list(REMOVE_DUPLICATES _install_rpath)
         set_target_properties(${target_name} PROPERTIES
             BUILD_RPATH "${PTYSHARK_WS_RUNTIME_DIR};@executable_path;@executable_path/../lib"
-            INSTALL_RPATH "@executable_path;@executable_path/../lib;@executable_path/../Frameworks"
+            INSTALL_RPATH "${_install_rpath}"
         )
     endif()
 endfunction()
@@ -411,13 +424,16 @@ elseif(qmltui_is_imported AND QT_QML_OUTPUT_DIRECTORY)
     )
 endif()
 if(DEFINED QMLTUI_INSTALL_QMLDIR AND QMLTUI_INSTALL_QMLDIR)
-    file(RELATIVE_PATH _tui_installed_qml_rel
-        "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-        "${CMAKE_INSTALL_PREFIX}/${QMLTUI_INSTALL_QMLDIR}")
-    target_compile_definitions(ptyshark_core PUBLIC
-        PTYSHARK_INSTALLED_QML_REL_PATH="${_tui_installed_qml_rel}"
-    )
+    set(_ptyshark_install_qmldir "${QMLTUI_INSTALL_QMLDIR}")
+else()
+    set(_ptyshark_install_qmldir "${CMAKE_INSTALL_LIBDIR}/qml")
 endif()
+file(RELATIVE_PATH _tui_installed_qml_rel
+    "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
+    "${CMAKE_INSTALL_PREFIX}/${_ptyshark_install_qmldir}")
+target_compile_definitions(ptyshark_core PUBLIC
+    PTYSHARK_INSTALLED_QML_REL_PATH="${_tui_installed_qml_rel}"
+)
 if(WIN32)
     target_compile_definitions(ptyshark_core PUBLIC NOMINMAX)
 endif()
@@ -476,6 +492,108 @@ _ptyshark_configure_rpath(ptyshark)
 
 install(TARGETS ptyshark RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+if(PTYSHARK_WS_DUMPCAP_FILE)
+    install(PROGRAMS "${PTYSHARK_WS_DUMPCAP_FILE}"
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+        OPTIONAL
+    )
+endif()
+
+if(PTYSHARK_WS_RUNTIME_DIR)
+    if(WIN32)
+        install(DIRECTORY "${PTYSHARK_WS_RUNTIME_DIR}/"
+            DESTINATION ${CMAKE_INSTALL_BINDIR}
+            FILES_MATCHING PATTERN "*.dll"
+        )
+    elseif(APPLE)
+        install(DIRECTORY "${PTYSHARK_WS_RUNTIME_DIR}/"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            FILES_MATCHING
+                PATTERN "libwireshark*.dylib"
+                PATTERN "libwiretap*.dylib"
+                PATTERN "libwsutil*.dylib"
+        )
+    else()
+        install(DIRECTORY "${PTYSHARK_WS_RUNTIME_DIR}/"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            FILES_MATCHING
+                PATTERN "libwireshark.so*"
+                PATTERN "libwiretap.so*"
+                PATTERN "libwsutil.so*"
+        )
+    endif()
+endif()
+
+if(PTYSHARK_WS_DATA_DIR AND IS_DIRECTORY "${PTYSHARK_WS_DATA_DIR}")
+    if(WIN32)
+        set(_ptyshark_install_ws_datadir "${CMAKE_INSTALL_BINDIR}")
+    else()
+        set(_ptyshark_install_ws_datadir "${CMAKE_INSTALL_DATADIR}/wireshark")
+    endif()
+    foreach(_ws_data_entry IN ITEMS
+        coloring_rules.jsonc colorfilters wka cfilters dfilters dmacros
+        smi_modules ipmap.html diameter dtds json profiles protobuf
+        qualcomm radius tpncp trdp wimaxasncp
+    )
+        if(IS_DIRECTORY "${PTYSHARK_WS_DATA_DIR}/${_ws_data_entry}")
+            install(DIRECTORY "${PTYSHARK_WS_DATA_DIR}/${_ws_data_entry}"
+                DESTINATION "${_ptyshark_install_ws_datadir}"
+            )
+        elseif(EXISTS "${PTYSHARK_WS_DATA_DIR}/${_ws_data_entry}")
+            install(FILES "${PTYSHARK_WS_DATA_DIR}/${_ws_data_entry}"
+                DESTINATION "${_ptyshark_install_ws_datadir}"
+            )
+        endif()
+    endforeach()
+endif()
+
+if(NOT qmltui_is_imported)
+    if(BUILD_SHARED_LIBS)
+        foreach(_qmltui_lib IN ITEMS QmlTuiCore QmlTuiControls)
+            if(TARGET ${_qmltui_lib})
+                install(TARGETS ${_qmltui_lib}
+                    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+                    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                )
+            endif()
+        endforeach()
+    endif()
+    if(QT_QML_OUTPUT_DIRECTORY)
+        install(DIRECTORY "${QT_QML_OUTPUT_DIRECTORY}/QmlTui"
+            DESTINATION "${_ptyshark_install_qmldir}"
+            FILES_MATCHING
+                PATTERN "qmldir"
+                PATTERN "*.qml"
+                PATTERN "*.qmltypes"
+                PATTERN "*.so*"
+                PATTERN "*.dylib"
+                PATTERN "*.dll"
+                PATTERN "Dock" EXCLUDE
+        )
+    endif()
+endif()
+
+if(NOT qmltui_dock_is_imported)
+    if(BUILD_SHARED_LIBS AND TARGET QmlTuiDock)
+        install(TARGETS QmlTuiDock
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        )
+    endif()
+    if(QT_QML_OUTPUT_DIRECTORY)
+        install(DIRECTORY "${QT_QML_OUTPUT_DIRECTORY}/QmlTui/Dock"
+            DESTINATION "${_ptyshark_install_qmldir}/QmlTui"
+            FILES_MATCHING
+                PATTERN "qmldir"
+                PATTERN "*.qml"
+                PATTERN "*.qmltypes"
+                PATTERN "*.so*"
+                PATTERN "*.dylib"
+                PATTERN "*.dll"
+        )
+    endif()
+endif()
+
 if(WIN32)
     set(_tui_windeployqt "${QT_WINDEPLOYQT_EXECUTABLE}")
     if(NOT _tui_windeployqt AND TARGET Qt6::qmake)
@@ -499,14 +617,21 @@ if(WIN32)
                 "$<TARGET_FILE:ptyshark>"
             COMMENT "Deploying Qt QML runtime for ptyshark"
         )
-        install(CODE "execute_process(COMMAND
-            \"${_tui_windeployqt}\"
-            --no-compiler-runtime
-            --no-translations
-            --no-opengl-sw
-            --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/src/qml\"
-            \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/ptyshark.exe\")"
-        )
+        install(CODE "
+            set(_dest_exe \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/ptyshark.exe\")
+            execute_process(
+                COMMAND \"${_tui_windeployqt}\"
+                    --no-compiler-runtime
+                    --no-translations
+                    --no-opengl-sw
+                    --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}/src/qml\"
+                    \"\${_dest_exe}\"
+                RESULT_VARIABLE _windeployqt_rc
+            )
+            if(NOT _windeployqt_rc EQUAL 0)
+                message(FATAL_ERROR \"windeployqt failed with exit code \${_windeployqt_rc} for \${_dest_exe}\")
+            endif()
+        ")
     endif()
 endif()
 
