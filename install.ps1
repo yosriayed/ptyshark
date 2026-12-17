@@ -15,12 +15,81 @@ param(
 $ErrorActionPreference = "Stop"
 $Repo = if ($env:PTYSHARK_REPO) { $env:PTYSHARK_REPO } else { "yosriayed/ptyshark" }
 
-if ($Uninstall) {
-    Write-Host "Removing $InstallDir..."
-    if (Test-Path $InstallDir) {
-        Remove-Item -Recurse -Force $InstallDir
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+    throw "InstallDir must not be empty."
+}
+$InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+$RootPath = [System.IO.Path]::GetPathRoot($InstallDir)
+if ($InstallDir.Length -gt $RootPath.Length) {
+    $InstallDir = $InstallDir.TrimEnd('\', '/')
+}
+if ($InstallDir -ieq $RootPath.TrimEnd('\', '/') -or $InstallDir -ieq $RootPath) {
+    throw "Refusing unsafe InstallDir '$InstallDir' (cannot be a drive or UNC root)."
+}
+
+$ForbiddenDirs = @(
+    $env:SystemRoot,
+    $env:ProgramFiles,
+    ${env:ProgramFiles(x86)},
+    $env:ProgramData,
+    $env:USERPROFILE,
+    $env:LOCALAPPDATA,
+    $env:APPDATA,
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs" } else { $null })
+) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object {
+    [System.IO.Path]::GetFullPath($_).TrimEnd('\', '/')
+}
+if ($ForbiddenDirs -contains $InstallDir) {
+    throw "Refusing unsafe shared directory '$InstallDir'. Pass a dedicated subdirectory such as '$env:LOCALAPPDATA\Programs\ptyshark'."
+}
+
+function Get-RawUserPath {
+    $regKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $false)
+    if (-not $regKey) { return "" }
+    try {
+        $val = $regKey.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        return $(if ($null -ne $val) { [string]$val } else { "" })
+    } finally {
+        $regKey.Dispose()
     }
-    Write-Host "ptyshark uninstalled. You may remove '$InstallDir' from your user PATH if desired."
+}
+
+function Set-RawUserPath([string]$NewPath) {
+    $regKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+    if (-not $regKey) {
+        $regKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+    }
+    try {
+        $regKey.SetValue("Path", $NewPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+    } finally {
+        $regKey.Dispose()
+    }
+}
+
+if ($Uninstall) {
+    if (Test-Path -LiteralPath $InstallDir) {
+        $hasRootExe = Test-Path -LiteralPath (Join-Path $InstallDir "ptyshark.exe")
+        $hasBinExe = Test-Path -LiteralPath (Join-Path $InstallDir "bin\ptyshark.exe")
+        if (-not $hasRootExe -and -not $hasBinExe) {
+            throw "Refusing to remove '$InstallDir': does not look like a ptyshark installation (missing ptyshark.exe)."
+        }
+        Write-Host "Removing $InstallDir..."
+        Remove-Item -LiteralPath $InstallDir -Recurse -Force
+    }
+    $InstallBinDir = Join-Path $InstallDir "bin"
+    $rawPath = Get-RawUserPath
+    if ($rawPath) {
+        $parts = @($rawPath -split ';' | Where-Object { $_ -ne "" })
+        $filtered = @($parts | Where-Object {
+            $norm = $_.Trim().TrimEnd('\', '/')
+            ($norm -ine $InstallDir) -and ($norm -ine $InstallBinDir)
+        })
+        if ($filtered.Count -ne $parts.Count) {
+            Set-RawUserPath ($filtered -join ';')
+            Write-Host "Removed ptyshark from user PATH."
+        }
+    }
+    Write-Host "ptyshark uninstalled."
     exit 0
 }
 
@@ -29,10 +98,10 @@ New-Item -ItemType Directory -Path $TmpDir | Out-Null
 
 try {
     if ($FromFile) {
-        if (-not (Test-Path $FromFile)) {
+        if (-not (Test-Path -LiteralPath $FromFile)) {
             throw "Local bundle not found: $FromFile"
         }
-        $ZipPath = $FromFile
+        $ZipPath = (Resolve-Path -LiteralPath $FromFile).Path
         Write-Host "Installing ptyshark from local bundle: $ZipPath"
     } else {
         if ($Version -eq "latest") {
@@ -48,19 +117,20 @@ try {
         try {
             Invoke-WebRequest -Uri "$BaseUrl/$ArchiveName" -OutFile $ZipPath
         } catch {
-            throw "Prebuilt Windows release archive '$ArchiveName' is not available for $Version. Please build from source: https://github.com/$Repo#building-from-source-out-of-tree"
+            throw "Prebuilt Windows release archive '$ArchiveName' is not available for $Version. Please build from source: https://github.com/$Repo#building-from-source"
         }
 
         if (-not $InsecureSkipVerify) {
             Write-Host "Verifying SHA-256 checksum..."
             $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
             Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath
-            $line = Select-String -Path $SumsPath -Pattern ("(?:\s|^)" + [regex]::Escape($ArchiveName) + "$") | Select-Object -First 1
-            if (-not $line) {
+            $pattern = "^\s*([0-9a-fA-F]{64})\s+\*?" + [regex]::Escape($ArchiveName) + "\s*$"
+            $matchInfo = Select-String -Path $SumsPath -Pattern $pattern | Select-Object -First 1
+            if (-not $matchInfo) {
                 throw "No SHA-256 entry found for $ArchiveName in SHA256SUMS.txt (pass -InsecureSkipVerify to bypass)"
             }
-            $expected = ($line.Line -split '\s+')[0].ToLowerInvariant()
-            $actual = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $expected = $matchInfo.Matches[0].Groups[1].Value.ToLowerInvariant()
+            $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) {
                 throw "SHA-256 mismatch for $ArchiveName (expected $expected, got $actual)"
             }
@@ -71,44 +141,59 @@ try {
     }
 
     $ExtractDir = Join-Path $TmpDir "extract"
-    Expand-Archive -Path $ZipPath -DestinationPath $ExtractDir -Force
+    Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
 
-    $BundleRoot = $ExtractDir
-    if (-not (Test-Path (Join-Path $BundleRoot "ptyshark.exe"))) {
-        $sub = Get-ChildItem -Path $ExtractDir -Directory | Select-Object -First 1
-        if ($sub -and (Test-Path (Join-Path $sub.FullName "ptyshark.exe"))) {
-            $BundleRoot = $sub.FullName
+    $BundleRoot = $null
+    $UseBinSubdir = $false
+    if (Test-Path -LiteralPath (Join-Path $ExtractDir "bin\ptyshark.exe")) {
+        $BundleRoot = $ExtractDir
+        $UseBinSubdir = $true
+    } elseif (Test-Path -LiteralPath (Join-Path $ExtractDir "ptyshark.exe")) {
+        $BundleRoot = $ExtractDir
+    } else {
+        foreach ($sub in (Get-ChildItem -LiteralPath $ExtractDir -Directory)) {
+            if (Test-Path -LiteralPath (Join-Path $sub.FullName "bin\ptyshark.exe")) {
+                $BundleRoot = $sub.FullName
+                $UseBinSubdir = $true
+                break
+            }
+            if (Test-Path -LiteralPath (Join-Path $sub.FullName "ptyshark.exe")) {
+                $BundleRoot = $sub.FullName
+                break
+            }
         }
     }
-    if (-not (Test-Path (Join-Path $BundleRoot "ptyshark.exe"))) {
-        throw "Archive did not contain ptyshark.exe"
+    if (-not $BundleRoot) {
+        throw "Archive did not contain ptyshark.exe (or bin\ptyshark.exe)"
     }
 
     $ParentDir = Split-Path -Parent $InstallDir
+    $BaseName = Split-Path -Leaf $InstallDir
     New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
-    $StageTarget = "$InstallDir.new.$PID"
-    if (Test-Path $StageTarget) {
-        Remove-Item -Recurse -Force $StageTarget
+    $StageTarget = Join-Path $ParentDir (".$BaseName.new.$PID")
+    if (Test-Path -LiteralPath $StageTarget) {
+        Remove-Item -LiteralPath $StageTarget -Recurse -Force
     }
-    Move-Item -Path $BundleRoot -Destination $StageTarget
-    if (Test-Path $InstallDir) {
-        Remove-Item -Recurse -Force $InstallDir
+    Move-Item -LiteralPath $BundleRoot -Destination $StageTarget
+    if (Test-Path -LiteralPath $InstallDir) {
+        Remove-Item -LiteralPath $InstallDir -Recurse -Force
     }
-    Move-Item -Path $StageTarget -Destination $InstallDir
+    Move-Item -LiteralPath $StageTarget -Destination $InstallDir
 
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    if (-not $userPath) { $userPath = "" }
-    $parts = $userPath -split ';' | Where-Object { $_ -ne "" }
-    if ($parts -notcontains $InstallDir) {
-        [Environment]::SetEnvironmentVariable("Path", ($parts + $InstallDir) -join ';', "User")
-        Write-Host "Added $InstallDir to user PATH (restart your terminal to pick it up)."
+    $PathEntry = if ($UseBinSubdir) { Join-Path $InstallDir "bin" } else { $InstallDir }
+    $rawPath = Get-RawUserPath
+    $parts = @($rawPath -split ';' | Where-Object { $_ -ne "" })
+    $normalizedParts = @($parts | ForEach-Object { $_.Trim().TrimEnd('\', '/') })
+    if ($normalizedParts -notcontains $PathEntry) {
+        Set-RawUserPath (($parts + $PathEntry) -join ';')
+        Write-Host "Added $PathEntry to user PATH (restart your terminal to pick it up)."
     }
 
     Write-Host ""
     Write-Host "Installed ptyshark to $InstallDir"
     Write-Host "Run 'ptyshark --version' to verify. (Install Npcap for live packet capture.)"
 } finally {
-    if (Test-Path $TmpDir) {
-        Remove-Item -Recurse -Force $TmpDir
+    if (Test-Path -LiteralPath $TmpDir) {
+        Remove-Item -LiteralPath $TmpDir -Recurse -Force
     }
 }

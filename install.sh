@@ -45,6 +45,54 @@ need_cmd() {
     command -v "$1" >/dev/null 2>&1 || err "required command not found: $1"
 }
 
+normalize_abs_path() {
+    target="$1"
+    label="$2"
+    [ -n "${target}" ] || err "${label} must not be empty"
+    case "${target}" in
+        /*) abs="${target}" ;;
+        *)  abs="$(pwd)/${target}" ;;
+    esac
+    # Collapse trailing slashes (preserving root "/") and reject "/." or "/.." tails.
+    while [ "${abs}" != "/" ] && [ "${abs%/}" != "${abs}" ]; do
+        abs="${abs%/}"
+    done
+    if [ -d "${abs}" ]; then
+        abs="$(cd "${abs}" && pwd)"
+    else
+        parent_dir="$(dirname "${abs}")"
+        base_name="$(basename "${abs}")"
+        case "${base_name}" in
+            .|..) err "${label} must not end in '${base_name}': ${target}" ;;
+        esac
+        if [ -d "${parent_dir}" ]; then
+            abs="$(cd "${parent_dir}" && pwd)/${base_name}"
+        fi
+    fi
+    while [ "${abs}" != "/" ] && [ "${abs%/}" != "${abs}" ]; do
+        abs="${abs%/}"
+    done
+    printf '%s\n' "${abs}"
+}
+
+validate_install_dir() {
+    dir="$1"
+    case "${dir}" in
+        ""|"/"|"/bin"|"/sbin"|"/usr"|"/usr/bin"|"/usr/sbin"|"/usr/lib"|"/usr/lib64"|"/usr/local"|"/usr/local/bin"|"/usr/local/sbin"|"/usr/local/lib"|"/opt"|"/etc"|"/var"|"/tmp"|"/lib"|"/lib64"|"/home"|"/Users"|"/root")
+            err "refusing unsafe bundle directory '${dir}' (pass a dedicated directory such as ~/.local/share/ptyshark)"
+            ;;
+    esac
+    if [ -n "${HOME:-}" ]; then
+        home_clean="${HOME}"
+        while [ "${home_clean}" != "/" ] && [ "${home_clean%/}" != "${home_clean}" ]; do
+            home_clean="${home_clean%/}"
+        done
+        if [ "${dir}" = "${home_clean}" ] || [ "${dir}" = "${home_clean}/.local" ] || [ "${dir}" = "${home_clean}/.local/share" ] || [ "${dir}" = "${home_clean}/.local/bin" ]; then
+            err "refusing unsafe bundle directory '${dir}' (pass a dedicated subdirectory such as ${DEFAULT_INSTALL_DIR})"
+        fi
+    fi
+}
+
 usage() {
     cat <<EOF
 ptyshark installer
@@ -103,7 +151,16 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+INSTALL_DIR="$(normalize_abs_path "${INSTALL_DIR}" "install directory")"
+BIN_DIR="$(normalize_abs_path "${BIN_DIR}" "bin directory")"
+validate_install_dir "${INSTALL_DIR}"
+[ "${BIN_DIR}" != "/" ] || err "refusing unsafe bin directory '/'"
+[ "${INSTALL_DIR}" != "${BIN_DIR}" ] || err "install directory and bin directory must be distinct (${INSTALL_DIR})"
+
 if [ "${UNINSTALL}" -eq 1 ]; then
+    if [ -e "${INSTALL_DIR}" ] && [ ! -e "${INSTALL_DIR}/bin/ptyshark" ] && [ ! -e "${INSTALL_DIR}/bin/qt.conf" ]; then
+        err "refusing to remove '${INSTALL_DIR}': does not look like a ptyshark bundle (missing bin/ptyshark)"
+    fi
     say "Removing ${BIN_DIR}/ptyshark and ${INSTALL_DIR}..."
     rm -f "${BIN_DIR}/ptyshark"
     rm -rf "${INSTALL_DIR}"
@@ -120,7 +177,7 @@ ARCH_RAW="$(uname -m)"
 case "${OS_RAW}" in
     Linux)  OS="linux" ;;
     Darwin) OS="darwin" ;;
-    *)      err "unsupported OS: ${OS_RAW} (Windows currently requires building from source: https://github.com/${REPO}#building-from-source-out-of-tree)" ;;
+    *)      err "unsupported OS: ${OS_RAW} (Windows currently requires building from source: https://github.com/${REPO}#building-from-source)" ;;
 esac
 
 case "${ARCH_RAW}" in
@@ -129,9 +186,18 @@ case "${ARCH_RAW}" in
     *)             err "unsupported architecture: ${ARCH_RAW}" ;;
 esac
 
+if [ "${OS}" = "darwin" ] && [ "${ARCH}" = "x86_64" ]; then
+    if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || printf '0')" = "1" ]; then
+        say "Detected Rosetta 2 shell on Apple Silicon; selecting native darwin-arm64 bundle."
+        ARCH="arm64"
+    else
+        err "prebuilt macOS bundles currently target Apple Silicon (arm64) only. On Intel Macs, please build from source: https://github.com/${REPO}#building-from-source"
+    fi
+fi
+
 if [ "${OS}" = "linux" ]; then
     if ldd --version 2>&1 | grep -qi musl; then
-        err "musl libc detected; prebuilt Linux bundles require glibc. Please build from source: https://github.com/${REPO}#building-from-source-out-of-tree"
+        err "musl libc detected; prebuilt Linux bundles require glibc. Please build from source: https://github.com/${REPO}#building-from-source"
     fi
 fi
 
@@ -171,12 +237,20 @@ else
         if ! curl -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
             err "could not download SHA256SUMS.txt for ${VERSION}; aborting (pass --insecure-skip-verify to bypass)"
         fi
-        EXPECTED="$(awk -v name="${ARCHIVE_NAME}" '$2 == name { print $1; exit }' "${SUMS_PATH}")"
+        EXPECTED="$(awk -v name="${ARCHIVE_NAME}" '{
+            sub(/\r$/, "")
+            file = $2
+            sub(/^\*/, "", file)
+            if ($1 ~ /^[0-9a-fA-F]{64}$/ && file == name) {
+                print tolower($1)
+                exit
+            }
+        }' "${SUMS_PATH}")"
         [ -n "${EXPECTED}" ] || err "no SHA-256 entry found for ${ARCHIVE_NAME} in SHA256SUMS.txt"
         if command -v sha256sum >/dev/null 2>&1; then
-            ACTUAL="$(sha256sum "${TARBALL_PATH}" | awk '{print $1}')"
+            ACTUAL="$(sha256sum "${TARBALL_PATH}" | awk '{print tolower($1)}')"
         elif command -v shasum >/dev/null 2>&1; then
-            ACTUAL="$(shasum -a 256 "${TARBALL_PATH}" | awk '{print $1}')"
+            ACTUAL="$(shasum -a 256 "${TARBALL_PATH}" | awk '{print tolower($1)}')"
         else
             err "neither sha256sum nor shasum found; cannot verify download integrity (pass --insecure-skip-verify to bypass)"
         fi
@@ -205,8 +279,10 @@ else
 fi
 [ -n "${BUNDLE_ROOT}" ] || err "archive did not contain bin/ptyshark"
 
-mkdir -p "$(dirname "${INSTALL_DIR}")" "${BIN_DIR}"
-STAGE_TARGET="${INSTALL_DIR}.new.$$"
+INSTALL_PARENT="$(dirname "${INSTALL_DIR}")"
+INSTALL_BASE="$(basename "${INSTALL_DIR}")"
+mkdir -p "${INSTALL_PARENT}" "${BIN_DIR}"
+STAGE_TARGET="${INSTALL_PARENT}/.${INSTALL_BASE}.new.$$"
 rm -rf "${STAGE_TARGET}"
 mv "${BUNDLE_ROOT}" "${STAGE_TARGET}"
 rm -rf "${INSTALL_DIR}"
