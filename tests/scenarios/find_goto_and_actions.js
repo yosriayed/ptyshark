@@ -50,6 +50,7 @@ function main(app) {
     app.expectText("Frame #1");
 
     // Hex Bytes search (UDP src 68 = 0x0044, dst 67 = 0x0043 -> Frame #3)
+    // PacketDetailsPane must not clobber the matched byte range [34..37 (4 B)].
     app.press("F", ["Control"]);
     app.press("M", ["Alt"]);
     app.expectText("[Hex]");
@@ -58,6 +59,8 @@ function main(app) {
     app.typeText("00 44 00 43");
     app.press("Enter");
     app.expectText("Frame #3");
+    app.expectText("Byte #34");
+    app.expectText("[34..37 (4 B)]");
     app.press("Escape");
     app.expectNoText("Find Packet");
 
@@ -138,6 +141,16 @@ function main(app) {
     app.expectText("2 / 4 packets");
     app.press("C");
     app.expectText("4 / 4 packets");
+
+    // Right-clicking an unselected row in Packet Details selects that exact row
+    // and opens Field Actions for it without toggling tree expansion.
+    app.item("protocol").clickText("User Datagram Protocol", { button: "right" });
+    app.expectText("Field Actions");
+    app.expectText("│  udp");
+    app.expectText("[34..41 (8 B)]");
+    app.press("Escape");
+    app.expectNoText("Field Actions");
+    app.expectNoText("Source Port: 68");
 
     // 4. Display Filter History recall (Up/Down and Ctrl+P/Ctrl+N)
     app.press("/");
@@ -243,7 +256,14 @@ function main(app) {
     app.expectNoText("Save / Export Capture");
     app.expectText("Saved 4 packets to exported.pcapng");
 
-    // 7. Narrow viewport (80x24) layout audit
+    // 7. Narrow viewport (80x24) layout audit, outside-click dismissal, and <80x24 modal guard
+    app.resize(60, 18);
+    app.expectText("Resize terminal");
+    app.press("?");
+    app.expectNoText("Keyboard Shortcuts & Help");
+    app.press("O");
+    app.expectNoText("UI Theme");
+
     app.resize(80, 24);
     app.press("F", ["Control"]);
     app.expectText("Find Packet");
@@ -258,7 +278,8 @@ function main(app) {
     app.press("S", ["Control"]);
     app.expectText("Save / Export Capture");
     app.captureText("80x24-save.txt");
-    app.press("Escape");
+    app.click(0, 0); // Outside-click rejects FileDialogPopup cleanly
+    app.expectNoText("Save / Export Capture");
 
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {

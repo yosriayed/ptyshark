@@ -37,12 +37,16 @@ Popup {
     }
 
     anchors.centerIn: parent
-    width: Math.min(parent ? Math.max(44, parent.width - 6) : 64, 68)
-    height: 8
+    width: parent ? Math.max(1, Math.min(parent.width, Math.min(Math.max(44, parent.width - 6), 68))) : 64
+    height: parent ? Math.max(1, Math.min(parent.height, Math.max(8, promptText.implicitHeight + 7))) : Math.max(8, promptText.implicitHeight + 7)
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnOutsideClick
     focusPolicy: Qt.StrongFocus
+
+    onRejected: {
+        root.cancelChosen();
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_C) {
@@ -122,8 +126,9 @@ Popup {
                 spacing: 1
 
                 Text {
+                    id: promptText
                     width: parent.width
-                    clip: true
+                    wrapMode: Text.WordWrap
                     text: qsTr("Capture has %1 unsaved packets. Save before %2?").arg(root.packetCount).arg(root.actionDescription)
                     textFormat: Text.PlainText
                     color: Theme.textPrimary

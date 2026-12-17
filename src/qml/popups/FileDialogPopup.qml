@@ -236,12 +236,19 @@ Popup {
     }
 
     anchors.centerIn: parent
-    width: Math.min(parent ? Math.max(40, parent.width - 4) : 84, 96)
-    height: Math.min(parent ? Math.max(14, parent.height - 4) : 22, 26)
+    width: parent ? Math.max(1, Math.min(parent.width, Math.min(Math.max(40, parent.width - 4), 96))) : 84
+    height: parent ? Math.max(1, Math.min(parent.height, Math.min(Math.max(14, parent.height - 4), 26))) : 22
     modal: true
     dimBackground: true
     closePolicy: Popup.CloseOnOutsideClick
     focusPolicy: Qt.StrongFocus
+
+    onRejected: {
+        root.overwritePending = false;
+        root.pendingOverwritePath = "";
+        root.errorText = "";
+        root.cancelled();
+    }
 
     Keys.onPressed: event => {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;

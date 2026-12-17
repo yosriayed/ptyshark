@@ -69,7 +69,7 @@ Terminal {
         }
         root.pendingGuardedAction = actionId;
         root.pendingGuardedLabel = label;
-        if (root.liveCapture.capturing) {
+        if (root.liveCapture.capturing || root.liveCapture.stopping) {
             root.liveCapture.stopForGuardedAction(actionId);
             return;
         }
@@ -77,7 +77,7 @@ Terminal {
     }
 
     function openSaveDialog(): void {
-        if (root.liveCapture.capturing) {
+        if (root.liveCapture.capturing || root.liveCapture.stopping) {
             root.session.report(qsTr("Stop live capture before saving"));
             return;
         }
@@ -85,6 +85,8 @@ Terminal {
             root.session.report(qsTr("No capture packets to save"));
             return;
         }
+        root.pendingGuardedAction = "";
+        root.pendingGuardedLabel = "";
         fileDialogPopup.openForSave();
     }
 
@@ -203,6 +205,8 @@ Terminal {
         case "captureToggle":
             if (root.liveCapture.capturing) {
                 root.liveCapture.stopCapture();
+            } else if (root.liveCapture.stopping) {
+                break;
             } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
                 root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
             } else {
@@ -262,8 +266,11 @@ Terminal {
             event.accepted = true;
             return;
         }
-        if (!root.fits && event.key === Qt.Key_Q) {
-            Qt.quit();
+        if (!root.fits) {
+            const noMods = (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) === 0;
+            if (event.key === Qt.Key_Q && noMods) {
+                Qt.quit();
+            }
             event.accepted = true;
             return;
         }
@@ -339,6 +346,8 @@ Terminal {
         } else if (((event.key === Qt.Key_S && !ctrl) || (event.key === Qt.Key_E && ctrl)) && !textActive) {
             if (root.liveCapture.capturing) {
                 root.liveCapture.stopCapture();
+            } else if (root.liveCapture.stopping) {
+                // Stop already in progress.
             } else if (root.liveCapture.captureStopped && root.liveCapture.captureInterface.length > 0) {
                 root.requestGuardedAction("restartCapture", qsTr("restarting capture"));
             } else {
@@ -683,10 +692,17 @@ Terminal {
         }
         onFileSaved: path => {
             const nextAction = root.pendingGuardedAction;
+            const nextLabel = root.pendingGuardedLabel;
             root.pendingGuardedAction = "";
             root.pendingGuardedLabel = "";
             if (nextAction.length > 0) {
-                root.executeGuardedActionNow(nextAction);
+                if (root.session.hasUnsavedData) {
+                    root.pendingGuardedAction = nextAction;
+                    root.pendingGuardedLabel = nextLabel;
+                    unsavedCapturePopup.openPrompt(root.session.totalCount, nextLabel);
+                } else {
+                    root.executeGuardedActionNow(nextAction);
+                }
             } else {
                 Qt.callLater(root.ensurePaneFocus);
             }
@@ -752,7 +768,20 @@ Terminal {
     CopyToast {
         id: copyToast
         owner: followStreamPopup.visible ? followStreamPopup : (fieldActionPopup.visible ? fieldActionPopup : null)
-        suppressed: settingsPopup.visible || root.interfaces.pickerOpen || fileDialogPopup.visible || unsavedCapturePopup.visible || helpPopup.visible
+        suppressed: !root.fits || settingsPopup.visible || root.interfaces.pickerOpen || fileDialogPopup.visible || unsavedCapturePopup.visible || helpPopup.visible
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        z: 999
+        visible: root.session.progressActive || root.session.busy
+        acceptedButtons: Qt.AllButtons
+        onPressed: event => {
+            event.accepted = true;
+        }
+        onWheel: event => {
+            event.accepted = true;
+        }
     }
 
     Connections {
