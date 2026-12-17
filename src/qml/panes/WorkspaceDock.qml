@@ -206,32 +206,6 @@ Item {
         }
     }
 
-    Item {
-        id: resizeKeyTrap
-        width: 0
-        height: 0
-        focusPolicy: dockWorkspace.resizeMode ? Qt.ClickFocus : Qt.NoFocus
-
-        Keys.onPressed: event => {
-            if (!dockWorkspace.resizeMode) {
-                return;
-            }
-            const step = dockWorkspace.resizeStep;
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_H) {
-                dockWorkspace.resizeActive(-step, 0);
-            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
-                dockWorkspace.resizeActive(step, 0);
-            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-                dockWorkspace.resizeActive(0, -step);
-            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
-                dockWorkspace.resizeActive(0, step);
-            } else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                dockWorkspace.resizeMode = false;
-            }
-            event.accepted = true;
-        }
-    }
-
     DockPalette {
         id: dockPalette
         borderColor: Theme.divLine
@@ -277,9 +251,7 @@ Item {
         }
 
         onResizeModeChanged: {
-            if (dockWorkspace.resizeMode) {
-                resizeKeyTrap.forceActiveFocus();
-            } else {
+            if (!dockWorkspace.resizeMode) {
                 if (root.workspaceReady && !root.applyingLayout) {
                     root.persistCustomLayout();
                 }
