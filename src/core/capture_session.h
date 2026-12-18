@@ -160,6 +160,10 @@ public:
     void clearSelection();
     void handleCaptureFileEvent(int event, const void *data);
 
+    static constexpr unsigned kDefaultAutoSortMaxRows = 100000;
+    unsigned maxTextSortRows() const { return maxTextSortRows_; }
+    void setMaxTextSortRows(unsigned limit) { maxTextSortRows_ = limit; }
+
 signals:
     void busyChanged();
     void progressChanged();
@@ -191,6 +195,7 @@ private:
     void onTerminalProgressEnd() override;
 
     void closeInternal(bool preserveStagedFilter);
+    void restoreSortCacheLimit();
     void beginProgress(const QString &task, bool cancellable, bool *stopFlag);
     void updateProgress(int percent, const QString &status);
     void endProgress();
@@ -223,6 +228,9 @@ private:
     int sortColumn_ = -1;
     Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
     bool sortDidStart_ = false;
+    bool cacheExpandedForSort_ = false;
+    unsigned baseMaxCachedRows_ = 0;
+    unsigned maxTextSortRows_ = kDefaultAutoSortMaxRows;
     bool lastOpCancelled_ = false;
     bool busy_ = false;
     bool selectingPacket_ = false;

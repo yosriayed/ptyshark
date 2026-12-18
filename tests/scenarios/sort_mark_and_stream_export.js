@@ -17,11 +17,32 @@ function main(app) {
     app.expectText("No. ▼");
     app.captureText("sorted-desc.txt");
 
-    // Flip back to ascending via '<', cycle column via '>', and reset via '='
+    // Flip back to ascending via '<', cycle column via '>', verify Protocol & Length arrows fit, and reset via '='
     app.press("<");
     app.expectText("Sorted by No. (ascending)");
     app.press(">");
     app.expectText("Sorted by Time (ascending)");
+    const headerRow = app.region(packetsRect.x, packetsRect.y, packetsRect.width, 1).text();
+    const protoOffset = headerRow.indexOf("Protocol");
+    if (protoOffset < 0) {
+        app.fail("Protocol header not visible: " + headerRow);
+    }
+    app.click(packetsRect.x + protoOffset + 1, packetsRect.y);
+    app.expectText("Sorted by Protocol (ascending)");
+    app.expectText("Protocol ▲");
+    app.click(packetsRect.x + protoOffset + 1, packetsRect.y);
+    app.expectText("Sorted by Protocol (descending)");
+    app.expectText("Protocol ▼");
+    const lengthOffset = headerRow.indexOf("Length");
+    if (lengthOffset < 0) {
+        app.fail("Length header not visible: " + headerRow);
+    }
+    app.click(packetsRect.x + lengthOffset + 1, packetsRect.y);
+    app.expectText("Sorted by Length (ascending)");
+    app.expectText("Length ▲");
+    app.click(packetsRect.x + lengthOffset + 1, packetsRect.y);
+    app.expectText("Sorted by Length (descending)");
+    app.expectText("Length ▼");
     app.press("=");
     app.expectText("Restored default frame order");
     app.expectNoText("▲");

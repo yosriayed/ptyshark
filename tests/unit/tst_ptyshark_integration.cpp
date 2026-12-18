@@ -648,13 +648,36 @@ private slots:
         session_->resetSort();
         QCOMPARE(session_->sortColumn(), -1);
 
-        // When PacketListProxyModel refuses to sort a dissection-backed text column
-        // (> gui_packet_list_cached_rows_max visible rows), sortColumn must remain -1
-        // and the refusal diagnostic must not be clobbered by "Sorted by ...".
+        // Every visible column must allocate enough width for its title + sort arrow + rightPadding
+        for (const int layoutWidth : {80, 140}) {
+            for (int c = 0; c < session_->packets()->columnCount(); ++c) {
+                const QVariantList cols =
+                    session_->columnsForLayout(layoutWidth, c, static_cast<int>(Qt::AscendingOrder));
+                const QVariantMap desc = cols.at(c).toMap();
+                const int colWidth = desc.value(QStringLiteral("width")).toInt();
+                const int rightPad = desc.value(QStringLiteral("rightPadding")).toInt();
+                const QString title = desc.value(QStringLiteral("title")).toString();
+                QVERIFY(title.endsWith(QStringLiteral(" ▲")));
+                if (colWidth > 0) {
+                    QVERIFY2(colWidth - rightPad >= title.size(),
+                             qPrintable(QStringLiteral("width=%1 col=%2 title='%3' colWidth=%4 rightPad=%5")
+                                            .arg(layoutWidth)
+                                            .arg(c)
+                                            .arg(title)
+                                            .arg(colWidth)
+                                            .arg(rightPad)));
+                }
+            }
+        }
+
+        // Text-column sorting auto-expands the column text cache up to maxTextSortRows()
+        // and restores the user's baseline gui_packet_list_cached_rows_max on close().
         const unsigned savedMaxCached = prefs.gui_packet_list_cached_rows_max;
-        prefs.gui_packet_list_cached_rows_max = 1;
-        const auto restorePrefs =
-            qScopeGuard([savedMaxCached] { prefs.gui_packet_list_cached_rows_max = savedMaxCached; });
+        const unsigned savedSortLimit = session_->maxTextSortRows();
+        const auto restorePrefs = qScopeGuard([this, savedMaxCached, savedSortLimit] {
+            prefs.gui_packet_list_cached_rows_max = savedMaxCached;
+            session_->setMaxTextSortRows(savedSortLimit);
+        });
         int infoCol = -1;
         for (int c = 0; c < session_->packets()->columnCount(); ++c) {
             if (get_column_format(c) == COL_INFO) {
@@ -663,8 +686,26 @@ private slots:
             }
         }
         QVERIFY(infoCol >= 0);
+
+        prefs.gui_packet_list_cached_rows_max = 1;
+        session_->setMaxTextSortRows(10);
+        session_->sortByColumn(infoCol);
+        QCOMPARE(session_->sortColumn(), infoCol);
+        QVERIFY(session_->status().startsWith(QStringLiteral("Sorted by")));
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, static_cast<unsigned>(session_->packets()->rowCount()));
+
+        session_->close();
+        QCOMPARE(session_->sortColumn(), -1);
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, 1u);
+
+        // When visible rows exceed both gui_packet_list_cached_rows_max and maxTextSortRows(),
+        // sorting a text column refuses cleanly with a ptyshark-specific diagnostic.
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        prefs.gui_packet_list_cached_rows_max = 1;
+        session_->setMaxTextSortRows(2);
         session_->sortByColumn(infoCol);
         QCOMPARE(session_->sortColumn(), -1);
+        QVERIFY(session_->status().contains(QStringLiteral("apply a display filter")));
         QVERIFY(!session_->status().startsWith(QStringLiteral("Sorted by")));
 
         session_->close();

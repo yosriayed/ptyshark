@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include "file.h"
 #include <epan/column.h>
@@ -22,6 +23,7 @@
 #include <epan/proto.h>
 #include <epan/timestamp.h>
 #include <ui/packet_range.h>
+#include <ui/qt/models/packet_list_record.h>
 #include <ui/qt/utils/field_information.h>
 #include <wiretap/wtap.h>
 #include <wsutil/buffer.h>
@@ -153,6 +155,7 @@ CaptureSession::~CaptureSession()
 
     setBusy(false);
     close();
+    restoreSortCacheLimit();
     colorizer_.detach();
 
     liveCapture_.cleanupSession();
@@ -464,6 +467,7 @@ void CaptureSession::closeInternal(bool preserveStagedFilter)
         sortOrder_ = Qt::AscendingOrder;
         emit sortChanged();
     }
+    restoreSortCacheLimit();
     setFilename(QString());
     telemetry_.clearTimings();
     setBusy(false);
@@ -1073,10 +1077,10 @@ QVariantList CaptureSession::columnsForLayout(int width, int sortColumn, int sor
             cells = 16;
             break;
         case COL_PROTOCOL:
-            cells = 9;
+            cells = 11; // fits "Protocol ▲" (10 chars) + 1 rightPadding
             break;
         case COL_PACKET_LENGTH:
-            cells = 7;
+            cells = 9; // fits "Length ▲" (8 chars) + 1 rightPadding
             break;
         case COL_INFO:
             cells = 0;
@@ -1090,11 +1094,14 @@ QVariantList CaptureSession::columnsForLayout(int width, int sortColumn, int sor
         default:
             break;
         }
-        remaining -= cells;
         QString title = packets_.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
         if (col == sortColumn) {
             title += (sortOrder == static_cast<int>(Qt::DescendingOrder)) ? QStringLiteral(" ▼") : QStringLiteral(" ▲");
+            if (col != infoColumn && cells > 0) {
+                cells = (std::max)(cells, static_cast<int>(title.size()) + 1);
+            }
         }
+        remaining -= cells;
         columns.append(QVariantMap{
             {QStringLiteral("title"), title},
             {QStringLiteral("width"), cells},
@@ -1110,6 +1117,18 @@ QVariantList CaptureSession::columnsForLayout(int width, int sortColumn, int sor
     return columns;
 }
 
+void CaptureSession::restoreSortCacheLimit()
+{
+    if (!cacheExpandedForSort_) {
+        return;
+    }
+    prefs.gui_packet_list_cached_rows_max = baseMaxCachedRows_;
+    const int restored =
+        static_cast<int>((std::min)(baseMaxCachedRows_, static_cast<unsigned>((std::numeric_limits<int>::max)())));
+    PacketListRecord::setMaxCache(restored);
+    cacheExpandedForSort_ = false;
+}
+
 void CaptureSession::sortByColumn(int column)
 {
     if (busy_ || capture_.state == FILE_CLOSED || column < 0 || column >= packets_.columnCount()) {
@@ -1118,6 +1137,28 @@ void CaptureSession::sortByColumn(int column)
     if (liveCapture_.isActiveOrStopping()) {
         report(QStringLiteral("Stop live capture before sorting packets"));
         return;
+    }
+    if (PacketListRecord::textColumn(column) >= 0) {
+        const unsigned visibleRows = static_cast<unsigned>((std::max)(0, packets_.rowCount()));
+        const unsigned sortLimit = (std::max)(prefs.gui_packet_list_cached_rows_max, maxTextSortRows_);
+        if (visibleRows > sortLimit) {
+            const QString colTitle = packets_.headerData(column, Qt::Horizontal, Qt::DisplayRole).toString();
+            report(QStringLiteral("Cannot sort by %1 with %2 visible rows (limit %3) — apply a display filter first")
+                       .arg(colTitle.isEmpty() ? QStringLiteral("column") : colTitle)
+                       .arg(visibleRows)
+                       .arg(sortLimit));
+            return;
+        }
+        if (visibleRows > prefs.gui_packet_list_cached_rows_max) {
+            if (!cacheExpandedForSort_) {
+                baseMaxCachedRows_ = prefs.gui_packet_list_cached_rows_max;
+                cacheExpandedForSort_ = true;
+            }
+            const int expanded =
+                static_cast<int>((std::min)(visibleRows, static_cast<unsigned>((std::numeric_limits<int>::max)())));
+            prefs.gui_packet_list_cached_rows_max = static_cast<unsigned>(expanded);
+            PacketListRecord::setMaxCache(expanded);
+        }
     }
     const Qt::SortOrder nextOrder =
         (sortColumn_ == column && sortOrder_ == Qt::AscendingOrder) ? Qt::DescendingOrder : Qt::AscendingOrder;
