@@ -760,6 +760,7 @@ Terminal {
     HelpPopup {
         id: helpPopup
         objectName: "helpPopup"
+        versionSummary: root.app.versionSummary
         onClosed: {
             Qt.callLater(root.ensurePaneFocus);
         }

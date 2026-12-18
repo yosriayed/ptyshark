@@ -98,7 +98,7 @@ sessions so stray diagnostics do not corrupt the terminal; pass *-* or
 Print command-line help and exit.
 
 -v, --version::
-Print version information and exit.
+Print *ptyshark* and linked *Wireshark* version and build information, then exit.
 
 == KEYBOARD SHORTCUTS
 

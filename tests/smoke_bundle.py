@@ -123,6 +123,8 @@ def main() -> int:
     parser.add_argument("--tarball", required=True)
     parser.add_argument("--capture", required=True)
     parser.add_argument("--installer", default="./install.sh")
+    parser.add_argument("--expected-version", default="")
+    parser.add_argument("--expected-ws-version", default="")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="ptyshark-smoke-") as tmp:
@@ -141,7 +143,15 @@ def main() -> int:
         verify_linkage(ptyshark.resolve(), install_env)
 
         ver = subprocess.run([str(ptyshark), "--version"], env=install_env, text=True, capture_output=True, timeout=30)
-        assert ver.returncode == 0 and "ptyshark" in ver.stdout, (ver.returncode, ver.stdout, ver.stderr)
+        assert ver.returncode == 0, (ver.returncode, ver.stdout, ver.stderr)
+        first_line = ver.stdout.splitlines()[0] if ver.stdout.splitlines() else ""
+        assert first_line.startswith("ptyshark ") and "Wireshark " in first_line, (first_line, ver.stdout)
+        if args.expected_version:
+            expected_app = re.sub(r"^[vV](?=[0-9])", "", args.expected_version)
+            assert expected_app in first_line, (expected_app, first_line)
+        if args.expected_ws_version:
+            assert f"Wireshark {args.expected_ws_version}" in first_line, (args.expected_ws_version, first_line)
+        assert "+Wireshark " in ver.stdout and "+libwireshark " in ver.stdout, ver.stdout
 
         # Production bundle must not expose test-harness flags
         bad = subprocess.run([str(ptyshark), "--inspect"], env=install_env, text=True, capture_output=True, timeout=30)

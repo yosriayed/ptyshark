@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include "app/log_redirection.h"
+#include "app/version_info.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -153,7 +154,8 @@ bool LogRedirection::setup(const QString &requestedLogPath, Mode mode, QString &
                     std::setvbuf(stderr, nullptr, _IONBF, 0);
                     if (explicitLogRequested) {
                         const QString timeStr = QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd hh:mm:ss.zzz");
-                        std::fprintf(stderr, "\n=== ptyshark session started at %s (PID %d) ===\n", qPrintable(timeStr),
+                        std::fprintf(stderr, "\n=== ptyshark session started at %s (%s, PID %d) ===\n",
+                                     qPrintable(timeStr), qPrintable(PtysharkApp::versionShortSummary()),
                                      static_cast<int>(ws_getpid()));
                         std::fflush(stderr);
                     }

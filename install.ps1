@@ -110,8 +110,41 @@ try {
             $Version = $release.tag_name
         }
 
-        $ArchiveName = "ptyshark-$Version-windows-x86_64.zip"
         $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
+        $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
+        $ArchiveName = ""
+        $expected = ""
+
+        $sumsDownloaded = $false
+        try {
+            Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath
+            $sumsDownloaded = $true
+        } catch {
+            if (-not $InsecureSkipVerify) {
+                throw "Could not download SHA256SUMS.txt for $Version (pass -InsecureSkipVerify to bypass)."
+            }
+        }
+
+        if ($sumsDownloaded) {
+            $verEsc = [regex]::Escape($Version)
+            $wsPattern = "^\s*([0-9a-fA-F]{64})\s+\*?(ptyshark-" + $verEsc + "-ws[0-9A-Za-z._-]+-windows-x86_64\.zip)\s*$"
+            $legacyPattern = "^\s*([0-9a-fA-F]{64})\s+\*?(ptyshark-" + $verEsc + "-windows-x86_64\.zip)\s*$"
+            $matchInfo = Select-String -Path $SumsPath -Pattern $wsPattern | Select-Object -First 1
+            if (-not $matchInfo) {
+                $matchInfo = Select-String -Path $SumsPath -Pattern $legacyPattern | Select-Object -First 1
+            }
+            if ($matchInfo) {
+                $expected = $matchInfo.Matches[0].Groups[1].Value.ToLowerInvariant()
+                $ArchiveName = $matchInfo.Matches[0].Groups[2].Value
+            } elseif (-not $InsecureSkipVerify) {
+                throw "No Windows release archive entry found for $Version in SHA256SUMS.txt (pass -InsecureSkipVerify to bypass)."
+            }
+        }
+
+        if ([string]::IsNullOrWhiteSpace($ArchiveName)) {
+            $ArchiveName = "ptyshark-$Version-windows-x86_64.zip"
+        }
+
         $ZipPath = Join-Path $TmpDir $ArchiveName
         Write-Host "Downloading $ArchiveName..."
         try {
@@ -122,14 +155,6 @@ try {
 
         if (-not $InsecureSkipVerify) {
             Write-Host "Verifying SHA-256 checksum..."
-            $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
-            Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath
-            $pattern = "^\s*([0-9a-fA-F]{64})\s+\*?" + [regex]::Escape($ArchiveName) + "\s*$"
-            $matchInfo = Select-String -Path $SumsPath -Pattern $pattern | Select-Object -First 1
-            if (-not $matchInfo) {
-                throw "No SHA-256 entry found for $ArchiveName in SHA256SUMS.txt (pass -InsecureSkipVerify to bypass)"
-            }
-            $expected = $matchInfo.Matches[0].Groups[1].Value.ToLowerInvariant()
             $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) {
                 throw "SHA-256 mismatch for $ArchiveName (expected $expected, got $actual)"

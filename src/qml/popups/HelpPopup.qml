@@ -9,6 +9,7 @@ Popup {
     id: root
 
     property int scrollRow: 0
+    property string versionSummary: ""
 
     readonly property var helpRows: ShortcutRegistry.helpRows
 
@@ -112,6 +113,34 @@ Popup {
             }
 
             Item {
+                id: versionBar
+                visible: root.versionSummary.length > 0
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: titleBar.bottom
+                }
+                height: root.versionSummary.length > 0 ? 1 : 0
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.chromeBg
+                }
+
+                Text {
+                    anchors {
+                        fill: parent
+                        leftMargin: 2
+                        rightMargin: 2
+                    }
+                    clip: true
+                    text: root.versionSummary
+                    textFormat: Text.PlainText
+                    color: Theme.textSecondary
+                }
+            }
+
+            Item {
                 id: footerBar
                 anchors {
                     left: parent.left
@@ -157,7 +186,7 @@ Popup {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: titleBar.bottom
+                    top: versionBar.bottom
                     bottom: footerBar.top
                     topMargin: 1
                     bottomMargin: 1

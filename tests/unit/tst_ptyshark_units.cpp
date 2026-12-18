@@ -21,7 +21,13 @@
 #include "views/activity_sparkline.h"
 #include "views/dim_scrim.h"
 #include "views/packet_bytes_view.h"
+#include "app/app_context.h"
+#include "app/version_info.h"
 #include "core/ptyshark_types.h"
+#include "ptyshark_version.h"
+
+#include <epan/epan.h>
+#include <wsutil/version_info.h>
 
 namespace
 {
@@ -752,6 +758,41 @@ private slots:
         QVERIFY(model.canLoadMore());
         QCOMPARE(model.maxLines(), 5000);
         QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-2-stream-3.txt"));
+    }
+
+    void testVersionInfo()
+    {
+        QCOMPARE(PtysharkApp::appVersion(), QStringLiteral(PTYSHARK_VERSION));
+        QVERIFY(!PtysharkApp::appVersion().isEmpty());
+        QVERIFY(PtysharkApp::appDisplayVersion().startsWith(PtysharkApp::appVersion()));
+
+        const QString wsRuntime = QString::fromUtf8(epan_get_version());
+        QVERIFY(!wsRuntime.isEmpty());
+        QCOMPARE(PtysharkApp::wiresharkVersion(), wsRuntime);
+        QVERIFY(!PtysharkApp::wiresharkCompileVersion().isEmpty());
+        QVERIFY(PtysharkApp::wiresharkVcsVersion().contains(PtysharkApp::wiresharkCompileVersion()));
+
+        const QString headline = PtysharkApp::versionHeadline();
+        QVERIFY(headline.startsWith(QStringLiteral("ptyshark ") + PtysharkApp::appDisplayVersion() +
+                                    QStringLiteral(" (Wireshark ") + PtysharkApp::wiresharkCompileVersion()));
+        QVERIFY(headline.endsWith(QLatin1Char(')')));
+
+        const QString summary = PtysharkApp::versionSummary();
+        QVERIFY(summary.contains(PtysharkApp::appDisplayVersion()));
+        QVERIFY(summary.contains(QStringLiteral("Wireshark ") + PtysharkApp::wiresharkCompileVersion()));
+
+        const QString shortSummary = PtysharkApp::versionShortSummary();
+        QVERIFY(shortSummary.contains(PtysharkApp::appDisplayVersion()));
+        QVERIFY(shortSummary.contains(QStringLiteral("Wireshark ") + wsRuntime));
+
+        PtysharkApp::initVersionInfo();
+        QCOMPARE(QString::fromUtf8(get_appname_and_version()), headline);
+
+        AppContext ctx;
+        QCOMPARE(ctx.appVersion(), PtysharkApp::appDisplayVersion());
+        QCOMPARE(ctx.wiresharkVersion(), wsRuntime);
+        QCOMPARE(ctx.wiresharkVcsVersion(), PtysharkApp::wiresharkVcsVersion());
+        QCOMPARE(ctx.versionSummary(), summary);
     }
 };
 

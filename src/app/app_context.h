@@ -28,6 +28,10 @@ class AppContext : public QObject
     Q_PROPERTY(CaptureSession *activeSession READ activeSession NOTIFY activeSessionChanged FINAL)
     Q_PROPERTY(QString logPath READ logPath WRITE setLogPath NOTIFY logPathChanged FINAL)
     Q_PROPERTY(bool noMouse READ noMouse WRITE setNoMouse NOTIFY noMouseChanged FINAL)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT FINAL)
+    Q_PROPERTY(QString wiresharkVersion READ wiresharkVersion CONSTANT FINAL)
+    Q_PROPERTY(QString wiresharkVcsVersion READ wiresharkVcsVersion CONSTANT FINAL)
+    Q_PROPERTY(QString versionSummary READ versionSummary CONSTANT FINAL)
 
 public:
     explicit AppContext(QObject *parent = nullptr);
@@ -54,6 +58,11 @@ public:
 
     bool noMouse() const { return noMouse_; }
     void setNoMouse(bool value);
+
+    QString appVersion() const;
+    QString wiresharkVersion() const;
+    QString wiresharkVcsVersion() const;
+    QString versionSummary() const;
 
 signals:
     void activeSessionChanged();

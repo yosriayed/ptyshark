@@ -28,7 +28,7 @@
 curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh
 ```
 
-`install.sh` installs a self-contained bundle to `~/.local/share/ptyshark` and symlinks `~/.local/bin/ptyshark` (no `sudo` or system Qt required). Downloads are verified against `SHA256SUMS.txt`. Run `ptyshark --version` to verify the install.
+`install.sh` installs a self-contained bundle to `~/.local/share/ptyshark` and symlinks `~/.local/bin/ptyshark` (no `sudo` or system Qt required). Downloads are verified against `SHA256SUMS.txt`. Release archives encode the linked Wireshark version (`ptyshark-<version>-ws<wireshark>-<os>-<arch>.tar.gz`), and `ptyshark --version` prints both `ptyshark` and linked Wireshark versions.
 
 Prebuilt bundles target:
 
@@ -38,7 +38,7 @@ Prebuilt bundles target:
 
 Common installer options:
 
-- Pin a release: `PTYSHARK_VERSION=v0.2.0 curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh`
+- Pin a release: `PTYSHARK_VERSION=v0.3.0 curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh`
 - Custom install directory: `PTYSHARK_INSTALL_DIR=/opt/ptyshark curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh`
 - Offline install: download `install.sh`, the release `.tar.gz`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/yosriayed/ptyshark/releases), verify the checksum locally, and run `sh install.sh --from-file ptyshark-*.tar.gz`
 - Uninstall: `curl -fsSL https://raw.githubusercontent.com/yosriayed/ptyshark/main/install.sh | sh -s -- --uninstall`
@@ -124,7 +124,7 @@ If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([w
 Build a self-contained `.tar.gz` release bundle on Linux (requires `patchelf`) or macOS:
 
 ```sh
-./scripts/package.sh ../wireshark ./build-release ./dist v0.2.0
+./scripts/package.sh ../wireshark ./build-release ./dist v0.3.0
 ```
 
 ## Testing

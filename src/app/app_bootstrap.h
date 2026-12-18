@@ -31,7 +31,6 @@ struct AppPaths {
 
 AppPaths resolveAppPaths(const char *argv0);
 void configureBundledDataDir(const QString &appDir);
-void initVersionInfo();
 void addCommonCliOptions(QCommandLineParser &parser);
 QString requestedLogPath(const QCommandLineParser &parser);
 

@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 option(CMAKE_EXPORT_COMPILE_COMMANDS
     "Enable/Disable output of compile commands during generation." ON)
 
-project(ptyshark LANGUAGES C CXX)
+project(ptyshark VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -40,6 +40,8 @@ include(GNUInstallDirs)
 option(ENABLE_PTYSHARK_TESTS "Enable ptyshark automated tests" ON)
 option(PTYSHARK_ENABLE_COVERAGE "Instrument ptyshark targets for Clang source-based code coverage" OFF)
 option(PTYSHARK_DEMO_UPDATE_DOCS "Write ptyshark_demo recordings directly into git-tracked doc/assets/" OFF)
+set(PTYSHARK_VERSION_OVERRIDE "" CACHE STRING
+    "Override ptyshark display version (e.g. from a release tag such as v0.3.0)")
 
 function(_ptyshark_load_versions_env versions_file)
     if(NOT EXISTS "${versions_file}")
@@ -170,6 +172,52 @@ else()
     FetchContent_MakeAvailable(qmltui_dock)
 endif()
 
+set(_ptyshark_version_override "${PTYSHARK_VERSION_OVERRIDE}")
+if(NOT _ptyshark_version_override AND DEFINED ENV{PTYSHARK_VERSION_OVERRIDE} AND NOT "$ENV{PTYSHARK_VERSION_OVERRIDE}" STREQUAL "")
+    set(_ptyshark_version_override "$ENV{PTYSHARK_VERSION_OVERRIDE}")
+endif()
+
+set(PTYSHARK_DISPLAY_VERSION "${ptyshark_VERSION}")
+set(PTYSHARK_GIT_DESCRIBE "")
+if(_ptyshark_version_override)
+    string(REGEX REPLACE "^[vV]([0-9])" "\\1" PTYSHARK_DISPLAY_VERSION "${_ptyshark_version_override}")
+else()
+    find_package(Git QUIET)
+    if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}" describe --tags --always --dirty
+            RESULT_VARIABLE _ptyshark_git_rc
+            OUTPUT_VARIABLE _ptyshark_git_desc
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(_ptyshark_git_rc EQUAL 0 AND _ptyshark_git_desc)
+            if(NOT _ptyshark_git_desc STREQUAL "v${PTYSHARK_DISPLAY_VERSION}"
+               AND NOT _ptyshark_git_desc STREQUAL "${PTYSHARK_DISPLAY_VERSION}")
+                set(PTYSHARK_GIT_DESCRIBE "${_ptyshark_git_desc}")
+            endif()
+        endif()
+    endif()
+endif()
+
+set(PTYSHARK_QMLTUI_VERSION "")
+if(QmlTui_VERSION)
+    set(PTYSHARK_QMLTUI_VERSION "${QmlTui_VERSION}")
+elseif(DEFINED qmltui_SOURCE_DIR AND EXISTS "${qmltui_SOURCE_DIR}/CMakeLists.txt")
+    get_directory_property(_ptyshark_qmltui_ver
+        DIRECTORY "${qmltui_SOURCE_DIR}"
+        DEFINITION PROJECT_VERSION)
+    if(_ptyshark_qmltui_ver)
+        set(PTYSHARK_QMLTUI_VERSION "${_ptyshark_qmltui_ver}")
+    endif()
+endif()
+
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ptyshark_version.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/ptyshark_version.h"
+    @ONLY
+)
+
 function(_ptyshark_apply_warnings target_name)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wno-format-nonliteral)
@@ -204,6 +252,7 @@ set(PTYSHARK_CORE_SRC
     src/app/app_context.cpp
     src/app/follow_worker.cpp
     src/app/log_redirection.cpp
+    src/app/version_info.cpp
     src/runtime/terminal_callbacks.cpp
     src/runtime/wireshark_runtime.cpp
     src/services/filter_suggestion_service.cpp
@@ -227,6 +276,7 @@ set(PTYSHARK_CORE_HEADERS
     src/app/app_context.h
     src/app/follow_worker.h
     src/app/log_redirection.h
+    src/app/version_info.h
     src/runtime/terminal_callbacks.h
     src/runtime/wireshark_runtime.h
     src/services/filter_suggestion_service.h
@@ -268,6 +318,7 @@ _ptyshark_apply_warnings(ptyshark_core)
 target_include_directories(ptyshark_core
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
     PRIVATE
         # qmltyperegistrar emits #if __has_include(<basename.h>) for QML-registered headers.
         "${CMAKE_CURRENT_SOURCE_DIR}/src/app"

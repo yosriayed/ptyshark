@@ -32,11 +32,20 @@ set(WIRESHARK_CMAKE_ARGS "" CACHE STRING
 set(PTYSHARK_QTCORE_MODELS_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/wireshark-qtcore-models.patch"
     CACHE FILEPATH "Patch file applied in a build-dir overlay when building against vanilla upstream Wireshark")
 
+set(_ptyshark_default_ws_url "${PTYSHARK_DEFAULT_WIRESHARK_GIT_URL}")
+if(DEFINED ENV{WIRESHARK_GIT_URL} AND NOT "$ENV{WIRESHARK_GIT_URL}" STREQUAL "")
+    set(_ptyshark_default_ws_url "$ENV{WIRESHARK_GIT_URL}")
+endif()
+set(_ptyshark_default_ws_ref "${PTYSHARK_DEFAULT_WIRESHARK_GIT_REF}")
+if(DEFINED ENV{WIRESHARK_GIT_REF} AND NOT "$ENV{WIRESHARK_GIT_REF}" STREQUAL "")
+    set(_ptyshark_default_ws_ref "$ENV{WIRESHARK_GIT_REF}")
+endif()
+
 set(WIRESHARK_GIT_REPOSITORY
-    "${PTYSHARK_DEFAULT_WIRESHARK_GIT_URL}"
+    "${_ptyshark_default_ws_url}"
     CACHE STRING "Wireshark git repository URL used when PTYSHARK_AUTO_FETCH_WIRESHARK=ON")
 set(WIRESHARK_GIT_TAG
-    "${PTYSHARK_DEFAULT_WIRESHARK_GIT_REF}"
+    "${_ptyshark_default_ws_ref}"
     CACHE STRING "Wireshark git branch, tag, or commit used when PTYSHARK_AUTO_FETCH_WIRESHARK=ON")
 
 function(_ptyshark_clone_wireshark url ref dest_dir)

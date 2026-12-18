@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include "app/app_context.h"
+#include "app/version_info.h"
 #include "core/capture_session.h"
 #include "runtime/terminal_callbacks.h"
 
@@ -73,6 +74,26 @@ void AppContext::setNoMouse(bool value)
         noMouse_ = value;
         emit noMouseChanged();
     }
+}
+
+QString AppContext::appVersion() const
+{
+    return PtysharkApp::appDisplayVersion();
+}
+
+QString AppContext::wiresharkVersion() const
+{
+    return PtysharkApp::wiresharkVersion();
+}
+
+QString AppContext::wiresharkVcsVersion() const
+{
+    return PtysharkApp::wiresharkVcsVersion();
+}
+
+QString AppContext::versionSummary() const
+{
+    return PtysharkApp::versionSummary();
 }
 
 void AppContext::forwardNotice(const QString &message)

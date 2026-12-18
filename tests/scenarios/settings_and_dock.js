@@ -163,6 +163,14 @@ function main(app) {
     app.clickText("Close");
     app.expectNoText("Select Capture Interface");
 
+    // Help popup displays both ptyshark and linked Wireshark versions
+    app.press("?");
+    app.expectText("Keyboard Shortcuts & Help");
+    app.expectText("Wireshark ");
+    app.captureText("help-popup.txt");
+    app.press("Escape");
+    app.expectNoText("Keyboard Shortcuts & Help");
+
     const stats = app.frameStats();
     if (stats.dirtyDuringPaintTotal !== 0) {
         app.fail("Unexpected dirtyDuringPaintTotal: " + stats.dirtyDuringPaintTotal);

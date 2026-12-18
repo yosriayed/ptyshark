@@ -15,12 +15,9 @@
 
 Q_IMPORT_QML_PLUGIN(PtysharkPlugin)
 
-#include <app/application_flavor.h>
-#include <epan/epan.h>
+#include <glib.h>
 #include <ui/qt/glib_mainloop_on_qeventloop.h>
-#include <wsutil/feature_list.h>
 #include <wsutil/file_util.h>
-#include <wsutil/version_info.h>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -34,23 +31,6 @@ Q_IMPORT_QML_PLUGIN(PtysharkPlugin)
 #include <capture/capture-wpcap.h>
 #endif
 #endif
-
-namespace
-{
-
-void gatherTuiCompileInfo(feature_list l)
-{
-    epan_gather_compile_info(l);
-    with_feature(l, "Qt %s", QT_VERSION_STR);
-}
-
-void gatherTuiRuntimeInfo(feature_list l)
-{
-    epan_gather_runtime_info(l);
-    with_feature(l, "Qt %s", qVersion());
-}
-
-} // namespace
 
 namespace PtysharkApp
 {
@@ -108,12 +88,6 @@ void configureBundledDataDir(const QString &appDir)
             break;
         }
     }
-}
-
-void initVersionInfo()
-{
-    ws_init_version_info("ptyshark", application_flavor_name_proper(), application_get_vcs_version_info,
-                         gatherTuiCompileInfo, gatherTuiRuntimeInfo);
 }
 
 void addCommonCliOptions(QCommandLineParser &parser)

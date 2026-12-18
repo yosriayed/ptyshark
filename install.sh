@@ -224,29 +224,61 @@ else
         fi
     fi
 
-    ARCHIVE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}.tar.gz"
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
-    TARBALL_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
     SUMS_PATH="${TMP_DIR}/SHA256SUMS.txt"
+    ARCHIVE_NAME=""
+    EXPECTED=""
+
+    if curl -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
+        MATCH="$(awk -v ver="${VERSION}" -v os="${OS}" -v arch="${ARCH}" '{
+            sub(/\r$/, "")
+            file = $2
+            sub(/^\*/, "", file)
+            if ($1 !~ /^[0-9a-fA-F]{64}$/ || file == "" || index(file, "/") > 0 || index(file, "..") > 0) {
+                next
+            }
+            legacy = "ptyshark-" ver "-" os "-" arch ".tar.gz"
+            ws_prefix = "ptyshark-" ver "-ws"
+            ws_suffix = "-" os "-" arch ".tar.gz"
+            if (index(file, ws_prefix) == 1 &&
+                length(file) > length(ws_prefix) + length(ws_suffix) &&
+                substr(file, length(file) - length(ws_suffix) + 1) == ws_suffix) {
+                ws_tag = substr(file, length(ws_prefix) + 1, length(file) - length(ws_prefix) - length(ws_suffix))
+                if (ws_tag ~ /^[0-9A-Za-z._-]+$/) {
+                    ws_match = tolower($1) " " file
+                }
+            } else if (file == legacy) {
+                legacy_match = tolower($1) " " file
+            }
+        }
+        END {
+            if (ws_match != "") {
+                print ws_match
+            } else if (legacy_match != "") {
+                print legacy_match
+            }
+        }' "${SUMS_PATH}")"
+        if [ -n "${MATCH}" ]; then
+            EXPECTED="${MATCH%% *}"
+            ARCHIVE_NAME="${MATCH#* }"
+        elif [ "${SKIP_VERIFY}" -eq 0 ]; then
+            err "no release archive entry found for ${VERSION} (${OS}-${ARCH}) in SHA256SUMS.txt"
+        fi
+    elif [ "${SKIP_VERIFY}" -eq 0 ]; then
+        err "could not download SHA256SUMS.txt for ${VERSION}; aborting (pass --insecure-skip-verify to bypass)"
+    fi
+
+    if [ -z "${ARCHIVE_NAME}" ]; then
+        ARCHIVE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}.tar.gz"
+    fi
+
+    TARBALL_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
 
     say "Downloading ${ARCHIVE_NAME} (${VERSION})..."
     curl -fsSL --retry 3 -o "${TARBALL_PATH}" "${BASE_URL}/${ARCHIVE_NAME}"
 
     if [ "${SKIP_VERIFY}" -eq 0 ]; then
         say "Verifying SHA-256 checksum..."
-        if ! curl -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
-            err "could not download SHA256SUMS.txt for ${VERSION}; aborting (pass --insecure-skip-verify to bypass)"
-        fi
-        EXPECTED="$(awk -v name="${ARCHIVE_NAME}" '{
-            sub(/\r$/, "")
-            file = $2
-            sub(/^\*/, "", file)
-            if ($1 ~ /^[0-9a-fA-F]{64}$/ && file == name) {
-                print tolower($1)
-                exit
-            }
-        }' "${SUMS_PATH}")"
-        [ -n "${EXPECTED}" ] || err "no SHA-256 entry found for ${ARCHIVE_NAME} in SHA256SUMS.txt"
         if command -v sha256sum >/dev/null 2>&1; then
             ACTUAL="$(sha256sum "${TARBALL_PATH}" | awk '{print tolower($1)}')"
         elif command -v shasum >/dev/null 2>&1; then

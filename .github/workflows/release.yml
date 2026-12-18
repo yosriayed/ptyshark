@@ -7,9 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version label for dry-run packaging (e.g. v0.2.0-rc1)'
+        description: 'Version label for dry-run packaging (e.g. v0.3.0-rc1)'
         required: false
-        default: 'v0.2.0-dev'
+        default: 'v0.3.0-dev'
+      wireshark_ref:
+        description: 'Optional Wireshark git tag, branch, or commit SHA override (defaults to versions.env)'
+        required: false
+        default: ''
+      wireshark_url:
+        description: 'Optional Wireshark git repository URL override (defaults to versions.env)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -34,7 +42,7 @@ jobs:
       - name: Determine release version
         id: ver
         env:
-          INPUT_VERSION: ${{ inputs.version || 'v0.2.0-dev' }}
+          INPUT_VERSION: ${{ inputs.version || 'v0.3.0-dev' }}
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             tag="${GITHUB_REF_NAME}"
@@ -54,8 +62,8 @@ jobs:
       - name: Setup build environment
         uses: ./.github/actions/setup-deps
         with:
-          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
-          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-url: ${{ inputs.wireshark_url || steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ inputs.wireshark_ref || steps.versions.outputs.wireshark_ref }}
           wireshark-dir: ${{ runner.temp }}/wireshark
           qt-version: ${{ steps.versions.outputs.qt_version }}
           qt-arch: ${{ matrix.qt_arch }}
@@ -79,9 +87,12 @@ jobs:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
+          . "${RUNNER_TEMP}/dist/build-meta-linux-${TARGET_ARCH}.env"
           python3 tests/smoke_bundle.py \
-            --tarball "${RUNNER_TEMP}/dist/ptyshark-${RELEASE_TAG}-linux-${TARGET_ARCH}.tar.gz" \
-            --capture "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap"
+            --tarball "${RUNNER_TEMP}/dist/${TARBALL_NAME}" \
+            --capture "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" \
+            --expected-version "${RELEASE_TAG}" \
+            --expected-ws-version "${WIRESHARK_VERSION}"
 
       - name: Upload bundle artifact
         uses: actions/upload-artifact@v4
@@ -90,6 +101,7 @@ jobs:
           path: |
             ${{ runner.temp }}/dist/ptyshark-*.tar.gz
             ${{ runner.temp }}/dist/ptyshark-*.sha256
+            ${{ runner.temp }}/dist/build-meta-*.env
 
   package-macos:
     runs-on: macos-15
@@ -100,7 +112,7 @@ jobs:
       - name: Determine release version
         id: ver
         env:
-          INPUT_VERSION: ${{ inputs.version || 'v0.2.0-dev' }}
+          INPUT_VERSION: ${{ inputs.version || 'v0.3.0-dev' }}
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             tag="${GITHUB_REF_NAME}"
@@ -120,8 +132,8 @@ jobs:
       - name: Setup build environment
         uses: ./.github/actions/setup-deps
         with:
-          wireshark-url: ${{ steps.versions.outputs.wireshark_url }}
-          wireshark-ref: ${{ steps.versions.outputs.wireshark_ref }}
+          wireshark-url: ${{ inputs.wireshark_url || steps.versions.outputs.wireshark_url }}
+          wireshark-ref: ${{ inputs.wireshark_ref || steps.versions.outputs.wireshark_ref }}
           wireshark-dir: ${{ runner.temp }}/wireshark
           qt-version: ${{ steps.versions.outputs.qt_version }}
 
@@ -144,9 +156,12 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
+          . "${RUNNER_TEMP}/dist/build-meta-darwin-arm64.env"
           python3 tests/smoke_bundle.py \
-            --tarball "${RUNNER_TEMP}/dist/ptyshark-${RELEASE_TAG}-darwin-arm64.tar.gz" \
-            --capture "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap"
+            --tarball "${RUNNER_TEMP}/dist/${TARBALL_NAME}" \
+            --capture "${RUNNER_TEMP}/wireshark/test/captures/dhcp.pcap" \
+            --expected-version "${RELEASE_TAG}" \
+            --expected-ws-version "${WIRESHARK_VERSION}"
 
       - name: Upload bundle artifact
         uses: actions/upload-artifact@v4
@@ -155,6 +170,7 @@ jobs:
           path: |
             ${{ runner.temp }}/dist/ptyshark-*.tar.gz
             ${{ runner.temp }}/dist/ptyshark-*.sha256
+            ${{ runner.temp }}/dist/build-meta-*.env
 
   publish:
     needs: [package-linux, package-macos]
@@ -163,21 +179,82 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout ptyshark
+        uses: actions/checkout@v4
+
       - name: Download all release artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Combine SHA256SUMS.txt
+      - name: Combine SHA256SUMS.txt and build release metadata
+        id: meta
         run: |
-          cd dist
-          cat ptyshark-*.sha256 | sort -k2 > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          set -euo pipefail
+          . ./versions.env
+          (
+            cd dist
+            cat ptyshark-*.sha256 | sort -k2 > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+          shopt -s nullglob
+          expected_ws_tag=""
+          expected_ws_ver=""
+          expected_ws_display=""
+          expected_qmltui_ver=""
+          for meta_file in dist/build-meta-*.env; do
+            . "${meta_file}"
+            if [[ -z "${expected_ws_tag}" ]]; then
+              expected_ws_tag="${WIRESHARK_TAG}"
+              expected_ws_ver="${WIRESHARK_VERSION}"
+              expected_ws_display="${WIRESHARK_DISPLAY}"
+              expected_qmltui_ver="${QMLTUI_VERSION}"
+            elif [[ "${WIRESHARK_TAG}" != "${expected_ws_tag}" ]]; then
+              echo "error: mismatched Wireshark build tag across artifacts (${WIRESHARK_TAG} vs ${expected_ws_tag})" >&2
+              exit 1
+            fi
+          done
+          if [[ -z "${expected_ws_display}" ]]; then
+            echo "error: no build-meta-*.env artifact found" >&2
+            exit 1
+          fi
+
+          release_title="${GITHUB_REF_NAME} (${expected_ws_display})"
+          printf 'release_title=%s\n' "${release_title}" >> "${GITHUB_OUTPUT}"
+
+          ws_ref_short="${WIRESHARK_GIT_REF:0:12}"
+          qmltui_ref_short="${QMLTUI_GIT_REF:0:12}"
+          dock_ref_short="${QMLTUI_DOCK_GIT_REF:0:12}"
+          if [[ "${expected_ws_tag}" == "${expected_ws_ver}" ]]; then
+            ws_bullet="\`${expected_ws_ver}\`"
+          else
+            ws_bullet="\`${expected_ws_ver}\` (\`${ws_ref_short}\`)"
+          fi
+          if [[ -n "${expected_qmltui_ver}" ]]; then
+            qmltui_bullet="\`${expected_qmltui_ver}\` (\`${qmltui_ref_short}\`)"
+          else
+            qmltui_bullet="\`${qmltui_ref_short}\`"
+          fi
+
+          cat > dist/RELEASE_NOTES_HEADER.md <<EOF
+          ### Linked Dependencies
+
+          - **Wireshark:** ${ws_bullet}
+          - **QmlTui:** ${qmltui_bullet}
+          - **QmlTui.Dock:** \`${dock_ref_short}\`
+          - **Qt:** \`${QT_CI_VERSION}\`
+
+          ---
+          EOF
+          cat dist/RELEASE_NOTES_HEADER.md
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ steps.meta.outputs.release_title }}
+          body_path: dist/RELEASE_NOTES_HEADER.md
           generate_release_notes: true
           files: |
             dist/ptyshark-*.tar.gz

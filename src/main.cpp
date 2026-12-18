@@ -12,11 +12,11 @@
 #include "app/app_context.h"
 #include "app/follow_worker.h"
 #include "app/log_redirection.h"
+#include "app/version_info.h"
 #include "core/capture_session.h"
 #include "runtime/wireshark_runtime.h"
 
 #include <wsutil/socket.h>
-#include <wsutil/version_info.h>
 
 int main(int argc, char **argv)
 {
@@ -24,6 +24,7 @@ int main(int argc, char **argv)
 
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("ptyshark"));
+    QCoreApplication::setApplicationVersion(PtysharkApp::appDisplayVersion());
 
     const PtysharkApp::AppPaths paths = PtysharkApp::resolveAppPaths(argv[0]);
     PtysharkApp::configureBundledDataDir(paths.appDir);
@@ -38,7 +39,7 @@ int main(int argc, char **argv)
 
     PtysharkApp::initVersionInfo();
     if (parser.isSet(QStringLiteral("version"))) {
-        show_version();
+        PtysharkApp::printVersion();
         return 0;
     }
 

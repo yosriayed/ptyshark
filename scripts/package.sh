@@ -32,17 +32,19 @@ if [[ "${OS}" == "linux" ]] && ! command -v patchelf >/dev/null 2>&1; then
     exit 1
 fi
 
-BUNDLE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}"
-STAGE_DIR="${DIST_DIR}/${BUNDLE_NAME}"
-TARBALL="${DIST_DIR}/${BUNDLE_NAME}.tar.gz"
+CMAKE_VERSION_OVERRIDE=""
+if [[ "${VERSION}" != "dev" ]]; then
+    CMAKE_VERSION_OVERRIDE="${VERSION}"
+fi
 
-echo "==> Building Release ptyshark + dumpcap (${BUNDLE_NAME})..."
+echo "==> Building Release ptyshark + dumpcap (${VERSION}, ${OS}-${ARCH})..."
 PTYSHARK_USE_LOCAL_SIBLINGS="${PTYSHARK_USE_LOCAL_SIBLINGS:-0}" \
 CMAKE_BUILD_TYPE=Release \
 BUILD_TSHARK=OFF \
 BUILD_TESTS=OFF \
 "${SCRIPT_DIR}/build.sh" "${WIRESHARK_SRC}" "${BUILD_DIR}" \
-    -DENABLE_WERROR=OFF
+    -DENABLE_WERROR=OFF \
+    "-DPTYSHARK_VERSION_OVERRIDE=${CMAKE_VERSION_OVERRIDE}"
 
 RUN_DIR="${BUILD_DIR}/run"
 if [[ ! -x "${RUN_DIR}/ptyshark" ]]; then
@@ -50,7 +52,67 @@ if [[ ! -x "${RUN_DIR}/ptyshark" ]]; then
     exit 1
 fi
 
-echo "==> Staging bundle in ${STAGE_DIR}..."
+WS_BUILD_DIR="${BUILD_DIR}/wireshark"
+if [[ ! -f "${WS_BUILD_DIR}/config.h" && -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
+    cached_ws_build="$(sed -n 's/^WIRESHARK_BUILD_DIR:[A-Z]*=//p' "${BUILD_DIR}/CMakeCache.txt" | head -n 1)"
+    if [[ -n "${cached_ws_build}" && -f "${cached_ws_build}/config.h" ]]; then
+        WS_BUILD_DIR="${cached_ws_build}"
+    fi
+fi
+if [[ ! -f "${WS_BUILD_DIR}/config.h" ]]; then
+    echo "Error: Wireshark config.h not found under ${WS_BUILD_DIR}" >&2
+    exit 1
+fi
+
+WS_VERSION="$(sed -n 's/^#define VERSION "\([^"]*\)"/\1/p' "${WS_BUILD_DIR}/config.h" | head -n 1)"
+if [[ -z "${WS_VERSION}" ]]; then
+    echo "Error: Could not read Wireshark VERSION from ${WS_BUILD_DIR}/config.h" >&2
+    exit 1
+fi
+
+WS_VCS_VERSION=""
+WS_COMMIT_RAW=""
+if [[ -f "${WS_BUILD_DIR}/vcs_version.h" ]]; then
+    WS_VCS_VERSION="$(sed -n 's/^#define WIRESHARK_VCS_VERSION "\([^"]*\)"/\1/p' "${WS_BUILD_DIR}/vcs_version.h" | head -n 1)"
+    WS_COMMIT_RAW="$(sed -n 's/^#define WIRESHARK_VCS_COMMIT_ID "\([^"]*\)"/\1/p' "${WS_BUILD_DIR}/vcs_version.h" | head -n 1)"
+fi
+WS_COMMIT_SHORT="${WS_COMMIT_RAW#g}"
+WS_COMMIT_SHORT="${WS_COMMIT_SHORT:0:7}"
+
+WS_IS_EXACT_RELEASE=0
+if [[ -z "${WS_COMMIT_SHORT}" ]]; then
+    WS_IS_EXACT_RELEASE=1
+elif [[ "${WS_VCS_VERSION}" == "v${WS_VERSION}" || "${WS_VCS_VERSION}" == "${WS_VERSION}" ]]; then
+    WS_IS_EXACT_RELEASE=1
+else
+    WS_TAG_PREFIX="v${WS_VERSION}-0-g"
+    if [[ "${WS_VCS_VERSION}" == "${WS_TAG_PREFIX}"* ]]; then
+        WS_TAIL="${WS_VCS_VERSION#"${WS_TAG_PREFIX}"}"
+        if [[ -n "${WS_TAIL}" && "${WS_TAIL}" =~ ^[0-9a-fA-F]+$ ]]; then
+            WS_IS_EXACT_RELEASE=1
+        fi
+    fi
+fi
+
+if [[ "${WS_IS_EXACT_RELEASE}" -eq 1 ]]; then
+    WS_TAG="${WS_VERSION}"
+    WS_DISPLAY="Wireshark ${WS_VERSION}"
+else
+    WS_TAG="${WS_VERSION}-${WS_COMMIT_SHORT}"
+    WS_DISPLAY="Wireshark ${WS_VERSION} / ${WS_COMMIT_SHORT}"
+fi
+WS_TAG="$(printf '%s' "${WS_TAG}" | tr -cs '0-9A-Za-z._-' '-' | sed 's/^-//;s/-$//')"
+if [[ -z "${WS_TAG}" ]]; then
+    echo "Error: Failed to derive Wireshark version tag" >&2
+    exit 1
+fi
+
+BUNDLE_NAME="ptyshark-${VERSION}-ws${WS_TAG}-${OS}-${ARCH}"
+STAGE_DIR="${DIST_DIR}/${BUNDLE_NAME}"
+TARBALL="${DIST_DIR}/${BUNDLE_NAME}.tar.gz"
+META_FILE="${DIST_DIR}/build-meta-${OS}-${ARCH}.env"
+
+echo "==> Staging bundle ${BUNDLE_NAME} (${WS_DISPLAY}) in ${STAGE_DIR}..."
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/lib" "${STAGE_DIR}/qml" "${STAGE_DIR}/share/wireshark" "${STAGE_DIR}/LICENSES"
 
@@ -179,7 +241,7 @@ if [[ "${OS}" == "linux" ]]; then
     MISSING_LIBS=()
     collect_linux_deps() {
         local bin="$1"
-        local ws_run_dir="${BUILD_DIR}/wireshark/run"
+        local ws_run_dir="${WS_BUILD_DIR}/run"
         local search_path="${RUN_DIR}:${STAGE_DIR}/lib"
         if [[ -d "${ws_run_dir}" ]]; then
             search_path="${search_path}:${ws_run_dir}"
@@ -290,6 +352,23 @@ tar -C "${DIST_DIR}" -czf "${TARBALL}" "${BUNDLE_NAME}"
         shasum -a 256 "${BUNDLE_NAME}.tar.gz" > "${BUNDLE_NAME}.sha256"
     fi
 )
+
+QMLTUI_VERSION_BUILT=""
+if [[ -f "${BUILD_DIR}/generated/ptyshark_version.h" ]]; then
+    QMLTUI_VERSION_BUILT="$(sed -n 's/^#define PTYSHARK_QMLTUI_VERSION "\([^"]*\)"/\1/p' "${BUILD_DIR}/generated/ptyshark_version.h" | head -n 1)"
+fi
+
+cat > "${META_FILE}" <<EOF
+PTYSHARK_VERSION="${VERSION}"
+WIRESHARK_VERSION="${WS_VERSION}"
+WIRESHARK_VCS_VERSION="${WS_VCS_VERSION}"
+WIRESHARK_COMMIT="${WS_COMMIT_SHORT}"
+WIRESHARK_TAG="${WS_TAG}"
+WIRESHARK_DISPLAY="${WS_DISPLAY}"
+QMLTUI_VERSION="${QMLTUI_VERSION_BUILT}"
+BUNDLE_NAME="${BUNDLE_NAME}"
+TARBALL_NAME="${BUNDLE_NAME}.tar.gz"
+EOF
 
 echo "==> Done:"
 ls -lh "${TARBALL}"
