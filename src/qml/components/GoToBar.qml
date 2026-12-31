@@ -30,15 +30,9 @@ Item {
 
     function submitGoTo(): void {
         const trimmed = gotoInput.text.trim();
-        if (trimmed.length === 0) {
-            root.closeGoTo();
-            return;
+        if (trimmed.length > 0) {
+            root.search.goToFrameText(trimmed);
         }
-        const parsed = parseInt(trimmed, 10);
-        if (isNaN(parsed) || String(parsed) !== trimmed) {
-            return;
-        }
-        root.search.goToFrame(parsed);
         root.closeGoTo();
     }
 

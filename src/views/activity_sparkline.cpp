@@ -21,6 +21,7 @@ constexpr int kAnsiCyan = 6;
 constexpr int kAnsiYellow = 3;
 constexpr int kAnsiBrightYellow = 11;
 constexpr int kAnsiRed = 1;
+constexpr QByteArrayView kGapGlyph("\xC2\xB7"); // U+00B7 · (unsampled gap marker)
 
 constexpr std::array<QByteArrayView, 9> kBarGlyphs = {
     QByteArrayView(" "),
@@ -143,7 +144,14 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
     const uint32_t highFg = resolveTier(highColor_, kAnsiBrightYellow);
     const uint32_t critFg = resolveTier(criticalColor_, kAnsiRed);
 
-    const int targetY = absY;
+    const int visLeft = (std::max)({0, absX, clipRect.x});
+    const int visRight = (std::min)({buffer.width(), absX + w, clipRect.x + clipRect.width});
+    const int visTop = (std::max)({0, absY, clipRect.y});
+    const int visBottom = (std::min)({buffer.height(), absY + h, clipRect.y + clipRect.height});
+    if (visLeft >= visRight || visTop >= visBottom) {
+        return;
+    }
+
     const int count = static_cast<int>(points_.size());
     const int startIdx = (count >= w) ? (count - w) : 0;
     const int visibleCount = count - startIdx;
@@ -155,48 +163,50 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
         }
     }
 
-    if (visibleCount <= 0 || maxVal <= 0) {
-        for (int col = 0; col < w; ++col) {
-            const int cx = absX + col;
-            if (!clipRect.contains(cx, targetY)) {
-                continue;
-            }
-            if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) {
-                continue;
-            }
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
-                               qmltui::TextAttribute::None);
-        }
-        return;
-    }
+    const int bottomRowY = absY + h - 1;
+    const int maxLevels = h * 8;
+    const bool useSelectedFg = selected_ && selectedColor_.isValid() && !selectedColor_.isTransparent();
+    const uint32_t selFg = useSelectedFg ? selectedColor_.paintedArgb32() : kDefaultColor;
 
-    for (int col = 0; col < w; ++col) {
-        const int cx = absX + col;
-        if (!clipRect.contains(cx, targetY)) {
-            continue;
-        }
-        if (cx < 0 || cx >= buffer.width() || targetY < 0 || targetY >= buffer.height()) {
-            continue;
-        }
-
+    for (int cx = visLeft; cx < visRight; ++cx) {
+        const int col = cx - absX;
         if (col >= visibleCount) {
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
-                               qmltui::TextAttribute::None);
+            for (int y = visTop; y < visBottom; ++y) {
+                buffer.setGrapheme(cx, y, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                                   qmltui::TextAttribute::None);
+            }
             continue;
         }
 
         const int v = points_[startIdx + col];
-        if (v <= 0) {
-            buffer.setGrapheme(cx, targetY, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
-                               qmltui::TextAttribute::None);
+        if (v < 0) {
+            // Distinct gap marker (InterfaceStatistics::kGapMarker = -1) on the baseline row.
+            for (int y = visTop; y < visBottom; ++y) {
+                if (y == bottomRowY) {
+                    buffer.setGrapheme(cx, y, kGapGlyph, 1, useSelectedFg ? selFg : kDefaultColor, kDefaultColor,
+                                       qmltui::TextAttribute::Dim);
+                } else {
+                    buffer.setGrapheme(cx, y, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                                       qmltui::TextAttribute::None);
+                }
+            }
             continue;
         }
 
-        const int barIdx = static_cast<int>(std::clamp<qint64>((static_cast<qint64>(v) * 8) / maxVal, 1, 8));
+        if (v == 0 || maxVal <= 0) {
+            for (int y = visTop; y < visBottom; ++y) {
+                buffer.setGrapheme(cx, y, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                                   qmltui::TextAttribute::None);
+            }
+            continue;
+        }
+
+        const int barLevels =
+            static_cast<int>(std::clamp<qint64>((static_cast<qint64>(v) * maxLevels) / maxVal, 1, maxLevels));
 
         uint32_t fg = kDefaultColor;
-        if (selected_ && selectedColor_.isValid() && !selectedColor_.isTransparent() && !selectedColor_.isDefault()) {
-            fg = selectedColor_.paintedArgb32();
+        if (useSelectedFg) {
+            fg = selFg;
         } else if (v < kRateLowThreshold) {
             fg = lowFg;
         } else if (v < kRateMediumThreshold) {
@@ -209,7 +219,16 @@ void ActivitySparkline::paint(qmltui::TextGridBuffer &buffer, int absX, int absY
             fg = critFg;
         }
 
-        buffer.setGrapheme(cx, targetY, kBarGlyphs[static_cast<size_t>(barIdx)], 1, fg, kDefaultColor,
-                           qmltui::TextAttribute::Bold);
+        for (int y = visTop; y < visBottom; ++y) {
+            const int rowFromBottom = bottomRowY - y;
+            const int cellFill = std::clamp(barLevels - rowFromBottom * 8, 0, 8);
+            if (cellFill <= 0) {
+                buffer.setGrapheme(cx, y, QByteArrayView(" "), 1, kDefaultColor, kDefaultColor,
+                                   qmltui::TextAttribute::None);
+            } else {
+                buffer.setGrapheme(cx, y, kBarGlyphs[static_cast<size_t>(cellFill)], 1, fg, kDefaultColor,
+                                   qmltui::TextAttribute::Bold);
+            }
+        }
     }
 }

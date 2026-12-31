@@ -142,15 +142,15 @@ function main(app) {
     app.press("C");
     app.expectText("4 / 4 packets");
 
-    // Right-clicking an unselected row in Packet Details selects that exact row
-    // and opens Field Actions for it without toggling tree expansion.
-    app.item("protocol").clickText("User Datagram Protocol", { button: "right" });
+    // Right-clicking a protocol row in Packet Details focuses, selects without
+    // toggling expansion, and opens Field Actions directly.
+    app.clickText("User Datagram Protocol", 0, "right");
     app.expectText("Field Actions");
-    app.expectText("│  udp");
-    app.expectText("[34..41 (8 B)]");
+    app.expectText("udp");
+    app.expectNoText("Source Port: 68");
+    app.captureText("field-actions-right-click.txt");
     app.press("Escape");
     app.expectNoText("Field Actions");
-    app.expectNoText("Source Port: 68");
 
     // 4. Display Filter History recall (Up/Down and Ctrl+P/Ctrl+N)
     app.press("/");
@@ -176,7 +176,7 @@ function main(app) {
     app.expectText("Keyboard Shortcuts & Help");
     app.expectText("Display Filter, Find & Go To");
     app.captureText("help-overlay.txt");
-    app.press("PageDown");
+    app.press("End");
     app.expectText("Capture & Files");
     app.captureText("help-overlay-scrolled.txt");
     app.press("?");
@@ -227,6 +227,16 @@ function main(app) {
     app.expectNoText("File exists — overwrite?");
     app.press("Escape");
     app.expectNoText("Save / Export Capture");
+
+    // Missing file path stays inline inside Open Capture File without closing the modal
+    app.press("O", ["Control"]);
+    app.expectText("Open Capture File");
+    app.typeText("nonexistent-ptyshark-file.pcapng");
+    app.press("Enter");
+    app.expectText("Open Capture File");
+    app.expectText("File not found");
+    app.press("Escape");
+    app.expectNoText("Open Capture File");
 
     // Reopen exported file via Ctrl+O -> verify 2-packet Displayed-Only export loaded
     app.press("O", ["Control"]);

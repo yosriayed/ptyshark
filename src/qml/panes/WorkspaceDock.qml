@@ -20,10 +20,6 @@ Item {
     property bool workspaceReady: false
     property bool applyingLayout: false
 
-    readonly property alias workspace: dockWorkspace
-    readonly property alias packetsPaneContent: packetsPaneView
-    readonly property alias detailsPaneContent: detailsPaneView
-    readonly property alias bytesPaneContent: bytesPaneView
     readonly property bool resizeMode: dockWorkspace.resizeMode
     readonly property bool isZoomed: dockWorkspace.zoomedPane !== null
     readonly property string zoomedTitle: dockWorkspace.zoomedPane ? dockWorkspace.zoomedPane.title : ""
@@ -42,7 +38,7 @@ Item {
     }
 
     signal followStreamDialogRequested
-    signal fieldActionRequested(string label, string abbrev, string filterExpr, string value)
+    signal fieldActionRequested(string label, string filterExpr, string value)
 
     function activePaneItem(): Item {
         if (packetsPaneView.activeFocus) {
@@ -131,11 +127,36 @@ Item {
         root.applyingLayout = false;
     }
 
+    function balanceSplits(): void {
+        dockWorkspace.balanceSplits();
+        persistCustomLayout();
+    }
+
+    function endResizeMode(): void {
+        dockWorkspace.resizeMode = false;
+    }
+
+    function toggleZoom(): void {
+        dockWorkspace.toggleZoom();
+    }
+
+    function toggleFollowing(): void {
+        packetsPaneView.toggleFollowing();
+    }
+
+    function jumpToNewest(): void {
+        packetsPaneView.jumpToNewest();
+    }
+
+    function triggerCurrentFieldAction(): bool {
+        return detailsPaneView.triggerCurrentFieldAction();
+    }
+
     function applyLayoutPreset(preset: int): void {
         const curActive = activePaneId();
         const hadFocus = activePaneItem() !== null;
         root.applyingLayout = true;
-        const json = LayoutMetrics.buildPresetLayoutJson(preset, root.wideLayout, [], curActive);
+        const json = root.settings.buildPresetLayoutJson(preset, root.wideLayout, [], curActive);
         dockWorkspace.restoreLayout(json);
         root.applyingLayout = false;
         if (preset === Ptyshark.LayoutPreset.Auto) {
@@ -198,7 +219,7 @@ Item {
             const curActive = root.activePaneId();
             const hadFocus = root.activePaneItem() !== null;
             root.applyingLayout = true;
-            dockWorkspace.restoreLayout(LayoutMetrics.buildPresetLayoutJson(Ptyshark.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive));
+            dockWorkspace.restoreLayout(root.settings.buildPresetLayoutJson(Ptyshark.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive));
             root.applyingLayout = false;
             if (hadFocus) {
                 dockWorkspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");
@@ -347,8 +368,8 @@ Item {
                         syncingByte: bytesPaneView.syncingByte
                         onFieldScrollRequested: line => bytesPaneView.scrollToLine(line)
                         onFollowStreamDialogRequested: root.followStreamDialogRequested()
-                        onFieldActionRequested: (label, abbrev, filterExpr, value) => {
-                            root.fieldActionRequested(label, abbrev, filterExpr, value);
+                        onFieldActionRequested: (label, filterExpr, value) => {
+                            root.fieldActionRequested(label, filterExpr, value);
                         }
                     }
                 }

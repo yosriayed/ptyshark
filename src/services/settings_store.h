@@ -8,6 +8,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QmlTui/Core/Primitives/Color.h>
 #include <QmlTui/Core/Primitives/TerminalCapabilities.h>
+#include <optional>
 
 #include "core/ptyshark_types.h"
 
@@ -42,11 +43,13 @@ public:
     Ptyshark::ThemeId defaultTheme() const { return Ptyshark::kDefaultTheme; }
     Q_INVOKABLE qmltui::Color resolveTerminalSelectedFg(const qmltui::TerminalCapabilities &caps) const;
 
-    Ptyshark::ColorMode colorMode() const { return colorMode_; }
+    Ptyshark::ColorMode colorMode() const { return cliColorModeOverride_.value_or(colorMode_); }
     void setColorMode(Ptyshark::ColorMode mode);
     void applyCliColorMode(Ptyshark::ColorMode mode);
     Ptyshark::ColorMode defaultColorMode() const { return Ptyshark::kDefaultColorMode; }
-    QString colorModeName() const { return Ptyshark::colorModeName(colorMode_); }
+    QString colorModeName() const { return Ptyshark::colorModeName(colorMode()); }
+    bool isPersistenceBlocked() const { return persistenceBlocked_; }
+    QString lastWarning() const { return lastWarning_; }
     Q_INVOKABLE void nextColorMode();
     Q_INVOKABLE void prevColorMode();
     Q_INVOKABLE void resetAppearance();
@@ -58,6 +61,8 @@ public:
     QString layout() const { return layout_; }
     void setLayout(const QString &layout);
     Q_INVOKABLE void resetLayout();
+    Q_INVOKABLE QString buildPresetLayoutJson(Ptyshark::LayoutPreset preset, bool wide, const QStringList &collapsedIds,
+                                              const QString &activeId) const;
 
     QStringList recentFiles() const { return recentFiles_; }
     Q_INVOKABLE void recordRecentFile(const QString &path);
@@ -79,6 +84,7 @@ signals:
     void layoutChanged();
     void recentFilesChanged();
     void filterHistoryChanged();
+    void warningReported(const QString &message);
 
 private:
     QString resolveSettingsPath() const;
@@ -86,9 +92,12 @@ private:
 
     QString pathOverride_;
     bool persistenceReady_ = false;
+    bool persistenceBlocked_ = false;
+    QString lastWarning_;
 
     Ptyshark::ThemeId theme_ = Ptyshark::kDefaultTheme;
     Ptyshark::ColorMode colorMode_ = Ptyshark::kDefaultColorMode;
+    std::optional<Ptyshark::ColorMode> cliColorModeOverride_ = std::nullopt;
     Ptyshark::LayoutPreset layoutPreset_ = Ptyshark::kDefaultLayoutPreset;
     QString layout_;
     QStringList recentFiles_;

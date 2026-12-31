@@ -3,7 +3,6 @@
 
 #include "models/packet_bytes_controller.h"
 
-#include <QVariantMap>
 #include <algorithm>
 #include <utility>
 
@@ -18,17 +17,13 @@ const QByteArray &PacketBytesController::rawBytes() const
     return sources_.at(activeSourceIndex_).data;
 }
 
-QVariantList PacketBytesController::dataSources() const
+QList<DataSourceInfo> PacketBytesController::dataSources() const
 {
-    QVariantList list;
+    QList<DataSourceInfo> list;
     list.reserve(sources_.size());
     for (int i = 0; i < sources_.size(); ++i) {
         const auto &src = sources_.at(i);
-        list.append(QVariantMap{
-            {QStringLiteral("index"), i},
-            {QStringLiteral("name"), src.name},
-            {QStringLiteral("length"), static_cast<int>(src.data.size())},
-        });
+        list.append(DataSourceInfo{i, src.name, static_cast<int>(src.data.size())});
     }
     return list;
 }
@@ -41,12 +36,16 @@ QString PacketBytesController::activeDataSourceName() const
     return sources_.at(activeSourceIndex_).name;
 }
 
-struct tvbuff *PacketBytesController::activeTvb() const
+void PacketBytesController::normalizeRange(int &start, int &length) const
 {
-    if (activeSourceIndex_ < 0 || activeSourceIndex_ >= sources_.size()) {
-        return nullptr;
+    const int count = byteCount();
+    if (start < 0 || length <= 0 || count <= 0 || start >= count) {
+        start = -1;
+        length = 0;
+        return;
     }
-    return sources_.at(activeSourceIndex_).tvb;
+    const qint64 maxLen = static_cast<qint64>(count) - static_cast<qint64>(start);
+    length = static_cast<int>((std::min)(static_cast<qint64>(length), maxLen));
 }
 
 void PacketBytesController::setBytes(QByteArray bytes)
@@ -56,12 +55,16 @@ void PacketBytesController::setBytes(QByteArray bytes)
         return;
     }
     QVector<DataSourceBuffer> single;
-    single.push_back(DataSourceBuffer{QStringLiteral("Frame"), std::move(bytes), nullptr});
+    single.push_back(DataSourceBuffer{QStringLiteral("Frame"), std::move(bytes)});
     setDataSources(std::move(single));
 }
 
 void PacketBytesController::setDataSources(QVector<DataSourceBuffer> sources)
 {
+    if (sources.isEmpty() && sources_.isEmpty() && activeSourceIndex_ == 0 && fieldStart_ == -1 && fieldLength_ == 0 &&
+        selectedByte_ == -1) {
+        return;
+    }
     const bool hadHighlight = (fieldStart_ != -1 || fieldLength_ != 0);
     const bool hadByte = (selectedByte_ != -1);
 
@@ -81,13 +84,6 @@ void PacketBytesController::setDataSources(QVector<DataSourceBuffer> sources)
         emit selectedByteChanged();
     }
     emit displayChanged();
-}
-
-void PacketBytesController::clearTvbPointers()
-{
-    for (auto &src : sources_) {
-        src.tvb = nullptr;
-    }
 }
 
 void PacketBytesController::clear()
@@ -163,11 +159,16 @@ void PacketBytesController::prevDataSource()
 
 void PacketBytesController::selectField(int start, int length, int dataSourceIndex)
 {
+    if (dataSourceIndex >= sources_.size()) {
+        return;
+    }
     bool sourceChanged = false;
-    if (dataSourceIndex >= 0 && dataSourceIndex < sources_.size() && dataSourceIndex != activeSourceIndex_) {
+    if (dataSourceIndex >= 0 && dataSourceIndex != activeSourceIndex_) {
         activeSourceIndex_ = dataSourceIndex;
         sourceChanged = true;
     }
+
+    normalizeRange(start, length);
 
     const bool highlightUpdated = (fieldStart_ != start || fieldLength_ != length);
     if (!sourceChanged && !highlightUpdated) {
@@ -204,22 +205,28 @@ void PacketBytesController::clearFieldSelection()
 
 void PacketBytesController::selectByte(int offset)
 {
-    if (selectedByte_ == offset) {
+    const int count = byteCount();
+    const int normalized = (offset >= 0 && offset < count) ? offset : -1;
+    if (selectedByte_ == normalized) {
         return;
     }
-    selectedByte_ = offset;
+    selectedByte_ = normalized;
     emit selectedByteChanged();
     emit displayChanged();
 }
 
 void PacketBytesController::selectByteAndField(int offset, int fieldStart, int fieldLength)
 {
-    const bool byteUpdated = (selectedByte_ != offset);
+    const int count = byteCount();
+    const int normalizedOffset = (offset >= 0 && offset < count) ? offset : -1;
+    normalizeRange(fieldStart, fieldLength);
+
+    const bool byteUpdated = (selectedByte_ != normalizedOffset);
     const bool highlightUpdated = (fieldStart_ != fieldStart || fieldLength_ != fieldLength);
     if (!byteUpdated && !highlightUpdated) {
         return;
     }
-    selectedByte_ = offset;
+    selectedByte_ = normalizedOffset;
     fieldStart_ = fieldStart;
     fieldLength_ = fieldLength;
     if (byteUpdated) {
@@ -239,7 +246,7 @@ QString PacketBytesController::selectedBytesHex() const
     }
     if (fieldStart_ >= 0 && fieldLength_ > 0 && fieldStart_ < bytes.size()) {
         const qsizetype len = (std::min)(static_cast<qsizetype>(fieldLength_), bytes.size() - fieldStart_);
-        return QString::fromLatin1(bytes.mid(fieldStart_, len).toHex(' '));
+        return QString::fromLatin1(QByteArray::fromRawData(bytes.constData() + fieldStart_, len).toHex(' '));
     }
     return QString::fromLatin1(bytes.toHex(' '));
 }

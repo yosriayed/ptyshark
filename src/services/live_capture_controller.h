@@ -7,7 +7,7 @@
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 #include <cstdint>
-#include <functional>
+#include <variant>
 
 #include <capture/capture_session.h>
 #include <ui/capture.h>
@@ -16,24 +16,26 @@
 class InterfaceListModel;
 class TrafficTelemetry;
 
-struct LiveCaptureHost {
-    capture_file *capture = nullptr;
-    InterfaceListModel *interfaces = nullptr;
-    TrafficTelemetry *telemetry = nullptr;
+class ILiveCaptureHost
+{
+public:
+    virtual ~ILiveCaptureHost() = default;
 
-    std::function<bool()> isInitialized;
-    std::function<bool()> isBusy;
-    std::function<void(bool)> setBusy;
-    std::function<quint64()> reportSerial;
-    std::function<void(const QString &)> report;
-    std::function<void()> closeCapture;
-    std::function<void(const QString &)> openCapture;
-    std::function<void(const QString &)> setFilename;
-    std::function<QString()> filename;
-    std::function<QString()> displayFilter;
-    std::function<bool(const QString &)> applyDisplayFilter;
-    std::function<void()> onLivePacketsArrived;
-    std::function<void()> onCaptureFinished;
+    virtual capture_file *captureFile() = 0;
+    virtual InterfaceListModel *interfaces() = 0;
+    virtual TrafficTelemetry *telemetry() = 0;
+    virtual bool isInitialized() const = 0;
+    virtual bool isBusy() const = 0;
+    virtual void setBusy(bool busy) = 0;
+    virtual quint64 reportSerial() const = 0;
+    virtual void report(const QString &message) = 0;
+    virtual void closeCapture() = 0;
+    virtual void openCapture(const QString &path) = 0;
+    virtual void setFilename(const QString &name) = 0;
+    virtual QString displayFilter() const = 0;
+    virtual bool applyDisplayFilter(const QString &filter) = 0;
+    virtual void onLivePacketsArrived() = 0;
+    virtual void onCaptureFinished() = 0;
 };
 
 class LiveCaptureController : public QObject
@@ -54,7 +56,7 @@ public:
     explicit LiveCaptureController(QObject *parent = nullptr);
     ~LiveCaptureController() override;
 
-    void bindHost(LiveCaptureHost host);
+    void bindHost(ILiveCaptureHost *host);
     void initializeSession();
     void cleanupSession();
     void teardown();
@@ -84,22 +86,36 @@ signals:
     void capturingChanged();
     void captureInterfaceChanged();
     void writeFileChanged();
+    void captureStarted();
+    void interfacePickerRequested();
     void guardedStopFinished(const QString &actionId);
+    void guardedStopCancelled(const QString &actionId);
 
 private:
-    enum class PendingAction : uint8_t {
-        None = 0,
-        Close = 1,
-        Open = 2,
-        StartCapture = 3,
-        GuardedCallback = 4,
+    struct PendingClose {
+        // Tag state for closing the active capture after dumpcap stops.
     };
+    struct PendingOpen {
+        QString path;
+    };
+    struct PendingStart {
+        QString iface;
+        QString cfilter;
+        int maxPackets = 0;
+        QString writeFile;
+    };
+    struct PendingGuarded {
+        QString actionId;
+    };
+
+    using PendingAction = std::variant<std::monostate, PendingClose, PendingOpen, PendingStart, PendingGuarded>;
 
     static void captureSessionCallback(int event, capture_session *cap_session, void *user_data);
     void onCaptureSessionEvent(int event, capture_session *session);
+    void setPendingAction(PendingAction next);
     void executePendingAction();
 
-    LiveCaptureHost host_;
+    ILiveCaptureHost *host_ = nullptr;
     capture_options capture_opts_ = {};
     capture_session cap_session_ = {};
     info_data_t info_data_ = {};
@@ -108,13 +124,8 @@ private:
     bool capturing_ = false;
     bool captureStopped_ = false;
     bool captureStopping_ = false;
-    PendingAction pendingAction_ = PendingAction::None;
-    QString pendingPath_;
-    QString pendingIface_;
-    QString pendingCfilter_;
-    int pendingMaxPackets_ = 0;
-    QString pendingWriteFile_;
-    QString pendingGuardedAction_;
+    bool userStopped_ = false;
+    PendingAction pendingAction_;
 
     QString captureInterface_;
     QString captureFilter_;

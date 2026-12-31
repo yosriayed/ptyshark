@@ -60,38 +60,16 @@ Item {
         clip: true
 
         Repeater {
-            model: dataSourceTabs.visible ? root.packetBytes.dataSources : []
-            delegate: Item {
+            model: root.packetBytes.dataSources
+            delegate: SelectablePill {
                 id: dsTabDelegate
-                required property var modelData
-                readonly property bool isActive: Number(dsTabDelegate.modelData.index) === root.packetBytes.activeDataSourceIndex
-
-                implicitWidth: tabText.implicitWidth + 2
-                implicitHeight: 1
-                width: implicitWidth
-                height: 1
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: dsTabDelegate.isActive ? Theme.selectedBg : "transparent"
-                }
-
-                Text {
-                    id: tabText
-                    anchors.centerIn: parent
-                    text: dsTabDelegate.modelData.name + " (" + dsTabDelegate.modelData.length + " B)"
-                    textFormat: Text.PlainText
-                    color: dsTabDelegate.isActive ? Theme.selectedFg : Theme.textDim
-                    bold: dsTabDelegate.isActive
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        bytes.contentY = 0;
-                        root.packetBytes.setActiveDataSourceIndex(Number(dsTabDelegate.modelData.index));
-                        bytes.focus = true;
-                    }
+                required property dataSourceInfo modelData
+                selected: dsTabDelegate.modelData.index === root.packetBytes.activeDataSourceIndex
+                text: dsTabDelegate.modelData.name + " (" + dsTabDelegate.modelData.length + " B)"
+                onClicked: {
+                    bytes.contentY = 0;
+                    root.packetBytes.setActiveDataSourceIndex(dsTabDelegate.modelData.index);
+                    bytes.focus = true;
                 }
             }
         }
@@ -147,6 +125,9 @@ Item {
             }
             const total = root.packetBytes.byteCount;
             if (total <= 0) {
+                if (event.key === Qt.Key_Right && !(event.modifiers & Qt.ShiftModifier)) {
+                    event.accepted = true;
+                }
                 return;
             }
             const current = root.packetBytes.selectedByte >= 0 ? root.packetBytes.selectedByte : 0;
@@ -202,7 +183,10 @@ Item {
             }
         }
 
-        anchors.fill: bytes
+        anchors {
+            fill: bytes
+            rightMargin: bytes.rightPadding
+        }
 
         onPressed: event => {
             handlePointer(event.x, event.y);
@@ -219,10 +203,10 @@ Item {
             }
         }
         onWheel: event => {
-            if (event.wheelDeltaY > 0 || event.nativeButton === 64) {
+            if (event.wheelDeltaY > 0) {
                 bytes.contentY = Math.max(0, bytes.contentY - 1);
                 event.accepted = true;
-            } else if (event.wheelDeltaY < 0 || event.nativeButton === 65) {
+            } else if (event.wheelDeltaY < 0) {
                 const maxScroll = Math.max(0, root.packetBytes.rowCount - bytes.height);
                 bytes.contentY = Math.min(maxScroll, bytes.contentY + 1);
                 event.accepted = true;

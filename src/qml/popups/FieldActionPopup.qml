@@ -5,11 +5,10 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Popup {
+ModalDialog {
     id: root
 
     property string fieldLabel: ""
-    property string fieldAbbrev: ""
     property string fieldFilterExpr: ""
     property string fieldValue: ""
     property bool hasActiveFilter: false
@@ -109,9 +108,8 @@ Popup {
     signal prepareFilterRequested(string expr, int action)
     signal copyTextRequested(string text)
 
-    function openForField(label: string, abbrev: string, filterExpr: string, value: string, activeFilter: bool): void {
+    function openForField(label: string, filterExpr: string, value: string, activeFilter: bool): void {
         root.fieldLabel = label;
-        root.fieldAbbrev = abbrev;
         root.fieldFilterExpr = filterExpr;
         root.fieldValue = value;
         root.hasActiveFilter = activeFilter;
@@ -150,13 +148,14 @@ Popup {
         return false;
     }
 
-    anchors.centerIn: parent
-    width: Math.min(parent ? Math.max(44, parent.width - 6) : 64, 68)
-    height: Math.min(parent ? Math.max(9, parent.height - 4) : 17, root.menuItems.length + 5)
-    modal: true
-    dimBackground: true
+    preferredWidth: 68
+    minWidth: 44
+    horizontalMargin: 6
+    preferredHeight: root.menuItems.length + 5
+    minHeight: 9
+    showFooter: false
     closePolicy: Popup.CloseOnOutsideClick
-    focusPolicy: Qt.StrongFocus
+    initialFocusItem: root
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
@@ -177,160 +176,133 @@ Popup {
         event.accepted = true;
     }
 
-    Rectangle {
+    titleContent: RowLayout {
         anchors.fill: parent
-        color: Theme.bg
-        border.style: Border.Single
-        border.color: Theme.borderFocus
+        spacing: 2
 
-        Item {
+        Text {
+            Layout.fillWidth: true
+            clip: true
+            text: qsTr("Field Actions")
+            textFormat: Text.PlainText
+            color: Theme.title
+            bold: true
+        }
+
+        Text {
+            text: qsTr("[Esc] Close")
+            textFormat: Text.PlainText
+            color: Theme.textDim
+        }
+    }
+
+    // Expression preview strip
+    Item {
+        id: exprStrip
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+        }
+        height: 1
+
+        Rectangle {
             anchors.fill: parent
+            color: Theme.barBg
+        }
 
-            Item {
-                id: titleBar
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                }
-                height: 1
+        Text {
+            id: exprPreview
+            anchors {
+                fill: parent
+                leftMargin: 2
+                rightMargin: 2
+            }
+            clip: true
+            text: root.fieldFilterExpr.length > 0 ? root.fieldFilterExpr : root.fieldLabel
+            textFormat: Text.PlainText
+            color: Theme.accentCyan
+            bold: true
+        }
+    }
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.chromeBg
-                }
+    ListView {
+        id: actionListView
+        objectName: "fieldActionList"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: exprStrip.bottom
+            topMargin: 1
+            bottom: parent.bottom
+        }
+        clip: true
+        focusPolicy: Qt.NoFocus
+        model: root.menuItems
+        currentIndex: root.selectedIndex
 
-                RowLayout {
-                    anchors {
-                        fill: parent
-                        leftMargin: 2
-                        rightMargin: 2
-                    }
-                    spacing: 2
+        delegate: Item {
+            id: actionDelegate
+            required property int index
+            required property var modelData
+            readonly property bool isCurrent: actionDelegate.index === root.selectedIndex
 
-                    Text {
-                        Layout.fillWidth: true
-                        clip: true
-                        text: qsTr("Field Actions")
-                        textFormat: Text.PlainText
-                        color: Theme.title
-                        bold: true
-                    }
+            width: Math.max(1, actionListView.width)
+            height: 1
 
-                    Text {
-                        text: qsTr("[Esc] Close")
-                        textFormat: Text.PlainText
-                        color: Theme.textDim
-                    }
-                }
+            Rectangle {
+                anchors.fill: parent
+                color: actionDelegate.isCurrent ? Theme.selectedBg : "transparent"
             }
 
-            // Expression preview strip
-            Item {
-                id: exprStrip
+            RowLayout {
                 anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
+                    fill: parent
+                    leftMargin: 2
+                    rightMargin: 2
                 }
-                height: 1
+                spacing: 1
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.barBg
+                Text {
+                    Layout.preferredWidth: 2
+                    Layout.minimumWidth: 2
+                    text: actionDelegate.isCurrent ? "▸ " : "  "
+                    textFormat: Text.PlainText
+                    color: Theme.selectedFg
+                    bold: true
                 }
 
                 Text {
-                    id: exprPreview
-                    anchors {
-                        fill: parent
-                        leftMargin: 2
-                        rightMargin: 2
-                    }
-                    clip: true
-                    text: root.fieldFilterExpr.length > 0 ? root.fieldFilterExpr : root.fieldLabel
+                    Layout.preferredWidth: 4
+                    Layout.minimumWidth: 4
+                    text: "[" + actionDelegate.modelData.key + "]"
                     textFormat: Text.PlainText
-                    color: Theme.accentCyan
+                    color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.accentAmber
                     bold: true
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    clip: true
+                    text: actionDelegate.modelData.label
+                    textFormat: Text.PlainText
+                    color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.textPrimary
+                    bold: actionDelegate.isCurrent
+                }
+
+                Text {
+                    text: actionDelegate.modelData.section
+                    textFormat: Text.PlainText
+                    color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
                 }
             }
 
-            ListView {
-                id: actionListView
-                objectName: "fieldActionList"
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: exprStrip.bottom
-                    topMargin: 1
-                    bottom: parent.bottom
-                }
-                clip: true
-                focusPolicy: Qt.NoFocus
-                model: root.menuItems
-                currentIndex: root.selectedIndex
-
-                delegate: Item {
-                    id: actionDelegate
-                    required property int index
-                    required property var modelData
-                    readonly property bool isCurrent: actionDelegate.index === root.selectedIndex
-
-                    width: Math.max(1, actionListView.width)
-                    height: 1
-
-                    Rectangle {
-                        anchors.fill: parent
-                        color: actionDelegate.isCurrent ? Theme.selectedBg : "transparent"
-                    }
-
-                    RowLayout {
-                        anchors {
-                            fill: parent
-                            leftMargin: 2
-                            rightMargin: 2
-                        }
-                        spacing: 1
-
-                        Text {
-                            Layout.preferredWidth: 2
-                            Layout.minimumWidth: 2
-                            text: actionDelegate.isCurrent ? "▸ " : "  "
-                            textFormat: Text.PlainText
-                            color: Theme.selectedFg
-                            bold: true
-                        }
-
-                        Text {
-                            Layout.preferredWidth: 4
-                            Layout.minimumWidth: 4
-                            text: "[" + actionDelegate.modelData.key + "]"
-                            textFormat: Text.PlainText
-                            color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.accentAmber
-                            bold: true
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 0
-                            clip: true
-                            text: actionDelegate.modelData.label
-                            textFormat: Text.PlainText
-                            color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.textPrimary
-                            bold: actionDelegate.isCurrent
-                        }
-
-                        Text {
-                            text: actionDelegate.modelData.section
-                            textFormat: Text.PlainText
-                            color: actionDelegate.isCurrent ? Theme.selectedFg : Theme.textDim
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.executeItem(actionDelegate.index)
-                    }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    const idx = actionDelegate.index;
+                    Qt.callLater(root.executeItem, idx);
                 }
             }
         }

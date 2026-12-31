@@ -59,7 +59,6 @@ public:
     Q_INVOKABLE QString resolvePath(const QString &inputPath) const;
     Q_INVOKABLE bool isDirectory(const QString &path) const;
     Q_INVOKABLE bool fileExists(const QString &path) const;
-    Q_INVOKABLE QString defaultSaveFilename(const QString &currentName, bool isLive) const;
 
     static bool isCaptureFileName(const QString &fileName);
     static QString formatFileSize(qint64 bytes);

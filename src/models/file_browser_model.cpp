@@ -2,9 +2,9 @@
 #include "config.h"
 
 #include "models/file_browser_model.h"
+#include "core/path_utils.h"
 #include "core/ptyshark_types.h"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <algorithm>
@@ -21,7 +21,7 @@ int FileBrowserModel::rowCount(const QModelIndex &parent) const
 
 QVariant FileBrowserModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.parent().isValid()) {
+    if (!index.isValid() || index.parent().isValid() || index.column() != 0) {
         return QVariant();
     }
     const int row = index.row();
@@ -60,18 +60,7 @@ QHash<int, QByteArray> FileBrowserModel::roleNames() const
 
 bool FileBrowserModel::isCaptureFileName(const QString &fileName)
 {
-    QString lower = fileName.toLower();
-    if (lower.endsWith(QLatin1String(".gz"))) {
-        lower.chop(3);
-    } else if (lower.endsWith(QLatin1String(".zst"))) {
-        lower.chop(4);
-    } else if (lower.endsWith(QLatin1String(".lz4"))) {
-        lower.chop(4);
-    }
-    return lower.endsWith(QLatin1String(".pcapng")) || lower.endsWith(QLatin1String(".pcap")) ||
-           lower.endsWith(QLatin1String(".cap")) || lower.endsWith(QLatin1String(".snoop")) ||
-           lower.endsWith(QLatin1String(".erf")) || lower.endsWith(QLatin1String(".ntar")) ||
-           lower.endsWith(QLatin1String(".dmp"));
+    return PathUtils::isCaptureFileName(fileName);
 }
 
 QString FileBrowserModel::formatFileSize(qint64 bytes)
@@ -89,21 +78,7 @@ void FileBrowserModel::setErrorMessage(const QString &msg)
 
 QString FileBrowserModel::resolvePath(const QString &inputPath) const
 {
-    QString trimmed = inputPath.trimmed();
-    if (trimmed.isEmpty()) {
-        return currentDir_.isEmpty() ? QDir::currentPath() : currentDir_;
-    }
-    if (trimmed == QLatin1String("~")) {
-        trimmed = QDir::homePath();
-    } else if (trimmed.startsWith(QLatin1String("~/")) || trimmed.startsWith(QLatin1String("~\\"))) {
-        trimmed = QDir::homePath() + trimmed.mid(1);
-    }
-    const QFileInfo fi(trimmed);
-    if (fi.isRelative()) {
-        const QDir base(currentDir_.isEmpty() ? QDir::currentPath() : currentDir_);
-        return QDir::cleanPath(base.filePath(trimmed));
-    }
-    return QDir::cleanPath(fi.absoluteFilePath());
+    return PathUtils::resolvePath(inputPath, currentDir_);
 }
 
 bool FileBrowserModel::isDirectory(const QString &path) const
@@ -117,20 +92,6 @@ bool FileBrowserModel::fileExists(const QString &path) const
     const QString resolved = resolvePath(path);
     const QFileInfo fi(resolved);
     return fi.exists() && fi.isFile();
-}
-
-QString FileBrowserModel::defaultSaveFilename(const QString &currentName, bool isLive) const
-{
-    if (isLive || currentName.isEmpty() || currentName.startsWith(QLatin1String("live:"))) {
-        const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-        return QStringLiteral("capture-%1.pcapng").arg(stamp);
-    }
-    const QFileInfo fi(currentName);
-    const QString base = fi.completeBaseName();
-    if (base.isEmpty()) {
-        return QStringLiteral("capture.pcapng");
-    }
-    return base + QStringLiteral("-export.pcapng");
 }
 
 bool FileBrowserModel::navigateTo(const QString &path)
@@ -156,7 +117,8 @@ bool FileBrowserModel::navigateTo(const QString &path)
     QVector<FileBrowserEntry> nextEntries;
     nextEntries.reserve(infoList.size() + 1);
 
-    if (!cleanParent.isEmpty() && cleanParent != cleanCurrent) {
+    const bool hasParentEntry = !cleanParent.isEmpty() && cleanParent != cleanCurrent;
+    if (hasParentEntry) {
         nextEntries.push_back(FileBrowserEntry{
             QStringLiteral(".."),
             cleanParent,
@@ -167,45 +129,45 @@ bool FileBrowserModel::navigateTo(const QString &path)
         });
     }
 
-    QVector<FileBrowserEntry> items;
-    items.reserve(infoList.size());
     for (const QFileInfo &fi : infoList) {
         const bool isDir = fi.isDir();
         const QString name = fi.fileName();
-        items.push_back(FileBrowserEntry{
+        const qint64 sz = isDir ? 0 : fi.size();
+        nextEntries.push_back(FileBrowserEntry{
             isDir ? (name + QLatin1Char('/')) : name,
             QDir::cleanPath(fi.absoluteFilePath()),
             isDir,
             !isDir && isCaptureFileName(name),
-            isDir ? 0 : fi.size(),
-            isDir ? QStringLiteral("<DIR>") : formatFileSize(fi.size()),
+            sz,
+            isDir ? QStringLiteral("<DIR>") : formatFileSize(sz),
         });
     }
 
-    std::sort(items.begin(), items.end(), [](const FileBrowserEntry &a, const FileBrowserEntry &b) {
-        if (a.isDir != b.isDir) {
-            return a.isDir;
-        }
-        if (!a.isDir && a.isCapture != b.isCapture) {
-            return a.isCapture;
-        }
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
-    });
-
-    nextEntries.reserve(nextEntries.size() + items.size());
-    for (FileBrowserEntry &item : items) {
-        nextEntries.push_back(std::move(item));
-    }
+    std::sort(nextEntries.begin() + (hasParentEntry ? 1 : 0), nextEntries.end(),
+              [](const FileBrowserEntry &a, const FileBrowserEntry &b) {
+                  if (a.isDir != b.isDir) {
+                      return a.isDir;
+                  }
+                  if (!a.isDir && a.isCapture != b.isCapture) {
+                      return a.isCapture;
+                  }
+                  return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+              });
 
     const int prevCount = static_cast<int>(entries_.size());
+    const bool dirChanged = (currentDir_ != cleanCurrent || parentDir_ != cleanParent);
+    const bool hadError = !errorMessage_.isEmpty();
+
     beginResetModel();
     entries_ = std::move(nextEntries);
-    endResetModel();
-
-    setErrorMessage(QString());
-    const bool dirChanged = (currentDir_ != cleanCurrent || parentDir_ != cleanParent);
     currentDir_ = cleanCurrent;
     parentDir_ = cleanParent;
+    errorMessage_.clear();
+    endResetModel();
+
+    if (hadError) {
+        emit errorMessageChanged();
+    }
     if (dirChanged) {
         emit currentDirChanged();
     }

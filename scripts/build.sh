@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Standalone headless build helper for ptyshark against an unmodified
-# upstream Wireshark source tree (>= 4.7; applies patches/wireshark-qtcore-models.patch
-# in a build-directory overlay when ui/qt/models/CMakeLists.txt is not yet upstream).
+# Standalone headless build helper for ptyshark against a Wireshark source
+# tree providing the Qt6::Core-only ui/qt/core/CMakeLists.txt target.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TUI_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [[ "${1:-}" == -* ]]; then
+    echo "Usage: $0 [wireshark_src] [build_dir] [extra CMake args...]" >&2
+    echo "Error: positional argument 1 looks like a flag ('${1}'); pass '' for default wireshark_src." >&2
+    exit 2
+fi
+if [[ "${2:-}" == -* ]]; then
+    echo "Usage: $0 [wireshark_src] [build_dir] [extra CMake args...]" >&2
+    echo "Error: positional argument 2 looks like a flag ('${2}'); pass '' for default build_dir." >&2
+    exit 2
+fi
 WIRESHARK_SRC="${1:-${WIRESHARK_SRC:-}}"
 BUILD_DIR="${2:-${BUILD_DIR:-${TUI_DIR}/build}}"
 
@@ -39,12 +48,13 @@ if [[ -n "${WIRESHARK_SRC}" ]]; then
     fi
 elif [[ "${USE_LOCAL_SIBLINGS}" == "1" && -f "${TUI_DIR}/../wireshark/CMakeLists.txt" ]]; then
     WIRESHARK_SRC="${TUI_DIR}/../wireshark"
-elif [[ -f "${TUI_DIR}/third_party/wireshark/CMakeLists.txt" ]]; then
-    WIRESHARK_SRC="${TUI_DIR}/third_party/wireshark"
 else
-    WIRESHARK_SRC="${TUI_DIR}/third_party/wireshark"
-    echo "==> Fetching Wireshark (${WIRESHARK_GIT_URL} @ ${WIRESHARK_GIT_REF}) into ${WIRESHARK_SRC}..."
-    "${SCRIPT_DIR}/checkout_repo.sh" "${WIRESHARK_GIT_URL}" "${WIRESHARK_GIT_REF}" "${WIRESHARK_SRC}"
+    # Always default auto-clones into the build tree (never dirtying the source tree).
+    WIRESHARK_SRC="${BUILD_DIR}/_deps/wireshark-src"
+    if [[ ! -f "${WIRESHARK_SRC}/CMakeLists.txt" ]]; then
+        echo "==> Fetching Wireshark (${WIRESHARK_GIT_URL} @ ${WIRESHARK_GIT_REF}) into ${WIRESHARK_SRC}..."
+        "${SCRIPT_DIR}/checkout_repo.sh" "${WIRESHARK_GIT_URL}" "${WIRESHARK_GIT_REF}" "${WIRESHARK_SRC}"
+    fi
 fi
 
 # Fail early with a clear message if BUILD_DIR belongs to a different CMake source root.
@@ -81,8 +91,8 @@ if [[ "${USE_LOCAL_SIBLINGS}" == "1" ]]; then
     fi
 fi
 
-BUILD_TSHARK="${BUILD_TSHARK:-ON}"
 BUILD_TESTS="${BUILD_TESTS:-ON}"
+BUILD_TSHARK="${BUILD_TSHARK:-${BUILD_TESTS}}"
 
 cmake -S "${TUI_DIR}" -B "${BUILD_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-RelWithDebInfo}" \
@@ -94,6 +104,9 @@ cmake -S "${TUI_DIR}" -B "${BUILD_DIR}" -G Ninja \
 
 TARGETS=(ptyshark)
 if [[ "${BUILD_TESTS}" == "ON" ]]; then
-    TARGETS+=(ptyshark_harness ptyshark_qmllint tst_ptyshark_units tst_ptyshark_integration)
+    TARGETS+=(ptyshark_harness tst_ptyshark_units tst_ptyshark_integration)
+    if cmake --build "${BUILD_DIR}" --target help 2>/dev/null | grep -qE '(^|[[:space:]])ptyshark_qmllint(:|[[:space:]]|$)'; then
+        TARGETS+=(ptyshark_qmllint)
+    fi
 fi
 cmake --build "${BUILD_DIR}" --target "${TARGETS[@]}"

@@ -7,7 +7,6 @@
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
-#include <functional>
 
 #include <epan/cfile.h>
 
@@ -18,17 +17,26 @@ struct field_info;
 class PacketBytesController;
 class PacketListProxyModel;
 
-struct PacketSearchHost {
-    capture_file *capture = nullptr;
-    PacketListProxyModel *packets = nullptr;
-    PacketBytesController *packetBytes = nullptr;
+class IPacketSearchHost
+{
+public:
+    virtual ~IPacketSearchHost() = default;
 
-    std::function<bool()> isInitialized;
-    std::function<bool()> isBusy;
-    std::function<void(bool)> setBusy;
-    std::function<void(int)> selectRow;
-    std::function<void(field_info *)> selectMatchedField;
-    std::function<void(const QString &)> report;
+    virtual capture_file *captureFile() = 0;
+    virtual PacketListProxyModel *packetProxy() = 0;
+    virtual PacketBytesController *packetBytes() = 0;
+    virtual bool isInitialized() const = 0;
+    virtual bool isBusy() const = 0;
+    virtual void setBusy(bool busy) = 0;
+    virtual int selectedRow() const = 0;
+    virtual int sortColumn() const = 0;
+    virtual void selectRow(int row) = 0;
+    virtual void selectRowDuringSearch(int row) = 0;
+    virtual void selectMatchedField(field_info *fi) = 0;
+    virtual void beginProgress(const QString &task, bool cancellable, bool *stopFlag) = 0;
+    virtual void updateProgress(int percent, const QString &status) = 0;
+    virtual void endProgress() = 0;
+    virtual void report(const QString &message) = 0;
 };
 
 class PacketSearchController : public QObject
@@ -50,7 +58,7 @@ public:
     explicit PacketSearchController(QObject *parent = nullptr);
     ~PacketSearchController() override = default;
 
-    void bindHost(PacketSearchHost host) { host_ = std::move(host); }
+    void bindHost(IPacketSearchHost *host) { host_ = host; }
 
     Ptyshark::FindMode mode() const { return mode_; }
     void setMode(Ptyshark::FindMode mode);
@@ -76,6 +84,7 @@ public:
     Q_INVOKABLE bool findNext();
     Q_INVOKABLE bool findPrevious();
     Q_INVOKABLE bool goToFrame(int frameNumber);
+    Q_INVOKABLE bool goToFrameText(const QString &text);
 
     Q_INVOKABLE static QString composeFieldFilter(const QString &currentFilter, const QString &fieldExpr,
                                                   Ptyshark::FieldFilterAction action);
@@ -87,7 +96,7 @@ signals:
 private:
     void setSearchResult(bool found, const QString &error);
 
-    PacketSearchHost host_;
+    IPacketSearchHost *host_ = nullptr;
     Ptyshark::FindMode mode_ = Ptyshark::FindMode::DisplayFilter;
     Ptyshark::FindScope scope_ = Ptyshark::FindScope::PacketDetails;
     bool caseSensitive_ = false;

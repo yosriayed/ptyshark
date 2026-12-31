@@ -20,6 +20,7 @@ VERSION="${PTYSHARK_VERSION:-latest}"
 FROM_FILE=""
 UNINSTALL=0
 SKIP_VERIFY=0
+FORCE=0
 
 if [ "$(id -u)" -eq 0 ]; then
     DEFAULT_INSTALL_DIR="/usr/local/lib/ptyshark"
@@ -53,6 +54,13 @@ normalize_abs_path() {
         /*) abs="${target}" ;;
         *)  abs="$(pwd)/${target}" ;;
     esac
+    # Collapse duplicate slashes (including POSIX implementation-defined leading "//").
+    while [ "${abs#//}" != "${abs}" ]; do
+        abs="/${abs#//}"
+    done
+    case "/${abs}/" in
+        */../*) err "${label} must not contain '..' path segments: ${target}" ;;
+    esac
     # Collapse trailing slashes (preserving root "/") and reject "/." or "/.." tails.
     while [ "${abs}" != "/" ] && [ "${abs%/}" != "${abs}" ]; do
         abs="${abs%/}"
@@ -73,6 +81,24 @@ normalize_abs_path() {
         abs="${abs%/}"
     done
     printf '%s\n' "${abs}"
+}
+
+validate_repo_and_version() {
+    case "${REPO}" in
+        *[!0-9A-Za-z._/-]*|""|*..*|/*|*/)
+            err "invalid repository slug '${REPO}' (expected owner/repo)"
+            ;;
+    esac
+    repo_owner="${REPO%%/*}"
+    repo_name="${REPO#*/}"
+    if [ -z "${repo_owner}" ] || [ -z "${repo_name}" ] || [ "${repo_owner}" = "${REPO}" ] || [ "${repo_name#*/}" != "${repo_name}" ]; then
+        err "invalid repository slug '${REPO}' (expected owner/repo)"
+    fi
+    case "${VERSION}" in
+        ""|*[!0-9A-Za-z._+-]*|*..*|/*)
+            err "invalid release version tag '${VERSION}'"
+            ;;
+    esac
 }
 
 validate_install_dir() {
@@ -105,6 +131,7 @@ Options:
   --dir <path>             Install bundle directory (default: ${DEFAULT_INSTALL_DIR})
   --bin-dir <path>         Symlink directory for ptyshark (default: ${DEFAULT_BIN_DIR})
   --from-file <path>       Install from a local .tar.gz bundle instead of downloading
+  --force                  Overwrite an existing non-ptyshark install directory
   --insecure-skip-verify   Skip SHA-256 verification (not recommended)
   --uninstall              Remove ptyshark bundle and symlink
   -h, --help               Show this help
@@ -132,6 +159,10 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || err "--from-file requires an argument"
             FROM_FILE="$2"
             shift 2
+            ;;
+        --force)
+            FORCE=1
+            shift
             ;;
         --insecure-skip-verify)
             SKIP_VERIFY=1
@@ -161,12 +192,33 @@ if [ "${UNINSTALL}" -eq 1 ]; then
     if [ -e "${INSTALL_DIR}" ] && [ ! -e "${INSTALL_DIR}/bin/ptyshark" ] && [ ! -e "${INSTALL_DIR}/bin/qt.conf" ]; then
         err "refusing to remove '${INSTALL_DIR}': does not look like a ptyshark bundle (missing bin/ptyshark)"
     fi
-    say "Removing ${BIN_DIR}/ptyshark and ${INSTALL_DIR}..."
-    rm -f "${BIN_DIR}/ptyshark"
+    say "Removing ${INSTALL_DIR}..."
+    if [ -L "${BIN_DIR}/ptyshark" ]; then
+        link_target="$(readlink "${BIN_DIR}/ptyshark" 2>/dev/null || true)"
+        case "${link_target}" in
+            "${INSTALL_DIR}/"*|"${INSTALL_DIR}/bin/ptyshark")
+                say "Removing symlink ${BIN_DIR}/ptyshark..."
+                rm -f "${BIN_DIR}/ptyshark"
+                ;;
+            *)
+                say "Keeping ${BIN_DIR}/ptyshark (points to '${link_target}', outside '${INSTALL_DIR}')."
+                ;;
+        esac
+    elif [ -e "${BIN_DIR}/ptyshark" ]; then
+        say "Keeping ${BIN_DIR}/ptyshark (not a symlink to '${INSTALL_DIR}')."
+    fi
     rm -rf "${INSTALL_DIR}"
     say "ptyshark uninstalled."
     exit 0
 fi
+
+if [ -d "${INSTALL_DIR}" ] && [ -n "$(ls -A "${INSTALL_DIR}" 2>/dev/null)" ]; then
+    if [ ! -e "${INSTALL_DIR}/bin/ptyshark" ] && [ ! -e "${INSTALL_DIR}/bin/qt.conf" ] && [ "${FORCE}" -ne 1 ]; then
+        err "refusing to overwrite non-empty directory '${INSTALL_DIR}' that does not look like an existing ptyshark bundle (pass --force to override)"
+    fi
+fi
+
+validate_repo_and_version
 
 need_cmd tar
 need_cmd uname
@@ -202,8 +254,20 @@ if [ "${OS}" = "linux" ]; then
 fi
 
 TMP_DIR="$(mktemp -d)"
+STAGE_TARGET=""
+BACKUP_DIR=""
 cleanup() {
     rm -rf "${TMP_DIR}"
+    if [ -n "${STAGE_TARGET}" ] && [ -e "${STAGE_TARGET}" ]; then
+        rm -rf "${STAGE_TARGET}"
+    fi
+    if [ -n "${BACKUP_DIR}" ] && [ -e "${BACKUP_DIR}" ]; then
+        if [ ! -e "${INSTALL_DIR}" ]; then
+            mv "${BACKUP_DIR}" "${INSTALL_DIR}" 2>/dev/null || true
+        else
+            rm -rf "${BACKUP_DIR}"
+        fi
+    fi
 }
 trap cleanup EXIT INT TERM
 
@@ -217,11 +281,12 @@ else
 
     if [ "${VERSION}" = "latest" ]; then
         say "Resolving latest release from github.com/${REPO}..."
-        LATEST_URL="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")"
+        LATEST_URL="$(curl --proto '=https' --tlsv1.2 -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")"
         VERSION="${LATEST_URL##*/}"
         if [ -z "${VERSION}" ] || [ "${VERSION}" = "latest" ] || [ "${VERSION}" = "releases" ]; then
             err "could not resolve latest release tag for ${REPO}; pass --version <tag>"
         fi
+        validate_repo_and_version
     fi
 
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
@@ -229,7 +294,7 @@ else
     ARCHIVE_NAME=""
     EXPECTED=""
 
-    if curl -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
+    if curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${SUMS_PATH}" "${BASE_URL}/SHA256SUMS.txt"; then
         MATCH="$(awk -v ver="${VERSION}" -v os="${OS}" -v arch="${ARCH}" '{
             sub(/\r$/, "")
             file = $2
@@ -269,13 +334,14 @@ else
     fi
 
     if [ -z "${ARCHIVE_NAME}" ]; then
+        say "WARNING: Could not discover exact Wireshark-tagged archive name from SHA256SUMS.txt; trying legacy filename."
         ARCHIVE_NAME="ptyshark-${VERSION}-${OS}-${ARCH}.tar.gz"
     fi
 
     TARBALL_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
 
     say "Downloading ${ARCHIVE_NAME} (${VERSION})..."
-    curl -fsSL --retry 3 -o "${TARBALL_PATH}" "${BASE_URL}/${ARCHIVE_NAME}"
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${TARBALL_PATH}" "${BASE_URL}/${ARCHIVE_NAME}"
 
     if [ "${SKIP_VERIFY}" -eq 0 ]; then
         say "Verifying SHA-256 checksum..."
@@ -295,7 +361,11 @@ fi
 
 EXTRACT_DIR="${TMP_DIR}/extract"
 mkdir -p "${EXTRACT_DIR}"
-tar -xzf "${TARBALL_PATH}" -C "${EXTRACT_DIR}"
+if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
+    tar --no-same-owner -xzf "${TARBALL_PATH}" -C "${EXTRACT_DIR}"
+else
+    tar -xzf "${TARBALL_PATH}" -C "${EXTRACT_DIR}"
+fi
 
 # Find top-level directory containing bin/ptyshark
 BUNDLE_ROOT=""
@@ -311,14 +381,26 @@ else
 fi
 [ -n "${BUNDLE_ROOT}" ] || err "archive did not contain bin/ptyshark"
 
+if [ "$(id -u)" -eq 0 ]; then
+    chown -R 0:0 "${BUNDLE_ROOT}"
+fi
+
 INSTALL_PARENT="$(dirname "${INSTALL_DIR}")"
 INSTALL_BASE="$(basename "${INSTALL_DIR}")"
 mkdir -p "${INSTALL_PARENT}" "${BIN_DIR}"
 STAGE_TARGET="${INSTALL_PARENT}/.${INSTALL_BASE}.new.$$"
-rm -rf "${STAGE_TARGET}"
+BACKUP_DIR="${INSTALL_PARENT}/.${INSTALL_BASE}.old.$$"
+rm -rf "${STAGE_TARGET}" "${BACKUP_DIR}"
 mv "${BUNDLE_ROOT}" "${STAGE_TARGET}"
-rm -rf "${INSTALL_DIR}"
+if [ -e "${INSTALL_DIR}" ]; then
+    mv "${INSTALL_DIR}" "${BACKUP_DIR}"
+fi
 mv "${STAGE_TARGET}" "${INSTALL_DIR}"
+STAGE_TARGET=""
+if [ -e "${BACKUP_DIR}" ]; then
+    rm -rf "${BACKUP_DIR}"
+    BACKUP_DIR=""
+fi
 
 ln -sfn "${INSTALL_DIR}/bin/ptyshark" "${BIN_DIR}/ptyshark"
 
@@ -339,7 +421,14 @@ if [ -x "${INSTALL_DIR}/bin/dumpcap" ]; then
     say ""
     say "Live capture tip (optional — reading pcap files works without privileges):"
     if [ "${OS}" = "linux" ]; then
-        say "  sudo setcap cap_net_raw,cap_net_admin+eip \"${INSTALL_DIR}/bin/dumpcap\""
+        say "  Option 1: Run 'sudo ptyshark' when performing live captures."
+        say "  Option 2: Install your distribution's dumpcap (e.g. wireshark-common / wireshark-cli)"
+        say "            so non-root live capture works via the system dumpcap binary."
+        if [ "$(id -u)" -eq 0 ] && command -v patchelf >/dev/null 2>&1; then
+            say "  Option 3 (isolated literal RPATH for bundled dumpcap under Linux AT_SECURE):"
+            say "    patchelf --force-rpath --set-rpath \"${INSTALL_DIR}/lib\" \"${INSTALL_DIR}/bin/dumpcap\""
+            say "    setcap cap_net_raw,cap_net_admin+eip \"${INSTALL_DIR}/bin/dumpcap\""
+        fi
     elif [ "${OS}" = "darwin" ]; then
         say "  Install Wireshark's ChmodBPF package or run: sudo ptyshark"
     fi

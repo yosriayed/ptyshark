@@ -3,13 +3,16 @@
 
 #include "services/settings_store.h"
 
+#include "core/packet_list_layout.h"
+#include "core/path_utils.h"
+#include "core/terminal_color_util.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 
 #include <app/application_flavor.h>
 #include <wsutil/filesystem.h>
@@ -18,26 +21,6 @@ namespace
 {
 
 constexpr auto kSaveDebounce = std::chrono::milliseconds(250);
-
-double linearizeSrgbChannel(double c)
-{
-    return c <= 0.03928 ? (c / 12.92) : std::pow((c + 0.055) / 1.055, 2.4);
-}
-
-double relativeLuminance(const qmltui::Color &c)
-{
-    return 0.2126 * linearizeSrgbChannel(c.red()) + 0.7152 * linearizeSrgbChannel(c.green()) +
-           0.0722 * linearizeSrgbChannel(c.blue());
-}
-
-double contrastRatio(const qmltui::Color &a, const qmltui::Color &b)
-{
-    const double l1 = relativeLuminance(a);
-    const double l2 = relativeLuminance(b);
-    const double hi = (std::max)(l1, l2);
-    const double lo = (std::min)(l1, l2);
-    return (hi + 0.05) / (lo + 0.05);
-}
 
 } // namespace
 
@@ -76,16 +59,26 @@ void SettingsStore::load()
 
     QSettings settings(path, QSettings::IniFormat);
     if (settings.status() != QSettings::NoError) {
-        qWarning("Failed to read settings from %s (status %d)", qPrintable(path), int(settings.status()));
+        persistenceBlocked_ = true;
+        lastWarning_ = QStringLiteral("Failed to read settings file; settings persistence disabled for this session");
+        qWarning("Failed to read settings from %s (status %d); disabling settings writes for this session",
+                 qPrintable(path), int(settings.status()));
+        emit warningReported(lastWarning_);
         return;
     }
 
     bool okSchema = false;
     const int schemaVersion = settings.value(QStringLiteral("schema_version")).toInt(&okSchema);
     if (!okSchema || schemaVersion != Ptyshark::kSettingsSchemaVersion) {
-        qWarning("Ignoring settings in %s with unsupported schema_version", qPrintable(path));
+        persistenceBlocked_ = true;
+        lastWarning_ = QStringLiteral("Settings file uses unsupported schema version; preserving file unchanged");
+        qWarning("Ignoring settings in %s with unsupported schema_version; preserving file unchanged",
+                 qPrintable(path));
+        emit warningReported(lastWarning_);
         return;
     }
+    persistenceBlocked_ = false;
+    lastWarning_.clear();
 
     const QString themeStr = settings.value(QStringLiteral("theme")).toString();
     if (const auto parsedTheme = Ptyshark::themeFromKey(themeStr)) {
@@ -97,8 +90,9 @@ void SettingsStore::load()
 
     const QString colorModeStr = settings.value(QStringLiteral("color_mode")).toString();
     if (const auto parsedMode = Ptyshark::colorModeFromKey(colorModeStr)) {
-        if (colorMode_ != *parsedMode) {
-            colorMode_ = *parsedMode;
+        const Ptyshark::ColorMode prevEffective = colorMode();
+        colorMode_ = *parsedMode;
+        if (colorMode() != prevEffective) {
             emit colorModeChanged();
         }
     }
@@ -116,13 +110,16 @@ void SettingsStore::load()
         const auto decodedResult = QByteArray::fromBase64Encoding(layoutB64, QByteArray::AbortOnBase64DecodingErrors);
         if (decodedResult.decodingStatus == QByteArray::Base64DecodingStatus::Ok) {
             const QString decoded = QString::fromUtf8(decodedResult.decoded);
-            if (!decoded.isEmpty() && layout_ != decoded) {
+            if (layout_ != decoded) {
                 layout_ = decoded;
                 emit layoutChanged();
             }
         } else {
             qWarning("Ignoring malformed layout_b64 in %s", qPrintable(path));
         }
+    } else if (!layout_.isEmpty()) {
+        layout_.clear();
+        emit layoutChanged();
     }
 
     auto loadStringList = [&](const QString &key, int maxEntries, QStringList &target, void (SettingsStore::*sig)()) {
@@ -150,6 +147,9 @@ void SettingsStore::load()
 
 void SettingsStore::save()
 {
+    if (persistenceBlocked_) {
+        return;
+    }
     const QString path = resolveSettingsPath();
     if (path.isEmpty()) {
         return;
@@ -202,17 +202,20 @@ void SettingsStore::scheduleSave()
 void SettingsStore::flush()
 {
     saveTimer_.stop();
-    if (!dirty_) {
+    if (!dirty_ || persistenceBlocked_) {
         return;
     }
-    dirty_ = false;
     if (persistenceReady_ || !pathOverride_.isEmpty()) {
+        dirty_ = false;
         save();
     }
 }
 
 void SettingsStore::setTheme(Ptyshark::ThemeId theme)
 {
+    if (!Ptyshark::themeFromInt(static_cast<int>(theme)).has_value()) {
+        return;
+    }
     if (theme_ != theme) {
         theme_ = theme;
         emit themeChanged();
@@ -222,42 +225,7 @@ void SettingsStore::setTheme(Ptyshark::ThemeId theme)
 
 qmltui::Color SettingsStore::resolveTerminalSelectedFg(const qmltui::TerminalCapabilities &caps) const
 {
-    constexpr int kAnsiBlack = 0;
-    constexpr int kAnsiBlue = 4;
-    constexpr int kAnsiBrightWhite = 15;
-    constexpr double kWcagAaContrast = 4.5;
-
-    const qmltui::Color blue = caps.ansiColor(kAnsiBlue);
-    if (!blue.isValid()) {
-        return qmltui::Color::fromAnsiIndex(kAnsiBrightWhite);
-    }
-
-    const qmltui::Color black = caps.ansiColor(kAnsiBlack);
-    const qmltui::Color brightWhite = caps.ansiColor(kAnsiBrightWhite);
-    const qmltui::Color blackRef = black.isValid() ? black : qmltui::Color::fromArgb32(0xff000000U);
-    const qmltui::Color whiteRef = brightWhite.isValid() ? brightWhite : qmltui::Color::fromArgb32(0xffffffffU);
-
-    const double blackCr = contrastRatio(blackRef, blue);
-    const double whiteCr = contrastRatio(whiteRef, blue);
-
-    qmltui::Color bestColor =
-        (blackCr > whiteCr) ? qmltui::Color::fromAnsiIndex(kAnsiBlack) : qmltui::Color::fromAnsiIndex(kAnsiBrightWhite);
-    double bestCr = (std::max)(blackCr, whiteCr);
-
-    // Prefer pure 16-color ANSI tokens when they already meet WCAG AA (4.5:1);
-    // otherwise allow the host terminal's OSC 11 background RGB on 256/truecolor
-    // terminals if it provides stronger contrast (e.g. Catppuccin, Nord, light themes).
-    const bool allowRgb =
-        caps.colorDepth == qmltui::ColorDepth::TrueColor || caps.colorDepth == qmltui::ColorDepth::Indexed256;
-    const qmltui::Color termBg = caps.defaultBackgroundColor;
-    if (allowRgb && bestCr < kWcagAaContrast && termBg.isValid() && !termBg.isDefault() && !termBg.isTransparent()) {
-        const double bgCr = contrastRatio(termBg, blue);
-        if (bgCr > bestCr) {
-            bestColor = termBg;
-        }
-    }
-
-    return bestColor;
+    return TerminalColorUtil::resolveTerminalSelectedFg(caps);
 }
 
 void SettingsStore::setColorMode(Ptyshark::ColorMode mode)
@@ -265,9 +233,14 @@ void SettingsStore::setColorMode(Ptyshark::ColorMode mode)
     if (!Ptyshark::colorModeFromInt(static_cast<int>(mode)).has_value()) {
         return;
     }
-    if (colorMode_ != mode) {
-        colorMode_ = mode;
+    const Ptyshark::ColorMode prevEffective = colorMode();
+    const bool persistedChanged = (colorMode_ != mode);
+    cliColorModeOverride_ = std::nullopt;
+    colorMode_ = mode;
+    if (colorMode() != prevEffective) {
         emit colorModeChanged();
+    }
+    if (persistedChanged || colorMode() != prevEffective) {
         scheduleSave();
     }
 }
@@ -277,21 +250,22 @@ void SettingsStore::applyCliColorMode(Ptyshark::ColorMode mode)
     if (!Ptyshark::colorModeFromInt(static_cast<int>(mode)).has_value()) {
         return;
     }
-    if (colorMode_ != mode) {
-        colorMode_ = mode;
+    const Ptyshark::ColorMode prevEffective = colorMode();
+    cliColorModeOverride_ = mode;
+    if (colorMode() != prevEffective) {
         emit colorModeChanged();
     }
 }
 
 void SettingsStore::nextColorMode()
 {
-    const int next = (static_cast<int>(colorMode_) + 1) % Ptyshark::kColorModeCount;
+    const int next = (static_cast<int>(colorMode()) + 1) % Ptyshark::kColorModeCount;
     setColorMode(static_cast<Ptyshark::ColorMode>(next));
 }
 
 void SettingsStore::prevColorMode()
 {
-    const int prev = (static_cast<int>(colorMode_) + Ptyshark::kColorModeCount - 1) % Ptyshark::kColorModeCount;
+    const int prev = (static_cast<int>(colorMode()) + Ptyshark::kColorModeCount - 1) % Ptyshark::kColorModeCount;
     setColorMode(static_cast<Ptyshark::ColorMode>(prev));
 }
 
@@ -303,6 +277,9 @@ void SettingsStore::resetAppearance()
 
 void SettingsStore::setLayoutPreset(Ptyshark::LayoutPreset preset)
 {
+    if (!Ptyshark::layoutPresetFromInt(static_cast<int>(preset)).has_value()) {
+        return;
+    }
     if (layoutPreset_ != preset) {
         layoutPreset_ = preset;
         emit layoutPresetChanged();
@@ -326,13 +303,18 @@ void SettingsStore::resetLayout()
     flush();
 }
 
+QString SettingsStore::buildPresetLayoutJson(Ptyshark::LayoutPreset preset, bool wide, const QStringList &collapsedIds,
+                                             const QString &activeId) const
+{
+    return PacketListLayout::buildPresetLayoutJson(preset, wide, collapsedIds, activeId);
+}
+
 void SettingsStore::recordRecentFile(const QString &path)
 {
-    const QString trimmed = path.trimmed();
-    if (trimmed.isEmpty()) {
+    const QString canonical = PathUtils::cleanAbsolutePath(path);
+    if (canonical.isEmpty()) {
         return;
     }
-    const QString canonical = QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
     QStringList updated = recentFiles_;
     updated.removeAll(canonical);
     updated.prepend(canonical);
@@ -348,8 +330,20 @@ void SettingsStore::recordRecentFile(const QString &path)
 
 void SettingsStore::removeRecentFile(const QString &path)
 {
-    const QString cleaned = QDir::cleanPath(path.trimmed());
-    if (recentFiles_.removeAll(cleaned) > 0 || recentFiles_.removeAll(path) > 0) {
+    const QString trimmed = path.trimmed();
+    const QString canonical = PathUtils::cleanAbsolutePath(trimmed);
+    const QString cleaned = QDir::cleanPath(trimmed);
+    qsizetype removed = 0;
+    if (!canonical.isEmpty()) {
+        removed += recentFiles_.removeAll(canonical);
+    }
+    if (!cleaned.isEmpty() && cleaned != canonical) {
+        removed += recentFiles_.removeAll(cleaned);
+    }
+    if (path != canonical && path != cleaned) {
+        removed += recentFiles_.removeAll(path);
+    }
+    if (removed > 0) {
         emit recentFilesChanged();
         scheduleSave();
     }

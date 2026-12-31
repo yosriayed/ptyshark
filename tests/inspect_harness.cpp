@@ -124,7 +124,7 @@ int runInspectOutput(AppContext &appContext, CaptureSession &session, const Insp
     auto *settings = appContext.settings();
     QJsonArray followProtos;
     const auto streams =
-        session.followStream()->availableStreams(session.capture(), session.selectedRow(), session.visibleCount());
+        session.streamDiscovery().availableStreams(session.capture(), session.selectedRow(), session.visibleCount());
     for (const auto &s : streams) {
         followProtos.append(s.protocol);
     }

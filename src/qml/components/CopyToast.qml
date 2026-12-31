@@ -86,7 +86,12 @@ Popup {
             }
             let preview = text.trim();
             if (preview.indexOf("\n") !== -1) {
-                const lineCount = text.split("\n").length;
+                let lineCount = 1;
+                let pos = text.indexOf("\n");
+                while (pos !== -1) {
+                    lineCount++;
+                    pos = text.indexOf("\n", pos + 1);
+                }
                 root.show(qsTr("Copied to clipboard (%1 lines)").arg(lineCount));
             } else {
                 if (preview.length > 25) {

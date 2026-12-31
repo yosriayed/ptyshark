@@ -205,7 +205,7 @@ Item {
                     });
                     if (root.dataSourceCount > 1) {
                         list.push({
-                            key: "[/]",
+                            key: "[ / ]",
                             label: qsTr("Buffer"),
                             action: "nextBuffer"
                         });

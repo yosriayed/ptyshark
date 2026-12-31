@@ -2,18 +2,34 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QString>
-#include <QVariantList>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
-
-struct tvbuff;
 
 struct DataSourceBuffer {
     QString name;
     QByteArray data;
-    struct tvbuff *tvb = nullptr;
+};
+
+struct DataSourceInfo {
+    Q_GADGET
+    QML_VALUE_TYPE(dataSourceInfo)
+
+    Q_PROPERTY(int index MEMBER index CONSTANT FINAL)
+    Q_PROPERTY(QString name MEMBER name CONSTANT FINAL)
+    Q_PROPERTY(int length MEMBER length CONSTANT FINAL)
+
+public:
+    int index = -1;
+    QString name;
+    int length = 0;
+
+    bool operator==(const DataSourceInfo &other) const
+    {
+        return index == other.index && length == other.length && name == other.name;
+    }
 };
 
 namespace PacketBytesLayout
@@ -67,12 +83,12 @@ class PacketBytesController : public QObject
     Q_DISABLE_COPY_MOVE(PacketBytesController)
 
     Q_PROPERTY(int byteCount READ byteCount NOTIFY bytesChanged FINAL)
-    Q_PROPERTY(int frameByteCount READ frameByteCount NOTIFY bytesChanged FINAL)
+    Q_PROPERTY(int frameByteCount READ frameByteCount NOTIFY dataSourcesChanged FINAL)
     Q_PROPERTY(int rowCount READ rowCount NOTIFY bytesChanged FINAL)
     Q_PROPERTY(int fieldStart READ fieldStart NOTIFY highlightChanged FINAL)
     Q_PROPERTY(int fieldLength READ fieldLength NOTIFY highlightChanged FINAL)
     Q_PROPERTY(int selectedByte READ selectedByte NOTIFY selectedByteChanged FINAL)
-    Q_PROPERTY(QVariantList dataSources READ dataSources NOTIFY dataSourcesChanged FINAL)
+    Q_PROPERTY(QList<DataSourceInfo> dataSources READ dataSources NOTIFY dataSourcesChanged FINAL)
     Q_PROPERTY(int dataSourceCount READ dataSourceCount NOTIFY dataSourcesChanged FINAL)
     Q_PROPERTY(int activeDataSourceIndex READ activeDataSourceIndex WRITE setActiveDataSourceIndex NOTIFY
                    activeDataSourceChanged FINAL)
@@ -90,15 +106,13 @@ public:
     int fieldLength() const { return fieldLength_; }
     int selectedByte() const { return selectedByte_; }
 
-    QVariantList dataSources() const;
+    QList<DataSourceInfo> dataSources() const;
     int dataSourceCount() const { return static_cast<int>(sources_.size()); }
     int activeDataSourceIndex() const { return activeSourceIndex_; }
     QString activeDataSourceName() const;
-    struct tvbuff *activeTvb() const;
 
     void setBytes(QByteArray bytes);
     void setDataSources(QVector<DataSourceBuffer> sources);
-    void clearTvbPointers();
     void clear();
 
     Q_INVOKABLE void setActiveDataSourceIndex(int index);
@@ -120,6 +134,8 @@ signals:
     void activeDataSourceChanged();
 
 private:
+    void normalizeRange(int &start, int &length) const;
+
     QVector<DataSourceBuffer> sources_;
     int activeSourceIndex_ = 0;
     int fieldStart_ = -1;

@@ -36,9 +36,11 @@ function(ptyshark_enable_target_coverage target_name)
     endif()
 endfunction()
 
-# Exclude generated moc/rcc/qmlcachegen files and any non-src paths.
+# Exclude generated moc/rcc/qmlcachegen files and the build directory (anchored to
+# CMAKE_BINARY_DIR so CI paths such as /builds/<project>/src/... are never excluded).
+string(REGEX REPLACE "([][+.*()^$|?\\\\])" "\\\\\\1" _ptyshark_cov_binary_dir_re "${CMAKE_BINARY_DIR}")
 set(PTYSHARK_COVERAGE_IGNORE_REGEX
-    "(_autogen/|/\\.rcc/|/qmlcache/|_[a-zA-Z0-9_]*qmltyperegistrations\\.cpp$|/tests/|/third_party/|/build)"
+    "(_autogen/|/\\.rcc/|/qmlcache/|_[a-zA-Z0-9_]*qmltyperegistrations\\.cpp$|/tests/|/third_party/|^${_ptyshark_cov_binary_dir_re}/)"
     CACHE STRING "Regular expression of paths excluded from llvm-cov reports"
 )
 
@@ -46,13 +48,15 @@ function(ptyshark_register_coverage_targets)
     ptyshark_enable_target_coverage(ptyshark_core)
 
     set(cov_object_args)
-    foreach(tgt IN ITEMS ptyshark_harness tst_ptyshark_units tst_ptyshark_integration)
+    set(cov_target_deps)
+    foreach(tgt IN ITEMS ptyshark ptyshark_harness tst_ptyshark_units tst_ptyshark_integration)
         if(TARGET "${tgt}")
-            # Instrument test executables too so inline functions in src/*.h
+            # Instrument executables too so src/main.cpp and inline functions in src/*.h
             # have consistent coverage mappings across all translation units
             # (tests/ itself is excluded by PTYSHARK_COVERAGE_IGNORE_REGEX).
             ptyshark_enable_target_coverage("${tgt}")
             list(APPEND cov_object_args "$<TARGET_FILE:${tgt}>")
+            list(APPEND cov_target_deps "${tgt}")
         endif()
     endforeach()
 
@@ -68,10 +72,12 @@ function(ptyshark_register_coverage_targets)
             --build-dir "${CMAKE_BINARY_DIR}"
             --source-dir "${PROJECT_SOURCE_DIR}"
             --coverage-dir "${coverage_dir}"
+            --ctest "${CMAKE_CTEST_COMMAND}"
             --llvm-profdata "${PTYSHARK_LLVM_PROFDATA}"
             --llvm-cov "${PTYSHARK_LLVM_COV}"
             --ignore-regex "${PTYSHARK_COVERAGE_IGNORE_REGEX}"
             --objects ${cov_object_args}
+        DEPENDS ${cov_target_deps}
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         COMMENT "Running CTest suite and generating llvm-cov coverage report in ${coverage_dir}"
         USES_TERMINAL

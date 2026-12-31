@@ -76,6 +76,11 @@ enum class FollowUpdateMode : uint8_t {
     LiveRefresh = 1,
 };
 
+enum class HistoryReset : uint8_t {
+    Keep = 0,
+    Clear = 1,
+};
+
 enum class FindMode : uint8_t {
     DisplayFilter = 0,
     String = 1,
@@ -114,6 +119,7 @@ Q_ENUM_NS(SaveScope)
 
 constexpr int kColorModeCount = 5;
 constexpr int kThemeCount = 3;
+constexpr int kLayoutPresetCount = 5;
 constexpr int kFollowDirectionCount = 3;
 constexpr int kFollowFormatCount = 2;
 constexpr int kFindModeCount = 3;
@@ -134,16 +140,21 @@ std::optional<ColorMode> colorModeFromInt(int value);
 
 QString themeKey(ThemeId theme);
 std::optional<ThemeId> themeFromKey(QStringView key);
+std::optional<ThemeId> themeFromInt(int value);
 
 QString layoutPresetKey(LayoutPreset preset);
 std::optional<LayoutPreset> layoutPresetFromKey(QStringView key);
+std::optional<LayoutPreset> layoutPresetFromInt(int value);
 
 std::optional<FollowDirection> followDirectionFromInt(int value);
 std::optional<FollowFormat> followFormatFromInt(int value);
+std::optional<FindMode> findModeFromInt(int value);
+std::optional<FindScope> findScopeFromInt(int value);
 
 QString findModeName(FindMode mode);
 QString findScopeName(FindScope scope);
 
+QString composeFieldFilter(const QString &currentFilter, const QString &fieldExpr, FieldFilterAction action);
 QString formatByteSize(qint64 bytes);
 
 } // namespace Ptyshark

@@ -25,12 +25,12 @@ InterfaceListModel::InterfaceListModel(QObject *parent) : QAbstractListModel(par
 
 void InterfaceListModel::ensureStats()
 {
-    if (stats_) {
+    if (shutDown_ || stats_) {
         return;
     }
-    stats_ = new InterfaceStatistics(this);
+    stats_ = std::make_unique<InterfaceStatistics>();
     stats_->setHistoryCapacity(kSparklineHistoryCapacity);
-    connect(stats_, &InterfaceStatistics::statisticsUpdated, this, &InterfaceListModel::onStatisticsUpdated);
+    connect(stats_.get(), &InterfaceStatistics::statisticsUpdated, this, &InterfaceListModel::onStatisticsUpdated);
 }
 
 InterfaceListModel::~InterfaceListModel()
@@ -40,9 +40,10 @@ InterfaceListModel::~InterfaceListModel()
 
 void InterfaceListModel::shutdown()
 {
+    shutDown_ = true;
     if (stats_) {
-        delete stats_;
-        stats_ = nullptr;
+        stats_->stop();
+        stats_.reset();
     }
 }
 
@@ -56,7 +57,7 @@ int InterfaceListModel::rowCount(const QModelIndex &parent) const
 
 QVariant InterfaceListModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.parent().isValid()) {
+    if (!index.isValid() || index.parent().isValid() || index.column() != 0) {
         return QVariant();
     }
     const int row = index.row();
@@ -93,23 +94,23 @@ QHash<int, QByteArray> InterfaceListModel::roleNames() const
     return roles;
 }
 
-void InterfaceListModel::setPickerOpen(bool open)
+void InterfaceListModel::setSamplingRequested(bool requested)
 {
-    if (pickerOpen_ == open) {
+    if (samplingRequested_ == requested) {
         return;
     }
-    pickerOpen_ = open;
-    if (pickerOpen_) {
+    samplingRequested_ = requested;
+    if (samplingRequested_ && !shutDown_) {
         ensureRefreshed();
     }
     syncSamplingState();
-    emit pickerOpenChanged();
+    emit samplingRequestedChanged();
 }
 
 void InterfaceListModel::ensureRefreshed()
 {
     if (!discovered_) {
-        refresh();
+        refreshInternal(false);
     }
 }
 
@@ -129,7 +130,10 @@ void InterfaceListModel::startStatsIfNeeded()
 
 void InterfaceListModel::syncSamplingState()
 {
-    if (pickerOpen_ && !samplingSuspended_) {
+    if (shutDown_) {
+        return;
+    }
+    if (samplingRequested_ && !samplingSuspended_) {
         ensureStats();
         if (stats_->isRunning()) {
             stats_->resumeSampling();
@@ -141,22 +145,12 @@ void InterfaceListModel::syncSamplingState()
     }
 }
 
-void InterfaceListModel::setHighlightedRow(int row)
+QString InterfaceListModel::summaryAt(int row) const
 {
-    if (highlightedRow_ == row) {
-        return;
-    }
-    highlightedRow_ = row;
-    emit highlightedRowChanged();
-    emit highlightedSummaryChanged();
-}
-
-QString InterfaceListModel::highlightedSummary() const
-{
-    if (highlightedRow_ < 0 || highlightedRow_ >= entries_.size()) {
+    if (row < 0 || row >= entries_.size()) {
         return QString();
     }
-    const CaptureInterfaceEntry &entry = entries_.at(highlightedRow_);
+    const CaptureInterfaceEntry &entry = entries_.at(row);
     if (entry.rate > 0) {
         return tr("Traffic on %1: %2 pkts/s").arg(entry.name).arg(entry.rate);
     }
@@ -184,6 +178,11 @@ QString InterfaceListModel::defaultInterfaceName() const
 
 void InterfaceListModel::refresh()
 {
+    refreshInternal(true);
+}
+
+void InterfaceListModel::refreshInternal(bool resetActivity)
+{
     QSet<QString> prevNames;
     prevNames.reserve(entries_.size());
     for (const CaptureInterfaceEntry &entry : entries_) {
@@ -197,11 +196,19 @@ void InterfaceListModel::refresh()
     int err = 0;
     char *err_str = nullptr;
     GList *if_list = capture_interface_list(&err, &err_str, nullptr);
-    const auto freeErrStr = qScopeGuard([&] { g_free(err_str); });
+    const auto freeResources = qScopeGuard([&] {
+        g_free(err_str);
+        if (if_list) {
+            free_interface_list(if_list);
+        }
+    });
     if (err != 0 || (err_str && err_str[0] != '\0')) {
         nextError =
             (err_str && err_str[0] != '\0') ? QString::fromUtf8(err_str) : tr("Unable to list capture interfaces");
-        emit reportMessage(nextError);
+    }
+
+    if (stats_ && resetActivity) {
+        stats_->resetActivity();
     }
 
     if (if_list) {
@@ -231,7 +238,6 @@ void InterfaceListModel::refresh()
             nextNames.insert(name);
             nextEntries.push_back(std::move(entry));
         }
-        free_interface_list(if_list);
     }
 
     if (stats_) {
@@ -244,37 +250,42 @@ void InterfaceListModel::refresh()
         if (!vanished.isEmpty()) {
             stats_->removeInterfaces(vanished);
         }
-        stats_->resetActivity();
     }
 
     discovered_ = true;
     const int prevCount = static_cast<int>(entries_.size());
+    const bool errorChanged = (lastError_ != nextError);
+
     beginResetModel();
     entries_ = std::move(nextEntries);
+    lastError_ = nextError;
+    ++statsRevision_;
     endResetModel();
 
-    if (lastError_ != nextError) {
-        lastError_ = nextError;
+    if (!nextError.isEmpty()) {
+        emit reportMessage(nextError);
+    }
+    if (errorChanged) {
         emit lastErrorChanged();
     }
     if (static_cast<int>(entries_.size()) != prevCount) {
         emit countChanged();
     }
-    if (entries_.isEmpty()) {
-        setHighlightedRow(0);
-    } else if (highlightedRow_ < 0 || highlightedRow_ >= entries_.size()) {
-        setHighlightedRow(0);
-    } else {
-        emit highlightedSummaryChanged();
-    }
+    emit statsRevisionChanged();
 }
 
 void InterfaceListModel::onStatisticsUpdated()
 {
-    if (!stats_) {
+    if (shutDown_ || !stats_) {
         return;
     }
-    bool highlightedUpdated = false;
+    // Guard against InterfaceStatistics' 1s failure-restart timer respawning
+    // dumpcap -S after the picker closed or live capture suspended sampling.
+    if (!samplingRequested_ || samplingSuspended_) {
+        stats_->stop();
+        return;
+    }
+    bool anyUpdated = false;
     for (int row = 0; row < entries_.size(); ++row) {
         CaptureInterfaceEntry &entry = entries_[row];
         const bool nextActive = stats_->isActive(entry.name);
@@ -297,12 +308,11 @@ void InterfaceListModel::onStatisticsUpdated()
         if (!changedRoles.isEmpty()) {
             const QModelIndex idx = index(row, 0);
             emit dataChanged(idx, idx, changedRoles);
-            if (row == highlightedRow_) {
-                highlightedUpdated = true;
-            }
+            anyUpdated = true;
         }
     }
-    if (highlightedUpdated) {
-        emit highlightedSummaryChanged();
+    if (anyUpdated) {
+        ++statsRevision_;
+        emit statsRevisionChanged();
     }
 }

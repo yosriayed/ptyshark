@@ -12,19 +12,24 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
-#include <ui/qt/models/packet_list_model.h>
-#include <ui/qt/models/packet_list_proxy_model.h>
+#include <ui/qt/core/packet_list_proxy_model.h>
+#include <ui/qt/core/progress_reporter.h>
 
 #include "core/ptyshark_types.h"
 #include "models/filter_suggestion_model.h"
 #include "models/follow_stream_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
+#include "models/tui_packet_list_model.h"
 #include "models/tui_proto_tree_model.h"
 #include "runtime/terminal_callbacks.h"
+#include "services/follow_stream_engine.h"
 #include "services/live_capture_controller.h"
 #include "services/packet_search_controller.h"
+#include "services/stream_discovery.h"
 #include "services/traffic_telemetry.h"
 
 class AppContext;
@@ -88,6 +93,7 @@ public:
     FollowStreamModel *followStream() { return &followStream_; }
     LiveCaptureController *liveCapture() { return &liveCapture_; }
     PacketSearchController *search() { return &search_; }
+    const StreamDiscovery &streamDiscovery() const { return streamDiscovery_; }
 
     PacketListModel &packetSource() { return packet_source_; }
     PacketListProxyModel &packetProxy() { return packets_; }
@@ -117,12 +123,13 @@ public:
     QString selectedStreamProto() const;
     int sortColumn() const { return sortColumn_; }
     int sortOrder() const { return static_cast<int>(sortOrder_); }
-    int markedCount() const { return static_cast<int>(capture_.marked_count); }
-    int ignoredCount() const { return static_cast<int>(capture_.ignored_count); }
+    int markedCount() const { return capture_.state == FILE_CLOSED ? 0 : static_cast<int>(capture_.marked_count); }
+    int ignoredCount() const { return capture_.state == FILE_CLOSED ? 0 : static_cast<int>(capture_.ignored_count); }
     bool selectedMarked() const { return capture_.current_frame && capture_.current_frame->marked; }
     bool selectedIgnored() const { return capture_.current_frame && capture_.current_frame->ignored; }
 
     Q_INVOKABLE bool open(const QString &path);
+    Q_INVOKABLE QString defaultSaveFilename() const;
     Q_INVOKABLE SaveCaptureResult saveCapture(const QString &path,
                                               Ptyshark::SaveScope scope = Ptyshark::SaveScope::AllPackets,
                                               bool allowOverwrite = false);
@@ -144,21 +151,26 @@ public:
     Q_INVOKABLE bool followCurrentStream();
     Q_INVOKABLE QModelIndex findFieldAtOffset(int offset) const;
     Q_INVOKABLE QModelIndex selectByteAt(int offset);
-    Q_INVOKABLE QVariantMap protocolFieldAction(const QModelIndex &index) const;
+    FieldActionInfo protocolFieldAction(const QModelIndex &index) const;
+    Q_INVOKABLE FieldActionInfo protocolFieldAction(const QVariant &index) const;
+    Q_INVOKABLE FieldHighlightRange protocolFieldHighlight(const QVariant &index) const;
     Q_INVOKABLE bool cancelOperation();
     Q_INVOKABLE QString selectedPacketSummary() const;
 
-    FollowStreamPayload followStreamData(int streamIndex = -1,
-                                         Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both,
-                                         Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii,
-                                         const QString &protocol = QString(),
-                                         int maxLines = FollowStreamService::kDefaultPreviewLines);
-    FollowExportResult exportFollowStream(const QString &savePath, bool allowOverwrite, int streamIndex,
+    FollowStreamPayload
+    followStreamData(qint64 streamIndex = -1, Ptyshark::FollowDirection direction = Ptyshark::FollowDirection::Both,
+                     Ptyshark::FollowFormat format = Ptyshark::FollowFormat::Ascii, const QString &protocol = QString(),
+                     int maxLines = FollowProtocol::kDefaultPreviewLines, qint64 subStreamIndex = -1);
+    FollowExportResult exportFollowStream(const QString &savePath, bool allowOverwrite, qint64 streamIndex,
                                           Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format,
-                                          const QString &protocol);
+                                          const QString &protocol, qint64 subStreamIndex = -1);
 
     void clearSelection();
     void handleCaptureFileEvent(int event, const void *data);
+
+    static constexpr unsigned kDefaultAutoSortMaxRows = 100000;
+    unsigned maxTextSortRows() const { return maxTextSortRows_; }
+    void setMaxTextSortRows(unsigned limit) { maxTextSortRows_ = limit; }
 
 signals:
     void busyChanged();
@@ -176,6 +188,9 @@ signals:
     void matchedFieldRequested(const QModelIndex &index);
 
 private:
+    class LiveCaptureHostAdapter;
+    class PacketSearchHostAdapter;
+
     static void captureEventCallback(int event, void *data, void *userData);
 
     // TerminalCallbackSink
@@ -190,7 +205,17 @@ private:
     void onTerminalProgressUpdate(int percent, const QString &status) override;
     void onTerminalProgressEnd() override;
 
+    struct ProgressFrame {
+        QString task;
+        bool cancellable = false;
+        bool cancelled = false;
+        bool *stopFlag = nullptr;
+    };
+
     void closeInternal(bool preserveStagedFilter);
+    void restoreSortCacheLimit();
+    void sortByColumnInternal(int column, std::optional<Qt::SortOrder> forcedOrder);
+    struct tvbuff *activeDataSourceTvb() const;
     void beginProgress(const QString &task, bool cancellable, bool *stopFlag);
     void updateProgress(int percent, const QString &status);
     void endProgress();
@@ -198,20 +223,27 @@ private:
     void setFilename(const QString &name);
     void syncVisibleCount();
     void updateDataSourcesFromEdt(const frame_data *frame);
+    void handleLivePacketsArrived();
+    void handleLiveCaptureFinished();
 
     QPointer<AppContext> app_;
     capture_file capture_ = {};
     bool captureInitialized_ = false;
 
     TuiPacketColorizer colorizer_;
-    PacketListModel packet_source_;
+    std::unique_ptr<ProgressReporter> sortProgressReporter_;
+    TuiPacketListModel packet_source_;
     PacketListProxyModel packets_;
     TuiProtoTreeModel protocol_;
 
     TrafficTelemetry telemetry_;
     PacketBytesController packetBytes_;
     FilterSuggestionModel filterSuggestions_;
+    StreamDiscovery streamDiscovery_;
+    FollowStreamEngine followEngine_;
     FollowStreamModel followStream_;
+    std::unique_ptr<LiveCaptureHostAdapter> liveCaptureHost_;
+    std::unique_ptr<PacketSearchHostAdapter> packetSearchHost_;
     LiveCaptureController liveCapture_;
     PacketSearchController search_;
 
@@ -222,7 +254,10 @@ private:
     int lastVisibleCount_ = 0;
     int sortColumn_ = -1;
     Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
-    bool sortDidStart_ = false;
+    std::optional<PacketListProxyModel::SortResult> lastSortResult_ = std::nullopt;
+    bool cacheExpandedForSort_ = false;
+    unsigned baseMaxCachedRows_ = 0;
+    unsigned maxTextSortRows_ = kDefaultAutoSortMaxRows;
     bool lastOpCancelled_ = false;
     bool busy_ = false;
     bool selectingPacket_ = false;
@@ -233,7 +268,7 @@ private:
     int progressPercent_ = 0;
     QString progressTask_;
     QString progressStatus_;
-    bool *progressStopFlag_ = nullptr;
+    QVector<ProgressFrame> progressStack_;
     QElapsedTimer progressPumpTimer_;
     bool cfCallbackRegistered_ = false;
     quint64 reportSerial_ = 0;

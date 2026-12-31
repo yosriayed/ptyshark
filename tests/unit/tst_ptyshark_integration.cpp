@@ -58,6 +58,27 @@ private slots:
         app_->setActiveSession(session_.get());
     }
 
+    void init()
+    {
+        if (!session_) {
+            session_ = std::make_unique<CaptureSession>(app_.get());
+            QVERIFY(session_->isInitialized());
+            app_->setActiveSession(session_.get());
+        }
+        session_->close();
+        app_->settings()->resetAppearance();
+        app_->settings()->resetLayout();
+        app_->settings()->clearFilterHistory();
+        app_->settings()->clearRecentFiles();
+    }
+
+    void cleanup()
+    {
+        if (session_) {
+            session_->close();
+        }
+    }
+
     void cleanupTestCase()
     {
         session_.reset();
@@ -133,10 +154,48 @@ private slots:
         }
         QVERIFY(foundAnd);
 
-        // Invalid syntax produces error string
+        // Parenthesized autocomplete: field suggestions after '(', operators after '(field '
+        model->update(QStringLiteral("(tcp) && ("), 10);
+        QVERIFY(model->count() > 0);
+        bool parenFieldFound = false;
+        for (int i = 0; i < model->count(); ++i) {
+            if (model->textAt(i) == QStringLiteral("tcp")) {
+                parenFieldFound = true;
+                break;
+            }
+        }
+        QVERIFY(parenFieldFound);
+
+        model->update(QStringLiteral("(tcp) && (udp.port "), 19);
+        QVERIFY(model->count() > 0);
+        QCOMPARE(model->textAt(0), QStringLiteral("=="));
+        bool parenAndFound = false;
+        for (int i = 0; i < model->count(); ++i) {
+            if (model->textAt(i) == QStringLiteral("and")) {
+                parenAndFound = true;
+                break;
+            }
+        }
+        QVERIFY(parenAndFound);
+
+        model->update(QStringLiteral("(tcp) && (udp.port == "), 22);
+        for (int i = 0; i < model->count(); ++i) {
+            QVERIFY(model->textAt(i) != QStringLiteral("and"));
+            QVERIFY(model->textAt(i) != QStringLiteral("=="));
+        }
+
+        // Open quoted string suppresses completions instead of suggesting protocols/operators.
+        model->update(QStringLiteral("http.host == \"tcp"), 17);
+        QCOMPARE(model->count(), 0);
+
+        // Invalid syntax produces error string; clear() resets syntax state cleanly.
         model->update(QStringLiteral("ip == ("), 7);
         QVERIFY(!model->syntaxValid());
         QVERIFY(!model->syntaxError().isEmpty());
+        model->clear();
+        QVERIFY(model->syntaxValid());
+        QVERIFY(model->syntaxEmpty());
+        QVERIFY(model->syntaxError().isEmpty());
     }
 
     void testProtoTreeModelMultiTvbAndDataSources()
@@ -155,15 +214,20 @@ private slots:
         const int dataSourceRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::DataSourceIndex);
         const int filterExprRole = static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldFilterExpr);
 
-        // Expensive field-action roles must stay out of roleNames() so TreeView does not
-        // compute them eagerly for every visible row; protocolFieldAction() serves them on demand.
+        // Expensive per-node roles must stay out of roleNames() so TreeView does not
+        // compute them eagerly for every visible row; protocolFieldAction() and
+        // protocolFieldHighlight() serve them on demand.
         const QHash<int, QByteArray> treeRoles = session_->protocol()->roleNames();
+        QVERIFY(!treeRoles.contains(fieldStartRole));
+        QVERIFY(!treeRoles.contains(fieldLengthRole));
+        QVERIFY(!treeRoles.contains(dataSourceRole));
         QVERIFY(!treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldAbbrev)));
         QVERIFY(!treeRoles.contains(filterExprRole));
         QVERIFY(!treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::FieldValue)));
         QVERIFY(treeRoles.contains(static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::ModelIndex)));
 
         bool foundActionInfo = false;
+        QVariant savedPersistentIndex;
         for (int row = 0; row < session_->visibleCount(); ++row) {
             session_->selectRow(row);
             const int primarySize = session_->packetBytes()->frameByteCount();
@@ -185,9 +249,17 @@ private slots:
                 if (!filterExpr.isEmpty()) {
                     foundFilterExpr = true;
                     if (!foundActionInfo) {
-                        const QVariantMap actionInfo = session_->protocolFieldAction(idx);
-                        QCOMPARE(actionInfo.value(QStringLiteral("filterExpr")).toString(), filterExpr);
-                        QVERIFY(!actionInfo.value(QStringLiteral("label")).toString().isEmpty());
+                        const QVariant modelIdxVar =
+                            tree->data(idx, static_cast<int>(TuiProtoTreeModel::ProtoTreeRole::ModelIndex));
+                        savedPersistentIndex = modelIdxVar;
+                        const FieldActionInfo actionInfo = session_->protocolFieldAction(modelIdxVar);
+                        QVERIFY(actionInfo.isValid());
+                        QCOMPARE(actionInfo.filterExpr, filterExpr);
+                        QVERIFY(!actionInfo.label.isEmpty());
+                        const FieldHighlightRange hl = session_->protocolFieldHighlight(modelIdxVar);
+                        QCOMPARE(hl.fieldStart, start);
+                        QCOMPARE(hl.fieldLength, length);
+                        QCOMPARE(hl.dataSourceIndex, dsIdx);
                         foundActionInfo = true;
                     }
                 }
@@ -214,6 +286,11 @@ private slots:
         QVERIFY(foundFilterExpr);
         QVERIFY(foundActionInfo);
         session_->close();
+
+        // Stale QPersistentModelIndex captured before close() must return invalid safely (no UAF).
+        QVERIFY(savedPersistentIndex.isValid());
+        QVERIFY(!session_->protocolFieldAction(savedPersistentIndex).isValid());
+        QCOMPARE(session_->protocolFieldHighlight(savedPersistentIndex).fieldStart, -1);
     }
 
     void testColorizerModesAndCache()
@@ -296,10 +373,14 @@ private slots:
         QVERIFY(!session_->applyFilter(QStringLiteral("ip == (")));
         QCOMPARE(session_->visibleCount(), 4);
 
-        // Valid filter narrows rows and clearFilter restores all 4
+        // Valid filter narrows rows and clearFilter restores all 4;
+        // totalBytes tracks true total captured bytes regardless of active display filter.
+        const qint64 unfilteredBytes = session_->telemetry()->totalBytes();
+        QVERIFY(unfilteredBytes > 0);
         QVERIFY(session_->applyFilter(QStringLiteral("frame.number == 3")));
         QCOMPARE(session_->visibleCount(), 1);
         QCOMPARE(session_->selectedFrame(), 3);
+        QCOMPARE(session_->telemetry()->totalBytes(), unfilteredBytes);
 
         QVERIFY(session_->clearFilter());
         QCOMPARE(session_->visibleCount(), 4);
@@ -459,6 +540,14 @@ private slots:
         // Display filter history recorded
         QVERIFY(app_->settings()->filterHistory().contains(QStringLiteral("frame.number == 1 || frame.number == 4")));
 
+        // Invalid query does not clobber lastQuery or search mode.
+        const QString savedQuery = search->lastQuery();
+        const auto savedMode = search->mode();
+        QVERIFY(!search->findWithOptions(QStringLiteral("not-hex!!"), Ptyshark::FindMode::HexBytes,
+                                         Ptyshark::FindScope::PacketBytes, false, true));
+        QCOMPARE(search->lastQuery(), savedQuery);
+        QCOMPARE(search->mode(), savedMode);
+
         // Cancelling an active search while a packet is selected must report "Search cancelled"
         // and return false rather than falsely reporting a match on the starting frame.
         QVERIFY(session_->clearFilter());
@@ -486,8 +575,8 @@ private slots:
         QVERIFY(session_->open(capturePath(QStringLiteral("http.pcap"))));
         session_->selectRow(0);
 
-        const auto streams = session_->followStream()->availableStreams(session_->capture(), session_->selectedRow(),
-                                                                        session_->visibleCount());
+        const auto streams = session_->streamDiscovery().availableStreams(session_->capture(), session_->selectedRow(),
+                                                                          session_->visibleCount());
         QVERIFY(streams.size() >= 2);
         QCOMPARE(streams.first().protocol, QStringLiteral("HTTP"));
 
@@ -509,14 +598,25 @@ private slots:
         QVERIFY(tcpData.valid);
         QCOMPARE(tcpData.proto, QStringLiteral("TCP"));
 
-        // Paging with tight maxLines reports truncated=true and exact sentinel line
+        // Case-insensitive protocol lookup succeeds; unknown explicit protocol fails cleanly.
+        const FollowStreamPayload lowerHttp = session_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("http"));
+        QVERIFY(lowerHttp.valid);
+        QCOMPARE(lowerHttp.proto, QStringLiteral("HTTP"));
+
+        const FollowStreamPayload badProto = session_->followStreamData(
+            0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("NO_SUCH_PROTO"));
+        QVERIFY(!badProto.valid);
+        QVERIFY(badProto.error.contains(QStringLiteral("Unknown follow protocol")));
+
+        // Paging with tight maxLines reports truncated=true without injecting synthetic banner lines
         const FollowStreamPayload paged = session_->followStreamData(
             0, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("TCP"), 2);
         QVERIFY(paged.valid);
         QVERIFY(paged.truncated);
         QCOMPARE(paged.maxLines, 2);
-        QCOMPARE(paged.lines.size(), 3);
-        QVERIFY(paged.lines.last().text.contains(QStringLiteral("Stream truncated at 2 lines")));
+        QCOMPARE(paged.lines.size(), 2);
+        QVERIFY(!paged.lines.last().text.contains(QStringLiteral("Stream truncated")));
 
         // Full export (ASCII & HexDump) + overwrite protection
         QTemporaryDir outDir;
@@ -640,6 +740,15 @@ private slots:
         QCOMPARE(session_->selectedFrame(), 2);
         QCOMPARE(session_->selectedRow(), 1);
 
+        // toggleSortOrder() from unsorted flips straight to descending in a single sort pass.
+        QSignalSpy sortSpy(session_.get(), &CaptureSession::sortChanged);
+        session_->toggleSortOrder();
+        QCOMPARE(sortSpy.size(), 1);
+        QCOMPARE(session_->sortColumn(), 0);
+        QCOMPARE(session_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
+        session_->resetSort();
+        QCOMPARE(session_->sortColumn(), -1);
+
         // Cycle sort column advances through columns
         session_->cycleSortColumn();
         QCOMPARE(session_->sortColumn(), 0);
@@ -648,13 +757,36 @@ private slots:
         session_->resetSort();
         QCOMPARE(session_->sortColumn(), -1);
 
-        // When PacketListProxyModel refuses to sort a dissection-backed text column
-        // (> gui_packet_list_cached_rows_max visible rows), sortColumn must remain -1
-        // and the refusal diagnostic must not be clobbered by "Sorted by ...".
+        // Every visible column must allocate enough width for its title + sort arrow + rightPadding
+        for (const int layoutWidth : {80, 140}) {
+            for (int c = 0; c < session_->packets()->columnCount(); ++c) {
+                const QVariantList cols =
+                    session_->columnsForLayout(layoutWidth, c, static_cast<int>(Qt::AscendingOrder));
+                const QVariantMap desc = cols.at(c).toMap();
+                const int colWidth = desc.value(QStringLiteral("width")).toInt();
+                const int rightPad = desc.value(QStringLiteral("rightPadding")).toInt();
+                const QString title = desc.value(QStringLiteral("title")).toString();
+                QVERIFY(title.endsWith(QStringLiteral(" ▲")));
+                if (colWidth > 0) {
+                    QVERIFY2(colWidth - rightPad >= title.size(),
+                             qPrintable(QStringLiteral("width=%1 col=%2 title='%3' colWidth=%4 rightPad=%5")
+                                            .arg(layoutWidth)
+                                            .arg(c)
+                                            .arg(title)
+                                            .arg(colWidth)
+                                            .arg(rightPad)));
+                }
+            }
+        }
+
+        // Text-column sorting auto-expands the column text cache up to maxTextSortRows()
+        // and restores the user's baseline gui_packet_list_cached_rows_max on close().
         const unsigned savedMaxCached = prefs.gui_packet_list_cached_rows_max;
-        prefs.gui_packet_list_cached_rows_max = 1;
-        const auto restorePrefs =
-            qScopeGuard([savedMaxCached] { prefs.gui_packet_list_cached_rows_max = savedMaxCached; });
+        const unsigned savedSortLimit = session_->maxTextSortRows();
+        const auto restorePrefs = qScopeGuard([this, savedMaxCached, savedSortLimit] {
+            prefs.gui_packet_list_cached_rows_max = savedMaxCached;
+            session_->setMaxTextSortRows(savedSortLimit);
+        });
         int infoCol = -1;
         for (int c = 0; c < session_->packets()->columnCount(); ++c) {
             if (get_column_format(c) == COL_INFO) {
@@ -663,8 +795,33 @@ private slots:
             }
         }
         QVERIFY(infoCol >= 0);
+
+        prefs.gui_packet_list_cached_rows_max = 1;
+        session_->setMaxTextSortRows(10);
+        session_->sortByColumn(infoCol);
+        QCOMPARE(session_->sortColumn(), infoCol);
+        QVERIFY(session_->status().startsWith(QStringLiteral("Sorted by")));
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, static_cast<unsigned>(session_->packets()->rowCount()));
+
+        // resetSort() immediately restores baseline gui_packet_list_cached_rows_max.
+        session_->resetSort();
+        QCOMPARE(session_->sortColumn(), -1);
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, 1u);
+
+        session_->sortByColumn(infoCol);
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, static_cast<unsigned>(session_->packets()->rowCount()));
+        session_->close();
+        QCOMPARE(session_->sortColumn(), -1);
+        QCOMPARE(prefs.gui_packet_list_cached_rows_max, 1u);
+
+        // When visible rows exceed both gui_packet_list_cached_rows_max and maxTextSortRows(),
+        // sorting a text column refuses cleanly with a ptyshark-specific diagnostic.
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        prefs.gui_packet_list_cached_rows_max = 1;
+        session_->setMaxTextSortRows(2);
         session_->sortByColumn(infoCol);
         QCOMPARE(session_->sortColumn(), -1);
+        QVERIFY(session_->status().contains(QStringLiteral("apply a display filter")));
         QVERIFY(!session_->status().startsWith(QStringLiteral("Sorted by")));
 
         session_->close();
@@ -772,6 +929,194 @@ private slots:
         QCOMPARE(session_->selectedFrame(), 2);
 
         app_->settings()->resetAppearance();
+        session_->close();
+    }
+
+    void testNonDestructiveOpenAndStaleMarksAndMultilineReport()
+    {
+        // Multi-line report messages collapse onto one clean status line.
+        session_->report(QStringLiteral("Capture failed\r\n  \nHint: grant CAP_NET_RAW\n"));
+        QCOMPARE(session_->status(), QStringLiteral("Capture failed — Hint: grant CAP_NET_RAW"));
+
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        session_->selectRow(0);
+        QVERIFY(session_->toggleMarkSelected());
+        QCOMPARE(session_->markedCount(), 1);
+        QVERIFY(session_->applyFilter(QStringLiteral("frame.number <= 2")));
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 2);
+
+        const QString origName = session_->filename();
+        const QString origFilter = session_->filter();
+
+        // Failing open on missing path leaves current session intact.
+        QVERIFY(!session_->open(QStringLiteral("/nonexistent/ptyshark-does-not-exist.pcapng")));
+        QCOMPARE(session_->filename(), origName);
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 2);
+        QCOMPARE(session_->filter(), origFilter);
+        QCOMPARE(session_->markedCount(), 1);
+
+        // Failing open on invalid (non-capture) file leaves current session intact.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString badFile = dir.filePath(QStringLiteral("not-a-capture.txt"));
+        QFile f(badFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("definitely not a pcap file\n");
+        f.close();
+        QVERIFY(!session_->open(badFile));
+        QCOMPARE(session_->filename(), origName);
+        QCOMPARE(session_->totalCount(), 4);
+        QCOMPARE(session_->visibleCount(), 2);
+        QCOMPARE(session_->filter(), origFilter);
+        QCOMPARE(session_->markedCount(), 1);
+
+        // Closing explicitly clears marked/ignored counters.
+        session_->close();
+        QCOMPARE(session_->markedCount(), 0);
+        QCOMPARE(session_->ignoredCount(), 0);
+    }
+
+    void testHttp2SubStreamFollow()
+    {
+        const QString cap = capturePath(QStringLiteral("http2_follow_multistream.pcapng"));
+        if (!QFileInfo::exists(cap)) {
+            QSKIP("http2_follow_multistream.pcapng not present in Wireshark test captures");
+        }
+        QVERIFY(session_->open(cap));
+
+        // Find two packets with distinct HTTP/2 sub-stream IDs on the same connection.
+        int firstSub = -1;
+        int secondSub = -1;
+        int firstRow = -1;
+        int secondRow = -1;
+        unsigned connId = 0;
+        for (int r = 0; r < session_->visibleCount(); ++r) {
+            session_->selectRow(r);
+            const auto streams = session_->streamDiscovery().availableStreams(
+                session_->capture(), session_->selectedRow(), session_->visibleCount());
+            for (const auto &s : streams) {
+                if (s.protocol.compare(QStringLiteral("HTTP2"), Qt::CaseInsensitive) == 0 ||
+                    s.protocol.compare(QStringLiteral("HTTP/2"), Qt::CaseInsensitive) == 0) {
+                    QVERIFY(s.hasSubStream);
+                    if (firstSub < 0) {
+                        firstSub = static_cast<int>(s.subStreamId);
+                        firstRow = r;
+                        connId = s.streamId;
+                    } else if (s.streamId == connId && static_cast<int>(s.subStreamId) != firstSub) {
+                        secondSub = static_cast<int>(s.subStreamId);
+                        secondRow = r;
+                        break;
+                    }
+                }
+            }
+            if (secondSub >= 0) {
+                break;
+            }
+        }
+        QVERIFY2(firstSub >= 0 && secondSub >= 0, "Expected at least two distinct HTTP/2 sub-streams");
+
+        session_->selectRow(firstRow);
+        const FollowStreamPayload p1 = session_->followStreamData(
+            -1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP2"));
+        QVERIFY(p1.valid);
+        QVERIFY(p1.hasSubStream);
+        QCOMPARE(p1.subStreamId, firstSub);
+        QVERIFY(p1.canPrevSubStream || p1.canNextSubStream);
+
+        session_->selectRow(secondRow);
+        const FollowStreamPayload p2 = session_->followStreamData(
+            -1, Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii, QStringLiteral("HTTP2"));
+        QVERIFY(p2.valid);
+        QVERIFY(p2.hasSubStream);
+        QCOMPARE(p2.subStreamId, secondSub);
+        QVERIFY(p1.filter != p2.filter || p1.lines != p2.lines);
+
+        // Explicit sub-stream stepping returns the neighboring sub-stream payload.
+        if (p1.canNextSubStream) {
+            const FollowStreamPayload pNext = session_->followStreamData(
+                static_cast<int>(connId), Ptyshark::FollowDirection::Both, Ptyshark::FollowFormat::Ascii,
+                QStringLiteral("HTTP2"), FollowProtocol::kDefaultPreviewLines, p1.nextSubStreamId);
+            QVERIFY(pNext.valid);
+            QCOMPARE(pNext.subStreamId, p1.nextSubStreamId);
+            QVERIFY(pNext.canPrevSubStream);
+        }
+
+        // Export filename includes sub-stream ID.
+        FollowStreamModel tmpModel;
+        tmpModel.applyPayload(p1);
+        QCOMPARE(tmpModel.defaultExportFilename(), QStringLiteral("%1-stream-%2-%3.txt")
+                                                       .arg(p1.proto.toLower().replace('/', '-'))
+                                                       .arg(p1.streamId)
+                                                       .arg(p1.subStreamId));
+
+        session_->close();
+    }
+
+    void testSortedFindPacket()
+    {
+        QVERIFY(session_->open(capturePath(QStringLiteral("dhcp.pcap"))));
+        auto *search = session_->search();
+
+        // Sort by No. descending -> rows are frames [4, 3, 2, 1].
+        session_->sortByColumn(0);
+        session_->sortByColumn(0);
+        QCOMPARE(session_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
+        session_->selectRow(0);
+        QCOMPARE(session_->selectedFrame(), 4);
+
+        // HexBytes (DHCP magic cookie 63 82 53 63) walks visible descending order: 4 -> 3 -> 2.
+        QVERIFY(search->findWithOptions(QStringLiteral("63 82 53 63"), Ptyshark::FindMode::HexBytes,
+                                        Ptyshark::FindScope::PacketBytes, false, true));
+        QCOMPARE(session_->selectedFrame(), 3);
+        QVERIFY(search->findNext());
+        QCOMPARE(session_->selectedFrame(), 2);
+        QVERIFY(search->findPrevious());
+        QCOMPARE(session_->selectedFrame(), 3);
+
+        // DisplayFilter respects descending order: from frame 4, finds 2 before 1.
+        session_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("frame.number <= 2"), Ptyshark::FindMode::DisplayFilter,
+                                        Ptyshark::FindScope::PacketDetails, false, true));
+        QCOMPARE(session_->selectedFrame(), 2);
+        QVERIFY(search->findNext());
+        QCOMPARE(session_->selectedFrame(), 1);
+
+        // String in PacketList respects descending order.
+        session_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("DHCP"), Ptyshark::FindMode::String,
+                                        Ptyshark::FindScope::PacketList, false, true));
+        QCOMPARE(session_->selectedFrame(), 3);
+        QVERIFY(search->findPrevious());
+        QCOMPARE(session_->selectedFrame(), 4);
+
+        // String in PacketDetails respects descending order and highlights matched field.
+        QSignalSpy matchSpy(session_.get(), &CaptureSession::matchedFieldRequested);
+        session_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("request"), Ptyshark::FindMode::String,
+                                        Ptyshark::FindScope::PacketDetails, false, true));
+        QCOMPARE(session_->selectedFrame(), 3);
+        QVERIFY(matchSpy.size() >= 1);
+
+        // String in PacketBytes respects descending order (http-brotli.pcapng has "HTTP" in frames #4 and #6).
+        QVERIFY(session_->open(capturePath(QStringLiteral("http-brotli.pcapng"))));
+        session_->sortByColumn(0);
+        session_->sortByColumn(0);
+        QCOMPARE(session_->sortOrder(), static_cast<int>(Qt::DescendingOrder));
+        session_->selectRow(0);
+        QVERIFY(search->findWithOptions(QStringLiteral("http"), Ptyshark::FindMode::String,
+                                        Ptyshark::FindScope::PacketBytes, false, true));
+        const int firstByteHitFrame = session_->selectedFrame();
+        QCOMPARE(firstByteHitFrame, 6);
+        QVERIFY(session_->packetBytes()->selectedByte() >= 0);
+        QVERIFY(search->findNext());
+        const int secondByteHitFrame = session_->selectedFrame();
+        QCOMPARE(secondByteHitFrame, 4);
+        QVERIFY(secondByteHitFrame < firstByteHitFrame);
+        QVERIFY(session_->packetBytes()->selectedByte() >= 0);
+
+        session_->resetSort();
         session_->close();
     }
 };

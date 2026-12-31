@@ -14,10 +14,22 @@ Item {
     required property bool showingRecent
     required property int selectedIndex
     required property int recentSelectedIndex
-    readonly property int pageStep: Math.max(1, fileListView.height - 1)
+    readonly property int pageStep: Math.max(1, root.height - 1)
 
     signal browseRowActivated(int row)
     signal recentRowActivated(int row)
+
+    function elideLeftPath(path: string, maxCols: int): string {
+        if (!path || path.length <= maxCols || maxCols <= 3) {
+            return path;
+        }
+        const suffixLen = maxCols - 1;
+        const slashIdx = path.indexOf("/", path.length - suffixLen);
+        if (slashIdx >= 0 && slashIdx < path.length - 1) {
+            return "…" + path.slice(slashIdx);
+        }
+        return "…" + path.slice(path.length - suffixLen);
+    }
 
     ListView {
         id: fileListView
@@ -87,7 +99,10 @@ Item {
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: root.browseRowActivated(fileDelegate.index)
+                onClicked: {
+                    const idx = fileDelegate.index;
+                    Qt.callLater(root.browseRowActivated, idx);
+                }
             }
         }
     }
@@ -141,7 +156,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     clip: true
-                    text: recentDelegate.modelData
+                    text: root.elideLeftPath(recentDelegate.modelData, Math.max(12, recentDelegate.width - 6 - (recentDelegate.existsOnDisk ? 0 : 10)))
                     textFormat: Text.PlainText
                     color: recentDelegate.isCurrent ? Theme.selectedFg : (recentDelegate.existsOnDisk ? Theme.accentGreen : Theme.textDim)
                     bold: recentDelegate.isCurrent
@@ -157,7 +172,10 @@ Item {
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: root.recentRowActivated(recentDelegate.index)
+                onClicked: {
+                    const idx = recentDelegate.index;
+                    Qt.callLater(root.recentRowActivated, idx);
+                }
             }
         }
     }

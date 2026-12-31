@@ -5,7 +5,7 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Popup {
+ModalDialog {
     id: root
 
     required property SettingsStore settings
@@ -101,15 +101,6 @@ Popup {
         return qsTr("Custom layout saved. Pick a preset or press R.");
     }
 
-    readonly property string activeThemeShortName: {
-        for (let i = 0; i < Theme.themes.length; ++i) {
-            if (Theme.themes[i].themeId === Theme.activeThemeId) {
-                return Theme.themes[i].shortName;
-            }
-        }
-        return Theme.currentThemeName;
-    }
-
     signal layoutPresetSelected(int preset)
 
     function openPopup(): void {
@@ -159,13 +150,11 @@ Popup {
         }
     }
 
-    anchors.centerIn: parent
-    width: Math.min(parent ? parent.width - 4 : 74, 74)
-    height: Math.min(parent ? parent.height - 4 : 16, 16)
-    modal: true
-    dimBackground: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnOutsideClick
-    focusPolicy: Qt.StrongFocus
+    preferredWidth: 74
+    minWidth: 40
+    preferredHeight: 16
+    minHeight: 10
+    initialFocusItem: root
 
     onClosed: {
         root.settings.flush();
@@ -207,152 +196,110 @@ Popup {
         event.accepted = true;
     }
 
-    Rectangle {
-        id: dialogFrame
+    titleContent: Item {
         anchors.fill: parent
-        color: Theme.bg
-        border.style: Border.Single
-        border.color: Theme.borderFocus
 
-        Item {
-            id: innerArea
-            anchors.fill: parent
-
-            Item {
-                id: titleBar
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                }
-                height: 1
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.chromeBg
-                }
-
-                Text {
-                    anchors {
-                        left: parent.left
-                        leftMargin: 2
-                        verticalCenter: parent.verticalCenter
-                    }
-                    text: qsTr("Settings")
-                    textFormat: Text.PlainText
-                    color: Theme.title
-                    bold: true
-                }
-
-                ActionPill {
-                    anchors {
-                        right: parent.right
-                        rightMargin: 2
-                        top: parent.top
-                    }
-                    keyText: qsTr("[Esc]")
-                    labelText: qsTr("Close")
-                    onActivated: root.close()
-                }
+        Text {
+            anchors {
+                left: parent.left
+                verticalCenter: parent.verticalCenter
             }
+            text: qsTr("Settings")
+            textFormat: Text.PlainText
+            color: Theme.title
+            bold: true
+        }
 
-            Item {
-                id: footerBar
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: parent.bottom
-                }
-                height: 1
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.chromeBg
-                }
-
-                ActionPill {
-                    anchors {
-                        left: parent.left
-                        leftMargin: 2
-                        top: parent.top
-                    }
-                    keyText: "[R]"
-                    labelText: qsTr("Reset All")
-                    onActivated: root.resetDefaults()
-                }
-
-                Text {
-                    anchors {
-                        right: parent.right
-                        rightMargin: 2
-                        verticalCenter: parent.verticalCenter
-                    }
-                    text: root.focusPane === 0 ? qsTr("↑↓ Category  → Options  Space Cycle  Enter Done") : qsTr("↑↓ Select  ← Categories  Enter Done")
-                    textFormat: Text.PlainText
-                    color: Theme.textDim
-                    clip: true
-                }
+        ActionPill {
+            anchors {
+                right: parent.right
+                top: parent.top
             }
+            keyText: qsTr("[Esc]")
+            labelText: qsTr("Close")
+            onActivated: root.close()
+        }
+    }
 
-            Item {
-                id: bodyArea
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
-                    bottom: footerBar.top
-                    topMargin: 1
-                    bottomMargin: 1
-                }
+    footerContent: Item {
+        anchors.fill: parent
 
-                SettingsCategoryRail {
-                    id: leftRail
-                    anchors {
-                        left: parent.left
-                        top: parent.top
-                        bottom: parent.bottom
-                    }
-                    themeValue: root.activeThemeShortName
-                    coloringValue: root.settings.colorModeName
-                    layoutValue: root.layoutPresetName
-                    activeSection: root.activeSection
-                    focusPane: root.focusPane
-                    onCategoryActivated: section => {
-                        root.activeSection = section;
-                        root.focusPane = 1;
-                    }
-                }
+        ActionPill {
+            anchors {
+                left: parent.left
+                top: parent.top
+            }
+            keyText: "[R]"
+            labelText: qsTr("Reset All")
+            onActivated: root.resetDefaults()
+        }
 
-                SettingsOptionsPane {
-                    anchors {
-                        left: leftRail.right
-                        leftMargin: 1
-                        right: parent.right
-                        top: parent.top
-                        bottom: parent.bottom
-                    }
-                    settings: root.settings
-                    activeSection: root.activeSection
-                    focusPane: root.focusPane
-                    colorModes: root.colorModes
-                    layoutPresets: root.layoutPresets
-                    activeDescription: root.activeDescription
-                    onThemeSelected: themeId => {
-                        root.activeSection = 0;
-                        root.focusPane = 1;
-                        root.settings.theme = themeId;
-                    }
-                    onColorModeSelected: colorModeId => {
-                        root.activeSection = 1;
-                        root.focusPane = 1;
-                        root.settings.colorMode = colorModeId;
-                    }
-                    onLayoutPresetChosen: presetId => {
-                        root.activeSection = 2;
-                        root.focusPane = 1;
-                        root.layoutPresetSelected(presetId);
-                    }
-                }
+        Text {
+            anchors {
+                right: parent.right
+                verticalCenter: parent.verticalCenter
+            }
+            text: root.focusPane === 0 ? qsTr("↑↓ Category  → Options  Space Cycle  Enter Done") : qsTr("↑↓ Select  ← Categories  Enter Done")
+            textFormat: Text.PlainText
+            color: Theme.textDim
+            clip: true
+        }
+    }
+
+    Item {
+        id: bodyContainer
+        anchors {
+            fill: parent
+            topMargin: 1
+            bottomMargin: 1
+        }
+
+        SettingsCategoryRail {
+            id: leftRail
+            anchors {
+                left: parent.left
+                top: parent.top
+                bottom: parent.bottom
+            }
+            themeValue: Theme.currentThemeShortName
+            coloringValue: root.settings.colorModeName
+            layoutValue: root.layoutPresetName
+            activeSection: root.activeSection
+            focusPane: root.focusPane
+            onCategoryActivated: section => {
+                root.activeSection = section;
+                root.focusPane = 1;
+            }
+        }
+
+        SettingsOptionsPane {
+            anchors {
+                left: leftRail.right
+                leftMargin: 1
+                right: parent.right
+                top: parent.top
+                bottom: parent.bottom
+            }
+            settings: root.settings
+            activeSection: root.activeSection
+            focusPane: root.focusPane
+            colorModes: root.colorModes
+            layoutPresets: root.layoutPresets
+            activeDescription: root.activeDescription
+            onThemeSelected: themeId => {
+                root.activeSection = 0;
+                root.focusPane = 1;
+                root.settings.theme = themeId;
+            }
+            onColorModeSelected: colorModeId => {
+                root.activeSection = 1;
+                root.focusPane = 1;
+                root.settings.colorMode = colorModeId;
+            }
+            onLayoutPresetChosen: presetId => {
+                root.activeSection = 2;
+                root.focusPane = 1;
+                root.layoutPresetSelected(presetId);
             }
         }
     }

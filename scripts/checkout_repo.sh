@@ -16,6 +16,21 @@ URL="$1"
 REF="$2"
 DEST="$3"
 
+case "${DEST}" in
+    ""|"/"|"."|".."|"${HOME:-/nonexistent}")
+        echo "Error: refusing unsafe checkout destination '${DEST}'" >&2
+        exit 2
+        ;;
+esac
+if [[ "${DEST}" == */.. || "${DEST}" == */../* || "${DEST}" == ../* ]]; then
+    echo "Error: checkout destination must not contain '..' segments: '${DEST}'" >&2
+    exit 2
+fi
+if [[ -e "${DEST}" && ! -d "${DEST}/.git" ]]; then
+    echo "Error: refusing to remove existing non-git path '${DEST}'" >&2
+    exit 2
+fi
+
 rm -rf "${DEST}"
 mkdir -p "$(dirname "${DEST}")"
 

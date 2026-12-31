@@ -29,8 +29,6 @@ set(WIRESHARK_BUILD_DIR "" CACHE PATH
     "Path to the Wireshark build directory (defaults to <build>/wireshark; point at an existing Wireshark build to reuse compiled libraries)")
 set(WIRESHARK_CMAKE_ARGS "" CACHE STRING
     "Extra semicolon-separated CMake arguments passed when configuring the Wireshark sub-build")
-set(PTYSHARK_QTCORE_MODELS_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/wireshark-qtcore-models.patch"
-    CACHE FILEPATH "Patch file applied in a build-dir overlay when building against vanilla upstream Wireshark")
 
 set(_ptyshark_default_ws_url "${PTYSHARK_DEFAULT_WIRESHARK_GIT_URL}")
 if(DEFINED ENV{WIRESHARK_GIT_URL} AND NOT "$ENV{WIRESHARK_GIT_URL}" STREQUAL "")
@@ -123,18 +121,35 @@ if(NOT _ptyshark_ws_src AND PTYSHARK_USE_LOCAL_SIBLINGS
    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../wireshark/CMakeLists.txt")
     get_filename_component(_ptyshark_ws_src "${CMAKE_CURRENT_SOURCE_DIR}/../wireshark" ABSOLUTE)
 endif()
-if(NOT _ptyshark_ws_src AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wireshark/CMakeLists.txt")
-    set(_ptyshark_ws_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wireshark")
-endif()
 if(NOT _ptyshark_ws_src)
-    if(PTYSHARK_AUTO_FETCH_WIRESHARK AND WIRESHARK_GIT_REPOSITORY AND WIRESHARK_GIT_TAG)
-        set(_ptyshark_ws_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wireshark")
+    # Default auto-clones strictly into the build tree; ignore third_party/wireshark
+    # unless explicitly passed via -DWIRESHARK_SOURCE_DIR=... or WIRESHARK_SRC.
+    set(_ptyshark_managed_ws_src "${CMAKE_BINARY_DIR}/_deps/wireshark-src")
+    set(_ptyshark_managed_ref_file "${_ptyshark_managed_ws_src}/.ptyshark_managed_ref")
+    set(_ptyshark_expected_ref "${WIRESHARK_GIT_REPOSITORY}\n${WIRESHARK_GIT_TAG}\n")
+    if(EXISTS "${_ptyshark_managed_ws_src}/CMakeLists.txt")
+        set(_ptyshark_ref_matches TRUE)
+        if(PTYSHARK_AUTO_FETCH_WIRESHARK AND WIRESHARK_GIT_REPOSITORY AND WIRESHARK_GIT_TAG
+           AND EXISTS "${_ptyshark_managed_ref_file}")
+            file(READ "${_ptyshark_managed_ref_file}" _ptyshark_existing_ref)
+            if(NOT _ptyshark_existing_ref STREQUAL _ptyshark_expected_ref)
+                set(_ptyshark_ref_matches FALSE)
+            endif()
+        endif()
+        if(NOT _ptyshark_ref_matches)
+            message(STATUS "Updating managed Wireshark checkout in ${_ptyshark_managed_ws_src} to ${WIRESHARK_GIT_TAG}...")
+            _ptyshark_clone_wireshark("${WIRESHARK_GIT_REPOSITORY}" "${WIRESHARK_GIT_TAG}" "${_ptyshark_managed_ws_src}")
+            file(WRITE "${_ptyshark_managed_ref_file}" "${_ptyshark_expected_ref}")
+        endif()
+        set(_ptyshark_ws_src "${_ptyshark_managed_ws_src}")
+    elseif(PTYSHARK_AUTO_FETCH_WIRESHARK AND WIRESHARK_GIT_REPOSITORY AND WIRESHARK_GIT_TAG)
+        set(_ptyshark_ws_src "${_ptyshark_managed_ws_src}")
         _ptyshark_clone_wireshark("${WIRESHARK_GIT_REPOSITORY}" "${WIRESHARK_GIT_TAG}" "${_ptyshark_ws_src}")
+        file(WRITE "${_ptyshark_managed_ref_file}" "${_ptyshark_expected_ref}")
     else()
         message(FATAL_ERROR
             "Wireshark source tree not found. Set -DWIRESHARK_SOURCE_DIR=/path/to/wireshark, "
-            "place a checkout at ../wireshark or third_party/wireshark, or enable "
-            "-DPTYSHARK_AUTO_FETCH_WIRESHARK=ON.")
+            "place a checkout at ../wireshark, or enable -DPTYSHARK_AUTO_FETCH_WIRESHARK=ON.")
     endif()
 endif()
 get_filename_component(_ptyshark_ws_src "${_ptyshark_ws_src}" ABSOLUTE)
@@ -142,20 +157,12 @@ if(NOT EXISTS "${_ptyshark_ws_src}/CMakeLists.txt")
     message(FATAL_ERROR "Wireshark CMakeLists.txt not found at: ${_ptyshark_ws_src}")
 endif()
 if(NOT EXISTS "${_ptyshark_ws_src}/epan/cfile.h"
-   OR NOT EXISTS "${_ptyshark_ws_src}/ui/qt/models/packet_list_proxy_model.h")
+   OR NOT EXISTS "${_ptyshark_ws_src}/ui/qt/core/CMakeLists.txt"
+   OR NOT EXISTS "${_ptyshark_ws_src}/ui/qt/core/packet_list_proxy_model.h")
     message(FATAL_ERROR
-        "Wireshark source at ${_ptyshark_ws_src} does not appear to be Wireshark >= 4.7 "
-        "(missing epan/cfile.h or ui/qt/models/packet_list_proxy_model.h).")
-endif()
-set(_ptyshark_ws_has_native_qtcore FALSE)
-if(EXISTS "${_ptyshark_ws_src}/ui/qt/models/CMakeLists.txt")
-    set(_ptyshark_ws_has_native_qtcore TRUE)
-endif()
-set(_ptyshark_ws_patch_file "${PTYSHARK_QTCORE_MODELS_PATCH}")
-if(NOT _ptyshark_ws_has_native_qtcore AND NOT EXISTS "${_ptyshark_ws_patch_file}")
-    message(FATAL_ERROR
-        "Wireshark source at ${_ptyshark_ws_src} does not contain ui/qt/models/CMakeLists.txt "
-        "and overlay patch was not found at: ${_ptyshark_ws_patch_file}")
+        "Wireshark source at ${_ptyshark_ws_src} does not provide the native Qt6::Core models target "
+        "(missing epan/cfile.h or ui/qt/core/CMakeLists.txt). "
+        "Check out qt-core-models-mr4 or an upstream Wireshark tree that includes ui/qt/core/.")
 endif()
 
 # 2. Resolve WIRESHARK_BUILD_DIR
@@ -198,31 +205,9 @@ endif()
 
 file(SHA256 "${_ptyshark_ws_export_hook}" _ptyshark_export_sha)
 file(SHA256 "${_ptyshark_ws_src}/CMakeLists.txt" _ptyshark_ws_cmake_sha)
-set(_ptyshark_patch_sha "native")
-set(_ptyshark_overlay_inputs_sha "")
-if(NOT _ptyshark_ws_has_native_qtcore)
-    file(SHA256 "${_ptyshark_ws_patch_file}" _ptyshark_patch_sha)
-    foreach(_rel IN ITEMS
-        ui/qt/models/packet_list_model.h
-        ui/qt/models/packet_list_model.cpp
-        ui/qt/models/packet_list_proxy_model.h
-        ui/qt/models/packet_list_proxy_model.cpp
-        ui/qt/models/packet_list_record.h
-        ui/qt/models/proto_tree_model.h
-        ui/qt/models/proto_tree_model.cpp
-        ui/qt/utils/field_information.h
-        ui/qt/utils/field_information.cpp
-        ui/qt/utils/idata_printable.h
-    )
-        if(EXISTS "${_ptyshark_ws_src}/${_rel}")
-            file(SHA256 "${_ptyshark_ws_src}/${_rel}" _fsha)
-            string(APPEND _ptyshark_overlay_inputs_sha "${_fsha}")
-        endif()
-    endforeach()
-    string(SHA256 _ptyshark_overlay_inputs_sha "${_ptyshark_overlay_inputs_sha}")
-endif()
+file(SHA256 "${_ptyshark_ws_src}/ui/qt/core/CMakeLists.txt" _ptyshark_ws_core_cmake_sha)
 set(_ptyshark_expected_sig
-    "src=${_ptyshark_ws_src}\nbuild=${_ptyshark_ws_build}\next=${_ptyshark_ws_is_external_existing}\ngen=${CMAKE_GENERATOR}\ntype=${_ptyshark_ws_build_type}\ncc=${CMAKE_C_COMPILER}\ncxx=${CMAKE_CXX_COMPILER}\nqt6=${Qt6_DIR}\nwerror=${ENABLE_WERROR}\ntshark=${PTYSHARK_BUILD_TSHARK}\nextra=${WIRESHARK_CMAKE_ARGS}\nhook=${_ptyshark_export_sha}\nwscmake=${_ptyshark_ws_cmake_sha}\nnative_qtcore=${_ptyshark_ws_has_native_qtcore}\npatch=${_ptyshark_patch_sha}\noverlay_in=${_ptyshark_overlay_inputs_sha}\n"
+    "src=${_ptyshark_ws_src}\nbuild=${_ptyshark_ws_build}\next=${_ptyshark_ws_is_external_existing}\ngen=${CMAKE_GENERATOR}\nplat=${CMAKE_GENERATOR_PLATFORM}\ntoolset=${CMAKE_GENERATOR_TOOLSET}\nmake=${CMAKE_MAKE_PROGRAM}\ntoolchain=${CMAKE_TOOLCHAIN_FILE}\ntype=${_ptyshark_ws_build_type}\ncc=${CMAKE_C_COMPILER}\ncxx=${CMAKE_CXX_COMPILER}\nprefix=${CMAKE_PREFIX_PATH}\nqt6=${Qt6_DIR}\nosx_target=${CMAKE_OSX_DEPLOYMENT_TARGET}\nosx_arch=${CMAKE_OSX_ARCHITECTURES}\nwerror=${ENABLE_WERROR}\ntshark=${PTYSHARK_BUILD_TSHARK}\nextra=${WIRESHARK_CMAKE_ARGS}\nhook=${_ptyshark_export_sha}\nwscmake=${_ptyshark_ws_cmake_sha}\nwscorecmake=${_ptyshark_ws_core_cmake_sha}\n"
 )
 
 set(_ptyshark_need_ws_configure TRUE)
@@ -242,9 +227,6 @@ if(_ptyshark_need_ws_configure)
         -B "${_ptyshark_ws_build}"
         "-DCMAKE_PROJECT_INCLUDE=${_ptyshark_ws_export_hook}"
     )
-    if(NOT _ptyshark_ws_has_native_qtcore)
-        list(APPEND _ws_cfg_args "-DPTYSHARK_QTCORE_MODELS_PATCH=${_ptyshark_ws_patch_file}")
-    endif()
 
     if(_ptyshark_ws_is_external_existing)
         # Preserve the existing Wireshark build's generator and build options;
@@ -375,20 +357,19 @@ set(_ptyshark_stage_cmd
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage-wireshark-runtime.cmake"
 )
 
-# Declare Wireshark library outputs so Ninja knows how to produce them before
-# linking ptyshark. For external pre-built Wireshark trees, only declare files that
-# do not yet exist so `ninja clean` in ptyshark never removes external libs.
+# Declare Wireshark library outputs ONLY for internal sub-builds so Ninja knows
+# how to produce them while `ninja clean` never deletes an external Wireshark build.
 set(_ptyshark_ws_declared_outputs)
-foreach(_bp IN LISTS PTYSHARK_WS_BYPRODUCTS)
-    if(_ptyshark_ws_build_is_internal OR GENERATOR_IS_MULTI_CONFIG OR NOT EXISTS "${_bp}")
-        list(APPEND _ptyshark_ws_declared_outputs "${_bp}")
-    endif()
-endforeach()
+if(_ptyshark_ws_build_is_internal)
+    set(_ptyshark_ws_declared_outputs ${PTYSHARK_WS_BYPRODUCTS})
+endif()
 
 set(_ptyshark_ws_build_config_args)
 if(GENERATOR_IS_MULTI_CONFIG)
     set(_ptyshark_ws_build_config_args --config "$<CONFIG>")
 endif()
+
+set(_ptyshark_stage_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage-wireshark-runtime.cmake")
 
 if(PTYSHARK_ALWAYS_BUILD_WIRESHARK)
     add_custom_target(ptyshark_wireshark_deps
@@ -413,7 +394,7 @@ else()
             --target ${PTYSHARK_WS_BUILD_TARGETS}
         ${_ptyshark_stage_cmd}
         COMMAND "${CMAKE_COMMAND}" -E touch "${_ptyshark_ws_built_stamp}"
-        DEPENDS "${_ptyshark_ws_bridge_file}"
+        DEPENDS "${_ptyshark_ws_bridge_file}" "${_ptyshark_stage_script}"
         COMMENT "Building Wireshark dependencies (${PTYSHARK_WS_BUILD_TARGETS})"
         USES_TERMINAL
     )

@@ -36,6 +36,16 @@ jobs:
           bash -n scripts/package.sh
           shellcheck -x -P SCRIPTDIR install.sh scripts/checkout_repo.sh scripts/build.sh scripts/package.sh
 
+      - name: PowerShell syntax check (install.ps1)
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path install.ps1), [ref]$null, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+
       - name: Python syntax checks
         run: |
           python3 -m py_compile scripts/bundle_macos.py scripts/coverage_report.py tests/check_models.py tests/make_capture.py tests/smoke_bundle.py
@@ -83,10 +93,10 @@ jobs:
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
-      - name: Run Unit and Ptyshark CTest suites
+      - name: Run Unit, Integration, and Ptyshark CTest suites
         run: |
           ctest --test-dir "${RUNNER_TEMP}/build" \
-            -L "Unit|Ptyshark" --output-on-failure
+            -L "Unit|Integration|Ptyshark" --output-on-failure
 
       - name: Verify zero forbidden linkage on production ptyshark
         run: |
@@ -127,10 +137,10 @@ jobs:
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
 
-      - name: Run Unit and Ptyshark CTest suites
+      - name: Run Unit, Integration, and Ptyshark CTest suites
         run: |
           ctest --test-dir "${RUNNER_TEMP}/build" \
-            -L "Unit|Ptyshark" --output-on-failure
+            -L "Unit|Integration|Ptyshark" --output-on-failure
 
       - name: Verify zero forbidden linkage on production ptyshark
         run: |
@@ -194,11 +204,11 @@ jobs:
             -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
           cmake --build "$env:RUNNER_TEMP\build" --target ptyshark ptyshark_harness ptyshark_qmllint tst_ptyshark_units tst_ptyshark_integration
 
-      - name: Run Unit and Ptyshark CTest suites
+      - name: Run Unit, Integration, and Ptyshark CTest suites
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ctest --test-dir "$env:RUNNER_TEMP\build" -L "Unit|Ptyshark" --output-on-failure
+          ctest --test-dir "$env:RUNNER_TEMP\build" -L "Unit|Integration|Ptyshark" --output-on-failure
 
       - name: Verify zero forbidden linkage on production ptyshark.exe
         shell: pwsh

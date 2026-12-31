@@ -119,13 +119,18 @@ QtObject {
         },
         {
             isHeader: false,
-            key: "C / Esc",
-            desc: qsTr("Clear active display filter")
+            key: "C / Left / Esc",
+            desc: qsTr("Clear active display filter (Left in Packet List)")
         },
         {
             isHeader: false,
             key: "Ctrl+F",
-            desc: qsTr("Open Find Packet bar (Filter / String / Hex)")
+            desc: qsTr("Find Packet bar (Alt+M/Tab Mode, Alt+S Scope, Alt+C)")
+        },
+        {
+            isHeader: false,
+            key: "Enter / Shift+Enter",
+            desc: qsTr("Find next / previous match in Find Packet bar")
         },
         {
             isHeader: false,
@@ -144,7 +149,7 @@ QtObject {
         },
         {
             isHeader: false,
-            key: "A / Enter / R-Click",
+            key: "A / Enter",
             desc: qsTr("Field Actions (Apply/Prepare Filter, Copy Expr/Value)")
         },
         {
@@ -184,8 +189,23 @@ QtObject {
         },
         {
             isHeader: false,
-            key: "← / → / Enter",
-            desc: qsTr("Prev/Next stream / Apply stream filter and close")
+            key: "← / → / [ / ]",
+            desc: qsTr("Prev/Next stream (Enter applies filter & closes)")
+        },
+        {
+            isHeader: false,
+            key: ", / .",
+            desc: qsTr("Previous / next sub-stream (HTTP/2, QUIC)")
+        },
+        {
+            isHeader: false,
+            key: "Y / Shift+Y / Ctrl+A",
+            desc: qsTr("Copy stream or selection / current line / select all")
+        },
+        {
+            isHeader: false,
+            key: "Shift+↑↓ / M",
+            desc: qsTr("Extend line selection / toggle native vs app mouse")
         },
         {
             isHeader: true,

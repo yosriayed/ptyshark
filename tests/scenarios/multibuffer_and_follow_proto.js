@@ -119,6 +119,12 @@ function main(app) {
         foreground: "#FFFFFFFF",
         background: "#1F4B82FF"
     });
+    // Move cursor off the active match to verify dedicated searchCurrent contrast (10.15:1)
+    app.press("Down");
+    app.expectStyle(matchPos[0].x, matchPos[0].y, {
+        foreground: "#0D1117FF",
+        background: "#F0B429FF"
+    });
     app.press("Escape");
     app.press("Escape");
 

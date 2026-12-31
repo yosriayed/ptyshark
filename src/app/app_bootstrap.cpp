@@ -3,13 +3,18 @@
 
 #include "app/app_bootstrap.h"
 #include "app/app_context.h"
+#include "app/follow_worker.h"
 #include "app/log_redirection.h"
+#include "app/version_info.h"
+#include "core/capture_session.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QQmlApplicationEngine>
-#include <QtQml/QQmlExtensionPlugin>
+#include <QScopeGuard>
 #include <QStringList>
+#include <QtQml/QQmlExtensionPlugin>
 #include <clocale>
 #include <cstdio>
 
@@ -18,6 +23,7 @@ Q_IMPORT_QML_PLUGIN(PtysharkPlugin)
 #include <glib.h>
 #include <ui/qt/glib_mainloop_on_qeventloop.h>
 #include <wsutil/file_util.h>
+#include <wsutil/socket.h>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -234,6 +240,162 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
         ret = app.exec();
     }
     return ret;
+}
+
+int runApplication(int argc, char **argv, const AppRunHooks &hooks)
+{
+    PlatformGuard platformGuard;
+
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(hooks.applicationName.isEmpty() ? QStringLiteral("ptyshark")
+                                                                         : hooks.applicationName);
+    QCoreApplication::setApplicationVersion(appDisplayVersion());
+
+    const AppPaths paths = resolveAppPaths(argv[0]);
+    configureBundledDataDir(paths.appDir);
+
+    QCommandLineParser parser;
+    addCommonCliOptions(parser);
+    QCommandLineOption followWorkerOption(QStringLiteral("follow-worker"), QStringLiteral("Internal stream loader"));
+    followWorkerOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(followWorkerOption);
+    if (hooks.addExtraOptions) {
+        hooks.addExtraOptions(parser);
+    }
+    parser.process(app);
+
+    initVersionInfo();
+    if (parser.isSet(QStringLiteral("version"))) {
+        printVersion();
+        return 0;
+    }
+
+    const bool isListInterfaces = parser.isSet(QStringLiteral("list-interfaces"));
+    const bool isFollowWorker = parser.isSet(followWorkerOption);
+
+    LogRedirection::Mode logMode = (!isListInterfaces && !isFollowWorker) ? LogRedirection::Mode::Interactive
+                                                                          : LogRedirection::Mode::NonInteractive;
+    if (hooks.logModeOverride) {
+        if (const auto overridden = hooks.logModeOverride(parser)) {
+            logMode = *overridden;
+        }
+    }
+
+    LogRedirection log;
+    QString resolvedLogPath;
+    QString logError;
+    if (!log.setup(requestedLogPath(parser), logMode, resolvedLogPath, logError)) {
+        std::fprintf(stderr, "%s\n", qPrintable(logError));
+        return 2;
+    }
+
+    if (char *sockErr = ws_init_sockets()) {
+        const QString errMsg = QString::fromUtf8(sockErr);
+        g_free(sockErr);
+        return log.reportStartupError(1, errMsg);
+    }
+    const auto socketCleanup = qScopeGuard([] { ws_cleanup_sockets(); });
+
+    const QStringList positionalArgs = parser.positionalArguments();
+    if (positionalArgs.size() > 1) {
+        return log.reportStartupError(2, QStringLiteral("Only one capture file may be specified"));
+    }
+    if (parser.isSet(QStringLiteral("read")) && !positionalArgs.isEmpty()) {
+        return log.reportStartupError(2, QStringLiteral("Cannot specify both -r and a positional capture file"));
+    }
+    const QString inputFile = parser.isSet(QStringLiteral("read"))
+                                  ? parser.value(QStringLiteral("read"))
+                                  : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
+
+    if (hooks.validateEarly) {
+        QString earlyErr;
+        if (!hooks.validateEarly(parser, inputFile, earlyErr)) {
+            return log.reportStartupError(2, earlyErr);
+        }
+    }
+
+    if (isFollowWorker) {
+        return runFollowWorker(paths.executableUtf8.constData());
+    }
+
+    QElapsedTimer startup;
+    startup.start();
+    AppContext appContext;
+    appContext.setLogPath(resolvedLogPath);
+    const auto colorFilters = isListInterfaces ? Ptyshark::ColorFilters::Disabled : Ptyshark::ColorFilters::Enabled;
+    // Defer interface discovery until -D, the interface picker, or a live
+    // capture without an explicit interface actually needs the list.
+    if (!appContext.initialize(paths.executableUtf8.constData(), Ptyshark::InterfaceDiscovery::Disabled,
+                               colorFilters)) {
+        return log.reportStartupError(1, appContext.lastError());
+    }
+    const qint64 initMs = startup.elapsed();
+
+    QString colorError;
+    if (!validateAndApplyColorMode(parser, appContext, colorError)) {
+        return log.reportStartupError(2, colorError);
+    }
+
+    if (isListInterfaces) {
+        return printInterfaceList(appContext, log);
+    }
+
+    CaptureSession session(&appContext);
+    appContext.setActiveSession(&session);
+
+    if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
+         parser.isSet(QStringLiteral("write"))) &&
+        !parser.isSet(QStringLiteral("interface"))) {
+        return log.reportStartupError(
+            2, QStringLiteral("-c/--count, -f/--capture-filter, and -w/--write require -i/--interface"));
+    }
+
+    int captureCount = 0;
+    if (parser.isSet(QStringLiteral("count"))) {
+        bool validCount = false;
+        captureCount = parser.value(QStringLiteral("count")).toInt(&validCount);
+        if (!validCount || captureCount <= 0) {
+            return log.reportStartupError(2, QStringLiteral("Invalid --count '%1' (must be a positive integer)")
+                                                 .arg(parser.value(QStringLiteral("count"))));
+        }
+    }
+
+    if (parser.isSet(QStringLiteral("no-mouse"))) {
+        appContext.setNoMouse(true);
+    }
+
+    const bool deferFilter = hooks.deferInitialFilter ? hooks.deferInitialFilter(parser) : false;
+    if (parser.isSet(QStringLiteral("filter")) && !deferFilter &&
+        !session.applyFilter(parser.value(QStringLiteral("filter")))) {
+        return log.reportStartupError(2, session.status());
+    }
+
+    if (!inputFile.isEmpty()) {
+        if (!session.open(inputFile)) {
+            return log.reportStartupError(2, session.status());
+        }
+    } else if (parser.isSet(QStringLiteral("interface"))) {
+        const QString iface = parser.value(QStringLiteral("interface"));
+        const QString cfilter = parser.value(QStringLiteral("capture-filter"));
+        const QString writeFile = parser.value(QStringLiteral("write"));
+        if (!session.liveCapture()->startCapture(iface, cfilter, captureCount, writeFile)) {
+            return log.reportStartupError(2, session.status());
+        }
+    } else {
+        appContext.setOpenPickerOnStartup(true);
+    }
+    const qint64 loadMs = startup.elapsed() - initMs;
+
+    if (hooks.afterSessionOpened) {
+        if (const auto exitCode =
+                hooks.afterSessionOpened(parser, appContext, session, inputFile, initMs, loadMs, log)) {
+            return *exitCode;
+        }
+    } else if (session.packets()->rowCount() > 0) {
+        session.selectRow(0);
+    }
+
+    return runInteractiveUi(app, appContext, paths.appDir, log);
 }
 
 } // namespace PtysharkApp

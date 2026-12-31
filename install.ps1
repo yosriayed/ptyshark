@@ -8,12 +8,25 @@ param(
     [string]$Version = $(if ($env:PTYSHARK_VERSION) { $env:PTYSHARK_VERSION } else { "latest" }),
     [string]$InstallDir = $(if ($env:PTYSHARK_INSTALL_DIR) { $env:PTYSHARK_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\ptyshark" }),
     [string]$FromFile = "",
+    [switch]$Force,
     [switch]$InsecureSkipVerify,
     [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
 $Repo = if ($env:PTYSHARK_REPO) { $env:PTYSHARK_REPO } else { "yosriayed/ptyshark" }
+
+if ($Repo -notmatch '^[0-9A-Za-z._-]+/[0-9A-Za-z._-]+$' -or $Repo.Contains('..')) {
+    throw "Invalid repository slug '$Repo' (expected owner/repo)."
+}
+
+function Assert-ValidVersionTag([string]$Tag) {
+    if ([string]::IsNullOrWhiteSpace($Tag) -or $Tag -notmatch '^[0-9A-Za-z._+-]+$' -or $Tag.Contains('..')) {
+        throw "Invalid release version tag '$Tag'."
+    }
+}
+Assert-ValidVersionTag $Version
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     throw "InstallDir must not be empty."
@@ -93,8 +106,49 @@ if ($Uninstall) {
     exit 0
 }
 
+if (Test-Path -LiteralPath $InstallDir) {
+    $existingItems = @(Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue)
+    $hasRootExe = Test-Path -LiteralPath (Join-Path $InstallDir "ptyshark.exe")
+    $hasBinExe = Test-Path -LiteralPath (Join-Path $InstallDir "bin\ptyshark.exe")
+    $hasQtConf = Test-Path -LiteralPath (Join-Path $InstallDir "bin\qt.conf")
+    if ($existingItems.Count -gt 0 -and -not $hasRootExe -and -not $hasBinExe -and -not $hasQtConf -and -not $Force) {
+        throw "Refusing to overwrite non-empty directory '$InstallDir' that does not look like an existing ptyshark installation (pass -Force to override)."
+    }
+}
+
+function Expand-SafeZipArchive([string]$ArchivePath, [string]$DestinationDir) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $destFull = [System.IO.Path]::GetFullPath($DestinationDir)
+    if (-not $destFull.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
+        $destFull += [System.IO.Path]::DirectorySeparatorChar
+    }
+    New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            $targetPath = [System.IO.Path]::GetFullPath((Join-Path $DestinationDir $entry.FullName))
+            if (-not $targetPath.StartsWith($destFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Refusing archive entry outside extraction directory (Zip-Slip): $($entry.FullName)"
+            }
+            if ([string]::IsNullOrEmpty($entry.Name)) {
+                New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+            } else {
+                $targetParent = Split-Path -Parent $targetPath
+                if (-not [string]::IsNullOrEmpty($targetParent)) {
+                    New-Item -ItemType Directory -Path $targetParent -Force | Out-Null
+                }
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true)
+            }
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ptyshark-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir | Out-Null
+$StageTarget = $null
+$BackupDir = $null
 
 try {
     if ($FromFile) {
@@ -106,8 +160,21 @@ try {
     } else {
         if ($Version -eq "latest") {
             Write-Host "Resolving latest release from github.com/$Repo..."
-            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "ptyshark-installer" }
-            $Version = $release.tag_name
+            $req = [System.Net.HttpWebRequest]::Create("https://github.com/$Repo/releases/latest")
+            $req.Method = "HEAD"
+            $req.AllowAutoRedirect = $true
+            $req.UserAgent = "ptyshark-installer"
+            $resp = $req.GetResponse()
+            try {
+                $finalUri = $resp.ResponseUri.AbsoluteUri
+            } finally {
+                $resp.Close()
+            }
+            $Version = ($finalUri.TrimEnd('/') -split '/')[-1]
+            if ([string]::IsNullOrWhiteSpace($Version) -or $Version -eq "latest" -or $Version -eq "releases") {
+                throw "Could not resolve latest release tag for $Repo; pass -Version <tag>."
+            }
+            Assert-ValidVersionTag $Version
         }
 
         $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
@@ -117,7 +184,7 @@ try {
 
         $sumsDownloaded = $false
         try {
-            Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath
             $sumsDownloaded = $true
         } catch {
             if (-not $InsecureSkipVerify) {
@@ -148,7 +215,7 @@ try {
         $ZipPath = Join-Path $TmpDir $ArchiveName
         Write-Host "Downloading $ArchiveName..."
         try {
-            Invoke-WebRequest -Uri "$BaseUrl/$ArchiveName" -OutFile $ZipPath
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$ArchiveName" -OutFile $ZipPath
         } catch {
             throw "Prebuilt Windows release archive '$ArchiveName' is not available for $Version. Please build from source: https://github.com/$Repo#building-from-source"
         }
@@ -166,7 +233,7 @@ try {
     }
 
     $ExtractDir = Join-Path $TmpDir "extract"
-    Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
+    Expand-SafeZipArchive -ArchivePath $ZipPath -DestinationDir $ExtractDir
 
     $BundleRoot = $null
     $UseBinSubdir = $false
@@ -196,14 +263,23 @@ try {
     $BaseName = Split-Path -Leaf $InstallDir
     New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
     $StageTarget = Join-Path $ParentDir (".$BaseName.new.$PID")
+    $BackupDir = Join-Path $ParentDir (".$BaseName.old.$PID")
     if (Test-Path -LiteralPath $StageTarget) {
         Remove-Item -LiteralPath $StageTarget -Recurse -Force
     }
+    if (Test-Path -LiteralPath $BackupDir) {
+        Remove-Item -LiteralPath $BackupDir -Recurse -Force
+    }
     Move-Item -LiteralPath $BundleRoot -Destination $StageTarget
     if (Test-Path -LiteralPath $InstallDir) {
-        Remove-Item -LiteralPath $InstallDir -Recurse -Force
+        Move-Item -LiteralPath $InstallDir -Destination $BackupDir
     }
     Move-Item -LiteralPath $StageTarget -Destination $InstallDir
+    $StageTarget = $null
+    if (Test-Path -LiteralPath $BackupDir) {
+        Remove-Item -LiteralPath $BackupDir -Recurse -Force
+        $BackupDir = $null
+    }
 
     $PathEntry = if ($UseBinSubdir) { Join-Path $InstallDir "bin" } else { $InstallDir }
     $rawPath = Get-RawUserPath
@@ -218,6 +294,16 @@ try {
     Write-Host "Installed ptyshark to $InstallDir"
     Write-Host "Run 'ptyshark --version' to verify. (Install Npcap for live packet capture.)"
 } finally {
+    if ($StageTarget -and (Test-Path -LiteralPath $StageTarget)) {
+        Remove-Item -LiteralPath $StageTarget -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($BackupDir -and (Test-Path -LiteralPath $BackupDir)) {
+        if (-not (Test-Path -LiteralPath $InstallDir)) {
+            Move-Item -LiteralPath $BackupDir -Destination $InstallDir -ErrorAction SilentlyContinue
+        } else {
+            Remove-Item -LiteralPath $BackupDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
     if (Test-Path -LiteralPath $TmpDir) {
         Remove-Item -LiteralPath $TmpDir -Recurse -Force
     }

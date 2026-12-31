@@ -27,6 +27,11 @@ case "${ARCH_RAW}" in
     *) echo "Unsupported arch: ${ARCH_RAW}" >&2; exit 1 ;;
 esac
 
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Error: python3 is required to package ptyshark release bundles." >&2
+    exit 1
+fi
+
 if [[ "${OS}" == "linux" ]] && ! command -v patchelf >/dev/null 2>&1; then
     echo "Error: patchelf is required to build relocatable Linux release bundles." >&2
     exit 1
@@ -44,6 +49,7 @@ BUILD_TSHARK=OFF \
 BUILD_TESTS=OFF \
 "${SCRIPT_DIR}/build.sh" "${WIRESHARK_SRC}" "${BUILD_DIR}" \
     -DENABLE_WERROR=OFF \
+    -DPTYSHARK_EMBED_BUILD_QML_PATHS=OFF \
     "-DPTYSHARK_VERSION_OVERRIDE=${CMAKE_VERSION_OVERRIDE}"
 
 RUN_DIR="${BUILD_DIR}/run"
@@ -155,7 +161,7 @@ for qml_root in "${QML_IMPORT_DIRS[@]}"; do
         mkdir -p "${STAGE_DIR}/qml/QmlTui"
         (
             cd "${qml_root}/QmlTui"
-            find . -type f \( -name 'qmldir' -o -name '*.qml' -o -name '*.qmltypes' -o -name '*.so*' -o -name '*.dylib' \) \
+            find -L . -type f \( -name 'qmldir' -o -name '*.qml' -o -name '*.qmltypes' -o -name '*.so' -o -name '*.so.[0-9]*' -o -name '*.dylib' \) \
                 -print0 | while IFS= read -r -d '' f; do
                 mkdir -p "${STAGE_DIR}/qml/QmlTui/$(dirname "$f")"
                 cp -L "$f" "${STAGE_DIR}/qml/QmlTui/$f"
@@ -171,9 +177,24 @@ for required_qml in "QmlTui/qmldir" "QmlTui/Controls/qmldir" "QmlTui/Dock/qmldir
     fi
 done
 
-# Locate Qt's QML install directory and copy QtQml module (qmldir + plugin)
+# Locate Qt's QML install directory matching the Qt6 used by CMake first,
+# then fall back to QT_ROOT_DIR / QT_QMAKE / PATH tools.
 QT_QML_DIR=""
-if [[ -n "${QT_ROOT_DIR:-}" && -d "${QT_ROOT_DIR}/qml/QtQml" ]]; then
+if [[ -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
+    cached_qt6_dir="$(sed -n 's/^Qt6_DIR:[A-Z]*=//p' "${BUILD_DIR}/CMakeCache.txt" | head -n 1)"
+    if [[ -n "${cached_qt6_dir}" && -d "${cached_qt6_dir}" ]]; then
+        for cand in \
+            "$(cd "${cached_qt6_dir}/../../.." 2>/dev/null && pwd)/qml" \
+            "$(cd "${cached_qt6_dir}/../.." 2>/dev/null && pwd)/qml" \
+            "$(cd "${cached_qt6_dir}/../.." 2>/dev/null && pwd)/qt6/qml"; do
+            if [[ -d "${cand}/QtQml" ]]; then
+                QT_QML_DIR="${cand}"
+                break
+            fi
+        done
+    fi
+fi
+if [[ -z "${QT_QML_DIR}" && -n "${QT_ROOT_DIR:-}" && -d "${QT_ROOT_DIR}/qml/QtQml" ]]; then
     QT_QML_DIR="${QT_ROOT_DIR}/qml"
 fi
 if [[ -z "${QT_QML_DIR}" ]]; then
@@ -200,6 +221,18 @@ for f in qmldir libqmlplugin.so libqmlplugin.dylib plugins.qmltypes; do
         cp -L "${QT_QML_DIR}/QtQml/${f}" "${STAGE_DIR}/qml/QtQml/${f}"
     fi
 done
+for submod in Models WorkerScript; do
+    if [[ -d "${QT_QML_DIR}/QtQml/${submod}" ]]; then
+        mkdir -p "${STAGE_DIR}/qml/QtQml/${submod}"
+        (
+            cd "${QT_QML_DIR}/QtQml/${submod}"
+            find -L . -maxdepth 1 -type f \( -name 'qmldir' -o -name '*.qmltypes' -o -name '*.so' -o -name '*.so.[0-9]*' -o -name '*.dylib' \) \
+                -print0 | while IFS= read -r -d '' f; do
+                cp -L "$f" "${STAGE_DIR}/qml/QtQml/${submod}/${f#./}"
+            done
+        )
+    fi
+done
 if [[ ! -f "${STAGE_DIR}/qml/QtQml/qmldir" ]]; then
     echo "Error: failed to stage QtQml/qmldir from ${QT_QML_DIR}" >&2
     exit 1
@@ -207,6 +240,7 @@ fi
 
 # Documentation and licenses
 cp "${TUI_DIR}/LICENSE" "${STAGE_DIR}/LICENSE"
+cp "${TUI_DIR}/LICENSES/GPL-3.0.txt" "${STAGE_DIR}/LICENSES/GPL-3.0.txt"
 cp "${TUI_DIR}/README.md" "${STAGE_DIR}/README.md"
 cat > "${STAGE_DIR}/LICENSES/THIRD_PARTY.txt" <<'EOF'
 This bundle dynamically links and redistributes libraries from:
@@ -216,7 +250,8 @@ This bundle dynamically links and redistributes libraries from:
 - QmlTui.Dock (BSD-3-Clause): https://github.com/qmltui/dock
 
 Combined distribution is provided under GPL-3.0-or-later (compatible with
-Wireshark's GPL-2.0-or-later and Qt's LGPL-3.0/GPL-3.0).
+Wireshark's GPL-2.0-or-later and Qt's LGPL-3.0/GPL-3.0). See LICENSE
+(GPL-2.0) and LICENSES/GPL-3.0.txt (GPL-3.0).
 EOF
 if [[ -f "${TUI_DIR}/doc/ptyshark.adoc" ]]; then
     mkdir -p "${STAGE_DIR}/share/doc/ptyshark"
@@ -279,7 +314,7 @@ if [[ "${OS}" == "linux" ]]; then
     [[ -x "${STAGE_DIR}/bin/dumpcap" ]] && collect_linux_deps "${STAGE_DIR}/bin/dumpcap"
     while IFS= read -r -d '' plugin; do
         collect_linux_deps "${plugin}"
-    done < <(find "${STAGE_DIR}/qml" -type f -name '*.so*' -print0)
+    done < <(find -L "${STAGE_DIR}/qml" -type f \( -name '*.so' -o -name '*.so.[0-9]*' \) -print0)
 
     # Fixpoint pass over newly copied libs so all transitive deps are included
     prev_count=0
@@ -304,7 +339,7 @@ if [[ "${OS}" == "linux" ]]; then
         exit 1
     fi
 
-    echo "==> Patching RUNPATH with patchelf..."
+    echo "==> Patching RPATH with patchelf..."
     patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/ptyshark"
     if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
         patchelf --force-rpath --set-rpath "\$ORIGIN/../lib" "${STAGE_DIR}/bin/dumpcap"
@@ -317,7 +352,7 @@ if [[ "${OS}" == "linux" ]]; then
     while IFS= read -r -d '' plugin; do
         rel="$(python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], os.path.dirname(sys.argv[2])))' "${STAGE_DIR}/lib" "${plugin}")"
         patchelf --force-rpath --set-rpath "\$ORIGIN/${rel}" "${plugin}"
-    done < <(find "${STAGE_DIR}/qml" -type f -name '*.so*' -print0)
+    done < <(find -L "${STAGE_DIR}/qml" -type f \( -name '*.so' -o -name '*.so.[0-9]*' \) -print0)
 
     if command -v strip >/dev/null 2>&1; then
         echo "==> Stripping binaries and shared libraries..."
@@ -325,7 +360,7 @@ if [[ "${OS}" == "linux" ]]; then
         if [[ -x "${STAGE_DIR}/bin/dumpcap" ]]; then
             strip --strip-unneeded "${STAGE_DIR}/bin/dumpcap" 2>/dev/null || true
         fi
-        find "${STAGE_DIR}/lib" "${STAGE_DIR}/qml" -type f -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
+        find "${STAGE_DIR}/lib" "${STAGE_DIR}/qml" -type f \( -name '*.so' -o -name '*.so.[0-9]*' \) -exec strip --strip-unneeded {} + 2>/dev/null || true
     fi
 elif [[ "${OS}" == "darwin" ]]; then
     echo "==> Collecting macOS dylib/framework dependencies..."
@@ -342,7 +377,11 @@ fi
 
 echo "==> Creating archive ${TARBALL}..."
 mkdir -p "${DIST_DIR}"
-tar -C "${DIST_DIR}" -czf "${TARBALL}" "${BUNDLE_NAME}"
+if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
+    tar --owner=0 --group=0 --numeric-owner -C "${DIST_DIR}" -czf "${TARBALL}" "${BUNDLE_NAME}"
+else
+    tar --uid 0 --gid 0 -C "${DIST_DIR}" -czf "${TARBALL}" "${BUNDLE_NAME}"
+fi
 
 (
     cd "${DIST_DIR}"
@@ -358,17 +397,17 @@ if [[ -f "${BUILD_DIR}/generated/ptyshark_version.h" ]]; then
     QMLTUI_VERSION_BUILT="$(sed -n 's/^#define PTYSHARK_QMLTUI_VERSION "\([^"]*\)"/\1/p' "${BUILD_DIR}/generated/ptyshark_version.h" | head -n 1)"
 fi
 
-cat > "${META_FILE}" <<EOF
-PTYSHARK_VERSION="${VERSION}"
-WIRESHARK_VERSION="${WS_VERSION}"
-WIRESHARK_VCS_VERSION="${WS_VCS_VERSION}"
-WIRESHARK_COMMIT="${WS_COMMIT_SHORT}"
-WIRESHARK_TAG="${WS_TAG}"
-WIRESHARK_DISPLAY="${WS_DISPLAY}"
-QMLTUI_VERSION="${QMLTUI_VERSION_BUILT}"
-BUNDLE_NAME="${BUNDLE_NAME}"
-TARBALL_NAME="${BUNDLE_NAME}.tar.gz"
-EOF
+{
+    printf 'PTYSHARK_VERSION=%q\n' "${VERSION}"
+    printf 'WIRESHARK_VERSION=%q\n' "${WS_VERSION}"
+    printf 'WIRESHARK_VCS_VERSION=%q\n' "${WS_VCS_VERSION}"
+    printf 'WIRESHARK_COMMIT=%q\n' "${WS_COMMIT_SHORT}"
+    printf 'WIRESHARK_TAG=%q\n' "${WS_TAG}"
+    printf 'WIRESHARK_DISPLAY=%q\n' "${WS_DISPLAY}"
+    printf 'QMLTUI_VERSION=%q\n' "${QMLTUI_VERSION_BUILT}"
+    printf 'BUNDLE_NAME=%q\n' "${BUNDLE_NAME}"
+    printf 'TARBALL_NAME=%q\n' "${BUNDLE_NAME}.tar.gz"
+} > "${META_FILE}"
 
 echo "==> Done:"
 ls -lh "${TARBALL}"

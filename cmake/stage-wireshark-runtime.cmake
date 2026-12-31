@@ -26,6 +26,10 @@ if(WIN32)
         file(GLOB _ws_dlls "${WS_RUNTIME_DIR}/*.dll")
         foreach(_dll IN LISTS _ws_dlls)
             get_filename_component(_dll_name "${_dll}" NAME)
+            string(TOLOWER "${_dll_name}" _dll_lower)
+            if(_dll_lower MATCHES "^qt6(gui|widgets|test|opengl|svg|multimedia).*\\.dll$")
+                continue()
+            endif()
             execute_process(
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${_dll}" "${DEST_RUN_DIR}/${_dll_name}"
@@ -98,5 +102,7 @@ else()
         if(NOT _rc EQUAL 0)
             message(FATAL_ERROR "Failed to symlink ${WS_DATA_DIR} -> ${DEST_RUN_DIR}/share/wireshark")
         endif()
+    elseif(WS_DATA_DIR)
+        message(FATAL_ERROR "Wireshark runtime data directory not found: ${WS_DATA_DIR}")
     endif()
 endif()
