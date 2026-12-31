@@ -3,6 +3,8 @@
 
 #include <QAbstractItemModelTester>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -11,19 +13,23 @@
 #include <QmlTui/Core/Primitives/TerminalCapabilities.h>
 #include <QmlTui/Core/Primitives/TextGridBuffer.h>
 
+#include "app/app_context.h"
+#include "app/version_info.h"
+#include "core/packet_list_layout.h"
+#include "core/path_utils.h"
+#include "core/ptyshark_types.h"
+#include "core/terminal_color_util.h"
 #include "models/file_browser_model.h"
 #include "models/follow_stream_model.h"
 #include "models/packet_bytes_controller.h"
 #include "models/tui_packet_colorizer.h"
+#include "services/live_capture_controller.h"
 #include "services/packet_search_controller.h"
 #include "services/settings_store.h"
 #include "services/traffic_telemetry.h"
 #include "views/activity_sparkline.h"
 #include "views/dim_scrim.h"
 #include "views/packet_bytes_view.h"
-#include "app/app_context.h"
-#include "app/version_info.h"
-#include "core/ptyshark_types.h"
 #include "ptyshark_version.h"
 
 #include <epan/epan.h>
@@ -117,6 +123,14 @@ private slots:
         QVERIFY(Ptyshark::followFormatFromInt(0).has_value());
         QVERIFY(Ptyshark::followFormatFromInt(1).has_value());
         QVERIFY(!Ptyshark::followFormatFromInt(2).has_value());
+        QVERIFY(Ptyshark::themeFromInt(0).has_value());
+        QVERIFY(!Ptyshark::themeFromInt(Ptyshark::kThemeCount).has_value());
+        QVERIFY(Ptyshark::layoutPresetFromInt(0).has_value());
+        QVERIFY(!Ptyshark::layoutPresetFromInt(Ptyshark::kLayoutPresetCount).has_value());
+        QVERIFY(Ptyshark::findModeFromInt(0).has_value());
+        QVERIFY(!Ptyshark::findModeFromInt(Ptyshark::kFindModeCount).has_value());
+        QVERIFY(Ptyshark::findScopeFromInt(0).has_value());
+        QVERIFY(!Ptyshark::findScopeFromInt(Ptyshark::kFindScopeCount).has_value());
     }
 
     void testPacketBytesLayout()
@@ -179,16 +193,32 @@ private slots:
         QCOMPARE(ctrl.selectedByte(), -1);
         QCOMPARE(ctrl.selectedBytesHex(), QStringLiteral("01 02"));
 
-        // Oversized wire length (start + length > INT_MAX) must not overflow signed int.
+        // Oversized wire length (start + length > INT_MAX) must not overflow signed int
+        // and must clamp to remaining buffer bytes.
         ctrl.selectByteAndField(5, 4, (std::numeric_limits<int>::max)());
         QCOMPARE(ctrl.selectedByte(), 5);
+        QCOMPARE(ctrl.fieldStart(), 4);
+        QCOMPARE(ctrl.fieldLength(), 4);
         ctrl.selectField(4, (std::numeric_limits<int>::max)());
         QCOMPARE(ctrl.selectedByte(), 5);
+        QCOMPARE(ctrl.fieldLength(), 4);
+
+        // Out-of-bounds field/byte selections normalize cleanly to unset.
+        ctrl.selectField(99, 2);
+        QCOMPARE(ctrl.fieldStart(), -1);
+        QCOMPARE(ctrl.fieldLength(), 0);
+        ctrl.selectByte(99);
+        QCOMPARE(ctrl.selectedByte(), -1);
 
         ctrl.clear();
         QCOMPARE(ctrl.byteCount(), 0);
         QCOMPARE(ctrl.fieldStart(), -1);
         QCOMPARE(ctrl.fieldLength(), 0);
+
+        // Setting empty sources when already empty is a no-op (no spurious signals).
+        QSignalSpy dsSpy(&ctrl, &PacketBytesController::dataSourcesChanged);
+        ctrl.setDataSources({});
+        QCOMPARE(dsSpy.size(), 0);
     }
 
     void testSettingsStoreSchemaV1()
@@ -204,13 +234,24 @@ private slots:
         QCOMPARE(store.theme(), Ptyshark::kDefaultTheme);
         QCOMPARE(store.colorMode(), Ptyshark::kDefaultColorMode);
         store.setSettingsPathOverride(iniPath);
-        // CLI color-mode override updates in-memory state without persisting
+        // CLI color-mode override updates in-memory state without persisting even
+        // when another setting is modified and flushed.
         store.applyCliColorMode(Ptyshark::ColorMode::Off);
         QCOMPARE(store.colorMode(), Ptyshark::ColorMode::Off);
         store.flush();
         QVERIFY(!QFile::exists(iniPath));
 
         store.setTheme(Ptyshark::ThemeId::WiresharkLight);
+        store.flush();
+        {
+            SettingsStore verifyCli;
+            verifyCli.setSettingsPathOverride(iniPath);
+            verifyCli.load();
+            QCOMPARE(verifyCli.theme(), Ptyshark::ThemeId::WiresharkLight);
+            QCOMPARE(verifyCli.colorMode(), Ptyshark::kDefaultColorMode);
+        }
+
+        // Explicit user color-mode change clears CLI override and persists.
         store.setColorMode(Ptyshark::ColorMode::Text);
         store.setLayoutPreset(Ptyshark::LayoutPreset::Tabbed);
         store.setLayout(QStringLiteral("{\"version\":1}"));
@@ -250,18 +291,35 @@ private slots:
         QCOMPARE(store3.colorMode(), Ptyshark::ColorMode::Classic);
         QVERIFY(store3.layout().isEmpty());
 
-        // Unsupported schema_version is ignored completely
+        // Unsupported schema_version is ignored AND blocks overwriting the newer file on flush.
         if (!badFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             QFAIL("Failed to open temporary settings file for schema version test");
         }
-        badFile.write("[General]\nschema_version=42\ntheme=ws-dark\ncolor_mode=off\n");
+        const QByteArray futureIni = "[General]\nschema_version=42\ntheme=ws-dark\ncolor_mode=off\n";
+        badFile.write(futureIni);
         badFile.close();
 
         SettingsStore store4;
         store4.setSettingsPathOverride(iniPath);
+        QSignalSpy warnSpy(&store4, &SettingsStore::warningReported);
         store4.load();
+        QVERIFY(store4.isPersistenceBlocked());
+        QCOMPARE(warnSpy.size(), 1);
         QCOMPARE(store4.theme(), Ptyshark::ThemeId::Terminal);
         QCOMPARE(store4.colorMode(), Ptyshark::ColorMode::Auto);
+        store4.setTheme(Ptyshark::ThemeId::WiresharkLight);
+        store4.flush();
+        QVERIFY(badFile.open(QIODevice::ReadOnly));
+        QCOMPARE(badFile.readAll(), futureIni);
+        badFile.close();
+
+        // Out-of-range enum casts are ignored safely.
+        const auto prevTheme = store3.theme();
+        const auto prevPreset = store3.layoutPreset();
+        store3.setTheme(static_cast<Ptyshark::ThemeId>(99));
+        store3.setLayoutPreset(static_cast<Ptyshark::LayoutPreset>(99));
+        QCOMPARE(store3.theme(), prevTheme);
+        QCOMPARE(store3.layoutPreset(), prevPreset);
     }
 
     void testResolveTerminalSelectedFg()
@@ -429,13 +487,35 @@ private slots:
         QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).bgColor, qmltui::Color::DefaultTag);
 
-        // Selecting a sparkline with default/transparent selectedColor preserves tier colors.
+        // Selecting a sparkline with transparent selectedColor preserves tier colors;
+        // Color::Default uses terminal default foreground on selected rows.
         spark.setSelected(true);
         spark.setSelectedColor(qmltui::Color::transparent());
         buf.clear();
         spark.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 5, 1});
         QCOMPARE(buf.cellAt(2, 0).fgColor, lowCol.paintedArgb32());
         QCOMPARE(buf.cellAt(5, 0).fgColor, critCol.paintedArgb32());
+
+        spark.setSelectedColor(qmltui::Color::defaultColor());
+        buf.clear();
+        spark.renderInto(buf, 1, 0, qmltui::ClipRect{1, 0, 5, 1});
+        QCOMPARE(buf.cellAt(5, 0).fgColor, qmltui::Color::DefaultTag);
+
+        // Gap markers (-1) render distinctly from zero (0) using dim middle dot on baseline.
+        spark.setSelected(false);
+        spark.setPoints({0, -1, 100});
+        spark.setWidth(3);
+        spark.setHeight(2);
+        qmltui::TextGridBuffer multiBuf;
+        QVERIFY(multiBuf.resize(5, 2));
+        spark.renderInto(multiBuf, 1, 0, qmltui::ClipRect{1, 0, 3, 2});
+        QCOMPARE(multiBuf.cellAt(1, 1).character(), QByteArrayView(" "));
+        QCOMPARE(multiBuf.cellAt(2, 0).character(), QByteArrayView(" "));
+        QCOMPARE(multiBuf.cellAt(2, 1).character(), QByteArrayView("\xC2\xB7"));
+        QVERIFY((multiBuf.cellAt(2, 1).attributes & qmltui::TextAttribute::Dim) != qmltui::TextAttribute::None);
+        // Multi-row height > 1 fills both top and bottom rows for max value.
+        QCOMPARE(multiBuf.cellAt(3, 0).character(), QByteArrayView("\xE2\x96\x88"));
+        QCOMPARE(multiBuf.cellAt(3, 1).character(), QByteArrayView("\xE2\x96\x88"));
     }
 
     void testDimScrimPaint()
@@ -484,6 +564,25 @@ private slots:
         scrim.setVisible(false);
         scrim.renderInto(buf, 0, 0, qmltui::ClipRect{0, 0, 5, 3});
         QCOMPARE(buf.cellAt(0, 0).attributes, qmltui::TextAttribute::Bold);
+
+        // Wide 2-column glyphs straddling horizontal clip edges must stay paired (unsplit).
+        scrim.setVisible(true);
+        qmltui::TextGridBuffer wideBuf;
+        QVERIFY(wideBuf.resize(6, 1));
+        // Place wide glyph at (0,0)-(1,0), narrow at (2,0), wide glyph at (3,0)-(4,0).
+        wideBuf.setGrapheme(0, 0, QByteArrayView("\xE4\xB8\xAD"), 2, fg, rgbBg, qmltui::TextAttribute::Bold);
+        wideBuf.setGrapheme(2, 0, QByteArrayView("X"), 1, fg, rgbBg, qmltui::TextAttribute::Bold);
+        wideBuf.setGrapheme(3, 0, QByteArrayView("\xE4\xB8\xAD"), 2, fg, rgbBg, qmltui::TextAttribute::Bold);
+        // Clip [1..4) cuts right through both wide glyphs (col 1 is continuation, col 3 is lead).
+        scrim.setWidth(3);
+        scrim.setHeight(1);
+        scrim.renderInto(wideBuf, 1, 0, qmltui::ClipRect{1, 0, 3, 1});
+        // Only narrow col 2 is dimmed; straddled wide glyph cells at 1 and 3 remain Bold/undimmed.
+        QCOMPARE(wideBuf.cellAt(0, 0).attributes, qmltui::TextAttribute::Bold);
+        QCOMPARE(wideBuf.cellAt(1, 0).attributes, qmltui::TextAttribute::Bold);
+        QCOMPARE(wideBuf.cellAt(2, 0).attributes, qmltui::TextAttribute::Dim);
+        QCOMPARE(wideBuf.cellAt(3, 0).attributes, qmltui::TextAttribute::Bold);
+        QCOMPARE(wideBuf.cellAt(4, 0).attributes, qmltui::TextAttribute::Bold);
     }
 
     void testFollowStreamModelIncrementalAppend()
@@ -521,6 +620,23 @@ private slots:
         QCOMPARE(decoded.streamId, sample.streamId);
         QCOMPARE(decoded.totalBytes, sample.totalBytes);
         QCOMPARE(decoded.lines, sample.lines);
+
+        // Sub-stream metadata round-trips cleanly without changing the baseline sample used below
+        FollowStreamPayload subSample = sample;
+        subSample.hasSubStream = true;
+        subSample.subStreamId = 13;
+        subSample.canPrevSubStream = true;
+        subSample.canNextSubStream = true;
+        subSample.prevSubStreamId = 11;
+        subSample.nextSubStreamId = 15;
+        const FollowStreamPayload decodedSub = FollowStreamPayload::fromJson(subSample.toJson());
+        QVERIFY(decodedSub.valid);
+        QCOMPARE(decodedSub.hasSubStream, true);
+        QCOMPARE(decodedSub.subStreamId, qint64{13});
+        QCOMPARE(decodedSub.canPrevSubStream, true);
+        QCOMPARE(decodedSub.canNextSubStream, true);
+        QCOMPARE(decodedSub.prevSubStreamId, qint64{11});
+        QCOMPARE(decodedSub.nextSubStreamId, qint64{15});
 
         FollowExportResult exportSample;
         exportSample.ok = true;
@@ -571,6 +687,22 @@ private slots:
         QVERIFY(model.valid());
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.statusMessage(), QStringLiteral("Temporary read error"));
+        QVERIFY(model.errorMessage().isEmpty());
+
+        // Non-live error exposes errorMessage outside lines_ so clipboard stays clean.
+        FollowStreamPayload hardErr;
+        hardErr.valid = false;
+        hardErr.isLiveUpdate = false;
+        hardErr.error = QStringLiteral("Stream read failed");
+        model.applyPayload(hardErr);
+        QVERIFY(!model.valid());
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(model.errorMessage(), QStringLiteral("Stream read failed"));
+        QVERIFY(model.textForAll().isEmpty());
+
+        // Non-zero column index returns invalid QVariant.
+        model.applyPayload(sample);
+        QVERIFY(!model.data(model.index(0, 0).sibling(0, 1), Qt::DisplayRole).isValid());
     }
 
     void testFieldFilterComposition()
@@ -672,14 +804,22 @@ private slots:
     {
         PacketBytesController ctrl;
         QVector<DataSourceBuffer> sources;
-        sources.push_back(DataSourceBuffer{QStringLiteral("Frame"), QByteArray("AAAA"), nullptr});
-        sources.push_back(DataSourceBuffer{QStringLiteral("Decompressed"), QByteArray("HELLO WORLD"), nullptr});
+        sources.push_back(DataSourceBuffer{QStringLiteral("Frame"), QByteArray("AAAA")});
+        sources.push_back(DataSourceBuffer{QStringLiteral("Decompressed"), QByteArray("HELLO WORLD")});
         ctrl.setDataSources(std::move(sources));
 
         QCOMPARE(ctrl.dataSourceCount(), 2);
         QCOMPARE(ctrl.activeDataSourceIndex(), 0);
         QCOMPARE(ctrl.activeDataSourceName(), QStringLiteral("Frame"));
         QCOMPARE(ctrl.byteCount(), 4);
+        const QList<DataSourceInfo> dsList = ctrl.dataSources();
+        QCOMPARE(dsList.size(), 2);
+        QCOMPARE(dsList.at(0).index, 0);
+        QCOMPARE(dsList.at(0).name, QStringLiteral("Frame"));
+        QCOMPARE(dsList.at(0).length, 4);
+        QCOMPARE(dsList.at(1).index, 1);
+        QCOMPARE(dsList.at(1).name, QStringLiteral("Decompressed"));
+        QCOMPARE(dsList.at(1).length, 11);
 
         // Selecting a field on secondary data source auto-switches active buffer.
         ctrl.selectField(6, 5, 1);
@@ -749,6 +889,12 @@ private slots:
         http2Payload.proto = QStringLiteral("HTTP/2");
         http2Payload.streamId = 3;
         http2Payload.streamCount = 5;
+        http2Payload.hasSubStream = true;
+        http2Payload.subStreamId = 13;
+        http2Payload.canPrevSubStream = true;
+        http2Payload.canNextSubStream = true;
+        http2Payload.prevSubStreamId = 11;
+        http2Payload.nextSubStreamId = 15;
         http2Payload.filter = QStringLiteral("http2.streamid eq 3");
         http2Payload.truncated = true;
         http2Payload.maxLines = 5000;
@@ -756,8 +902,28 @@ private slots:
         model.applyPayload(http2Payload);
         QVERIFY(model.truncated());
         QVERIFY(model.canLoadMore());
+        QVERIFY(model.hasSubStream());
+        QCOMPARE(model.subStreamId(), qint64{13});
+        QVERIFY(model.canPrevSubStream());
+        QVERIFY(model.canNextSubStream());
         QCOMPARE(model.maxLines(), 5000);
-        QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-2-stream-3.txt"));
+        QCOMPARE(model.defaultExportFilename(), QStringLiteral("http-2-stream-3-13.txt"));
+
+        // Active search query syncs statusMessage across stream/sub-stream payload switches
+        QCOMPARE(model.setSearchQuery(QStringLiteral("ALPHA")), 0);
+        FollowStreamPayload switchedMatch = http2Payload;
+        switchedMatch.subStreamId = 15;
+        switchedMatch.lines = {{QStringLiteral("no hit"), false, 10}, {QStringLiteral("alpha hit"), true, 11}};
+        model.applyPayload(switchedMatch);
+        QCOMPARE(model.searchMatchCount(), 1);
+        QCOMPARE(model.statusMessage(), QStringLiteral("Match 1/1"));
+
+        FollowStreamPayload switchedNoMatch = http2Payload;
+        switchedNoMatch.subStreamId = 17;
+        switchedNoMatch.lines = {{QStringLiteral("nothing here"), false, 12}};
+        model.applyPayload(switchedNoMatch);
+        QCOMPARE(model.searchMatchCount(), 0);
+        QCOMPARE(model.statusMessage(), QStringLiteral("No matches for \"ALPHA\""));
     }
 
     void testVersionInfo()
@@ -793,6 +959,196 @@ private slots:
         QCOMPARE(ctx.wiresharkVersion(), wsRuntime);
         QCOMPARE(ctx.wiresharkVcsVersion(), PtysharkApp::wiresharkVcsVersion());
         QCOMPARE(ctx.versionSummary(), summary);
+    }
+
+    void testLiveCaptureControllerGuardsAndPendingActions()
+    {
+        class StubLiveCaptureHost final : public ILiveCaptureHost
+        {
+        public:
+            capture_file cf = {};
+            bool initialized = true;
+            bool busy = false;
+            quint64 serial = 0;
+            QString lastReport;
+
+            StubLiveCaptureHost() { cf.state = FILE_CLOSED; }
+            capture_file *captureFile() override { return &cf; }
+            InterfaceListModel *interfaces() override { return nullptr; }
+            TrafficTelemetry *telemetry() override { return nullptr; }
+            bool isInitialized() const override { return initialized; }
+            bool isBusy() const override { return busy; }
+            void setBusy(bool b) override { busy = b; }
+            quint64 reportSerial() const override { return serial; }
+            void report(const QString &msg) override
+            {
+                ++serial;
+                lastReport = msg;
+            }
+            void closeCapture() override {}
+            void openCapture(const QString &) override {}
+            void setFilename(const QString &) override {}
+            QString displayFilter() const override { return QString(); }
+            bool applyDisplayFilter(const QString &) override { return true; }
+            void onLivePacketsArrived() override {}
+            void onCaptureFinished() override {}
+        };
+
+        StubLiveCaptureHost host;
+        LiveCaptureController ctrl;
+        ctrl.bindHost(&host);
+
+        // startCapture() before initializeSession() fails safely instead of UB.
+        QVERIFY(!ctrl.startCapture(QStringLiteral("lo")));
+        QVERIFY(!ctrl.isCapturing());
+        QVERIFY(!ctrl.isStopping());
+
+        // toggleCapture() when idle requests the interface picker instead of mutating model state.
+        QSignalSpy pickerSpy(&ctrl, &LiveCaptureController::interfacePickerRequested);
+        ctrl.toggleCapture();
+        QCOMPARE(pickerSpy.size(), 1);
+
+        // stopForGuardedAction() when not capturing emits guardedStopFinished immediately.
+        QSignalSpy finishedSpy(&ctrl, &LiveCaptureController::guardedStopFinished);
+        ctrl.stopForGuardedAction(QStringLiteral("quit"));
+        QCOMPARE(finishedSpy.size(), 1);
+        QCOMPARE(finishedSpy.first().first().toString(), QStringLiteral("quit"));
+
+        // clearInterfaceState() resets interface/stopped/writeFile cleanly.
+        ctrl.clearInterfaceState();
+        QVERIFY(ctrl.captureInterface().isEmpty());
+        QVERIFY(!ctrl.isCaptureStopped());
+        QVERIFY(!ctrl.hasWriteFile());
+    }
+
+    void testPathUtilsAndPresetLayoutJson()
+    {
+        QCOMPARE(PathUtils::expandHome(QStringLiteral("~")), QDir::homePath());
+        QCOMPARE(PathUtils::expandHome(QStringLiteral("~/captures")), QDir::homePath() + QStringLiteral("/captures"));
+        QVERIFY(PathUtils::isCaptureFileName(QStringLiteral("trace.pcapng.zst")));
+        QVERIFY(!PathUtils::isCaptureFileName(QStringLiteral("notes.txt")));
+        QCOMPARE(PathUtils::defaultSaveFilename(QStringLiteral("sample.pcap"), false),
+                 QStringLiteral("sample-export.pcapng"));
+        QVERIFY(PathUtils::defaultSaveFilename(QStringLiteral("live:lo"), true).startsWith(QStringLiteral("capture-")));
+        QVERIFY(PathUtils::defaultSaveFilename(QString(), false).endsWith(QStringLiteral(".pcapng")));
+
+        SettingsStore store;
+        const QString autoWide = store.buildPresetLayoutJson(Ptyshark::LayoutPreset::Auto, true,
+                                                             {QStringLiteral("bytes")}, QStringLiteral("details"));
+        const QJsonObject wideRoot = QJsonDocument::fromJson(autoWide.toUtf8()).object();
+        QCOMPARE(wideRoot.value(QStringLiteral("version")).toInt(), 1);
+        QCOMPARE(wideRoot.value(QStringLiteral("activePaneId")).toString(), QStringLiteral("details"));
+        const QJsonObject wideSecond =
+            wideRoot.value(QStringLiteral("root")).toObject().value(QStringLiteral("second")).toObject();
+        QCOMPARE(wideSecond.value(QStringLiteral("orientation")).toString(), QStringLiteral("horizontal"));
+        QCOMPARE(wideSecond.value(QStringLiteral("second")).toObject().value(QStringLiteral("collapsed")).toBool(),
+                 true);
+
+        const QString tabbed =
+            store.buildPresetLayoutJson(Ptyshark::LayoutPreset::Tabbed, false, {}, QStringLiteral("bytes"));
+        const QJsonObject tabbedSecond = QJsonDocument::fromJson(tabbed.toUtf8())
+                                             .object()
+                                             .value(QStringLiteral("root"))
+                                             .toObject()
+                                             .value(QStringLiteral("second"))
+                                             .toObject();
+        QCOMPARE(tabbedSecond.value(QStringLiteral("type")).toString(), QStringLiteral("leaf"));
+        QCOMPARE(tabbedSecond.value(QStringLiteral("currentPaneId")).toString(), QStringLiteral("bytes"));
+    }
+
+    void testFollowStreamSplitSignalsAndDebounce()
+    {
+        FollowStreamModel model;
+        QSignalSpy idSpy(&model, &FollowStreamModel::streamIdentityChanged);
+        QSignalSpy statsSpy(&model, &FollowStreamModel::byteStatsChanged);
+        QSignalSpy pagingSpy(&model, &FollowStreamModel::pagingChanged);
+        QSignalSpy errSpy(&model, &FollowStreamModel::errorMessageChanged);
+
+        FollowStreamPayload p;
+        p.valid = true;
+        p.proto = QStringLiteral("TCP");
+        p.streamId = 0;
+        p.streamCount = 1;
+        p.filter = QStringLiteral("tcp.stream eq 0");
+        p.clientBytes = 10;
+        p.serverBytes = 20;
+        p.totalBytes = 30;
+        p.lines = {{QStringLiteral("hello"), false, 1}};
+        model.applyPayload(p);
+        QCOMPARE(idSpy.size(), 1);
+        QCOMPARE(statsSpy.size(), 1);
+        QCOMPARE(pagingSpy.size(), 0);
+        QCOMPARE(errSpy.size(), 0);
+
+        // Live byte growth on same stream only emits byteStatsChanged (not streamIdentityChanged or pagingChanged).
+        idSpy.clear();
+        statsSpy.clear();
+        pagingSpy.clear();
+        p.serverBytes = 40;
+        p.totalBytes = 50;
+        p.lines.push_back({QStringLiteral("world"), true, 2});
+        model.applyPayload(p);
+        QCOMPARE(idSpy.size(), 0);
+        QCOMPARE(statsSpy.size(), 1);
+        QCOMPARE(pagingSpy.size(), 0);
+        QCOMPARE(errSpy.size(), 0);
+
+        // Truncation change emits pagingChanged without identity churn.
+        statsSpy.clear();
+        p.truncated = true;
+        model.applyPayload(p);
+        QCOMPARE(idSpy.size(), 0);
+        QCOMPARE(statsSpy.size(), 0);
+        QCOMPARE(pagingSpy.size(), 1);
+
+        // C++ live-refresh debounce schedules when open and cancels cleanly on close().
+        model.setLiveRefreshDebounce(std::chrono::milliseconds(5000));
+        model.openForCurrentPacket();
+        QVERIFY(!model.isLiveRefreshScheduled());
+        model.notifyLiveCaptureProgress(true);
+        QVERIFY(model.isLiveRefreshScheduled());
+        model.close();
+        QVERIFY(!model.isLiveRefreshScheduled());
+    }
+
+    void testGoToFrameTextValidation()
+    {
+        class StubSearchHost final : public IPacketSearchHost
+        {
+        public:
+            QString lastReport;
+            capture_file *captureFile() override { return nullptr; }
+            PacketListProxyModel *packetProxy() override { return nullptr; }
+            PacketBytesController *packetBytes() override { return nullptr; }
+            bool isInitialized() const override { return false; }
+            bool isBusy() const override { return false; }
+            void setBusy(bool) override {}
+            int selectedRow() const override { return -1; }
+            int sortColumn() const override { return -1; }
+            void selectRow(int) override {}
+            void selectRowDuringSearch(int) override {}
+            void selectMatchedField(field_info *) override {}
+            void beginProgress(const QString &, bool, bool *) override {}
+            void updateProgress(int, const QString &) override {}
+            void endProgress() override {}
+            void report(const QString &msg) override { lastReport = msg; }
+        };
+
+        StubSearchHost host;
+        PacketSearchController ctrl;
+        ctrl.bindHost(&host);
+
+        QVERIFY(!ctrl.goToFrameText(QStringLiteral("   ")));
+        QCOMPARE(host.lastReport, QStringLiteral("Enter a frame number"));
+
+        QVERIFY(!ctrl.goToFrameText(QStringLiteral("abc")));
+        QCOMPARE(host.lastReport, QStringLiteral("Invalid frame number: abc"));
+
+        QVERIFY(!ctrl.goToFrameText(QStringLiteral("0")));
+        QCOMPARE(host.lastReport, QStringLiteral("Invalid frame number: 0"));
+
+        QVERIFY(!ctrl.goToFrameText(QStringLiteral("-5")));
+        QCOMPARE(host.lastReport, QStringLiteral("Invalid frame number: -5"));
     }
 };
 

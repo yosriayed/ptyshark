@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Scenario: Non-blocking Follow Stream loading, mid-load interaction & cancellation,
-// bounded 5,001-line previews, and format/direction/stream switching on a 100k-packet capture.
+// bounded 5,000-line previews with pinned truncation banner, and format/direction/stream
+// switching on a 100k-packet capture.
 /** @param {Runner} app */
 function main(app) {
     // Open, interact while worker is still loading, and cancel cleanly twice.
@@ -22,29 +23,30 @@ function main(app) {
     app.expectText("Frame 2:");
     app.press("Up");
     app.press("Right", ["Shift"]);
-    app.waitForText("Line 1/5001", 10000);
+    app.waitForText("Line 1/5000", 10000);
     app.expectText("Follow UDP Stream (udp.stream eq 0)");
+    app.expectText("Stream truncated at 5000 lines");
     app.press("End");
-    app.expectText("Stream truncated");
-    app.expectText("Line 5001/5001");
+    app.expectText("Line 5000/5000");
     // Load +5,000 more lines via [L] More
     app.expectText("[L] More");
     app.press("L");
-    app.waitForText("Line 5001/10001", 10000);
+    app.waitForText("Line 5000/10000", 10000);
     app.press("Home");
-    app.expectText("Line 1/10001");
-    app.expectNoText("Stream truncated");
+    app.expectText("Line 1/10000");
+    app.expectText("Stream truncated at 10000 lines");
     app.press("H");
-    app.waitForText("Line 1/5001", 10000);
+    app.waitForText("Line 1/5000", 10000);
     app.expectText("Hex Dump");
     app.press("End");
-    app.expectText("Stream truncated");
+    app.expectText("Stream truncated at 5000 lines");
     app.press("D");
-    app.waitForText("Line 1/5001", 10000);
+    app.waitForText("Line 1/5000", 10000);
     app.expectText("Client → Server");
-    app.expectText("Line 1/5001");
+    app.expectText("Line 1/5000");
     app.press("D");
     app.waitForText("No payload data", 10000);
+    app.expectNoText("Stream truncated");
     app.expectText("Server → Client");
     app.press("Right");
     app.waitForText("udp.stream eq 1", 10000);

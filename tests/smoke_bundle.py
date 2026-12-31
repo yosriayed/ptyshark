@@ -23,6 +23,11 @@ STRIPPED_ENV_KEYS = {
     "QML_IMPORT_PATH",
     "LD_LIBRARY_PATH",
     "DYLD_LIBRARY_PATH",
+    "PTYSHARK_LOG",
+    "WIRESHARK_DATA_DIR",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "QT_QPA_PLATFORM",
 }
 
 FORBIDDEN_LIBS = ("Qt6Gui", "Qt6Widgets", "Qt6Test", "QtGui", "QtWidgets", "QtTest", "QmlTuiRunner")
@@ -140,7 +145,24 @@ def main() -> int:
         ptyshark = home / ".local" / "bin" / "ptyshark"
         assert ptyshark.exists(), f"Missing installed binary: {ptyshark}"
 
-        verify_linkage(ptyshark.resolve(), install_env)
+        resolved_bin = ptyshark.resolve()
+        bundle_root = resolved_bin.parent.parent
+        verify_linkage(resolved_bin, install_env)
+
+        dumpcap = bundle_root / "bin" / "dumpcap"
+        if dumpcap.exists():
+            verify_linkage(dumpcap, install_env)
+
+        qml_plugins = [
+            p for p in (bundle_root / "qml").rglob("*")
+            if p.is_file() and (p.suffix == ".dylib" or p.suffix == ".so" or ".so." in p.name)
+        ]
+        assert qml_plugins, f"Expected staged QML plugins under {bundle_root / 'qml'}"
+        for plugin in qml_plugins:
+            verify_linkage(plugin, install_env)
+
+        for license_rel in ("LICENSE", "LICENSES/GPL-3.0.txt", "LICENSES/THIRD_PARTY.txt"):
+            assert (bundle_root / license_rel).is_file(), f"Missing license file in bundle: {license_rel}"
 
         ver = subprocess.run([str(ptyshark), "--version"], env=install_env, text=True, capture_output=True, timeout=30)
         assert ver.returncode == 0, (ver.returncode, ver.stdout, ver.stderr)

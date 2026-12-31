@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 FRONTEND = ""
+PROD_FRONTEND = ""
 TSHARK = ""
 CAPTURES = Path()
 
@@ -20,19 +21,19 @@ class PtysharkModelTestCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="ptyshark-model-test-")
         self.tmpdir = Path(self._tmp.name)
         self.env = dict(os.environ, WIRESHARK_CONFIG_DIR=str(self.tmpdir))
-        for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "PTYSHARK_LOG", "WIRESHARK_DATA_DIR"):
             self.env.pop(key, None)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_frontend(self, *args: str, input_text: str | None = None, timeout: int = 60,
-                     extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def run_binary(self, binary: str, *args: str, input_text: str | None = None, timeout: int = 60,
+                   extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = dict(self.env)
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            [FRONTEND, *args],
+            [binary, *args],
             input=input_text,
             env=env,
             text=True,
@@ -40,6 +41,10 @@ class PtysharkModelTestCase(unittest.TestCase):
             capture_output=True,
             timeout=timeout,
         )
+
+    def run_frontend(self, *args: str, input_text: str | None = None, timeout: int = 60,
+                     extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return self.run_binary(FRONTEND, *args, input_text=input_text, timeout=timeout, extra_env=extra_env)
 
     def inspect(self, path: Path, *args: str) -> dict:
         result = self.run_frontend("-r", str(path), "--inspect", *args)
@@ -81,16 +86,17 @@ class TestCliValidation(PtysharkModelTestCase):
 
     def test_early_return_error_logging(self) -> None:
         cases = (
-            ("inspect", ["--inspect"], "Missing -r with --inspect"),
-            ("row", ["--row", "invalid"], "Invalid --row"),
-            ("worker", ["--follow-worker", "invalid"], "Invalid follow-worker specification"),
-            ("color", ["--color-mode", "neon", "-r", str(CAPTURES / "dhcp.pcap"), "--inspect"], "Invalid --color-mode"),
-            ("count-without-iface", ["-c", "10", "--inspect", "-r", str(CAPTURES / "dhcp.pcap")], "require -i"),
+            ("inspect", ["--inspect"], None, "Missing -r with --inspect"),
+            ("row", ["--row", "invalid"], None, "Invalid --row"),
+            ("worker", ["--follow-worker"], "invalid\n", "Invalid follow-worker initialization message"),
+            ("color", ["--color-mode", "neon", "-r", str(CAPTURES / "dhcp.pcap"), "--inspect"], None,
+             "Invalid --color-mode"),
+            ("count-without-iface", ["-c", "10", "--inspect", "-r", str(CAPTURES / "dhcp.pcap")], None, "require -i"),
         )
-        for name, args, diagnostic in cases:
+        for name, args, stdin_data, diagnostic in cases:
             with self.subTest(case=name):
                 error_log = self.tmpdir / f"{name}-error.log"
-                result = self.run_frontend("--log-file", str(error_log), *args, timeout=30)
+                result = self.run_frontend("--log-file", str(error_log), *args, input_text=stdin_data, timeout=30)
                 self.assertEqual(result.returncode, 2, (name, result.returncode, result.stderr))
                 self.assertIn(diagnostic, error_log.read_text(encoding="utf-8"))
 
@@ -115,9 +121,45 @@ class TestCliValidation(PtysharkModelTestCase):
                 self.assertEqual(res.returncode, 2)
                 self.assertTrue(res.stderr.strip())
 
+    def test_production_binary_cli_and_worker(self) -> None:
+        if not PROD_FRONTEND:
+            self.skipTest("Production ptyshark binary not provided")
+
+        ver = self.run_binary(PROD_FRONTEND, "--version", timeout=30)
+        self.assertEqual(ver.returncode, 0, ver.stderr)
+        self.assertIn("ptyshark", ver.stdout)
+        self.assertIn("Wireshark", ver.stdout)
+
+        help_res = self.run_binary(PROD_FRONTEND, "--help", timeout=30)
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertNotIn("--inspect", help_res.stdout)
+        self.assertNotIn("--follow-worker", help_res.stdout)
+
+        # Production binary must reject test-harness-only --inspect flag
+        bad_inspect = self.run_binary(PROD_FRONTEND, "--inspect", "-r", str(CAPTURES / "dhcp.pcap"), timeout=30)
+        self.assertNotEqual(bad_inspect.returncode, 0)
+
+        # Production binary error handling & stdin-init --follow-worker
+        bad_color = self.run_binary(PROD_FRONTEND, "--color-mode", "neon", "-D", timeout=30)
+        self.assertEqual(bad_color.returncode, 2)
+
+        http_count = self.inspect(CAPTURES / "http.pcap")["count"]
+        worker_stdin = (
+            json.dumps({"action": "init", "path": str(CAPTURES / "http.pcap"), "frames": http_count}) + "\n"
+            + json.dumps({"request": 1, "proto": "HTTP", "stream": 0, "direction": 0, "format": 0}) + "\n"
+        )
+        worker = self.run_binary(PROD_FRONTEND, "--follow-worker", input_text=worker_stdin, timeout=30)
+        self.assertEqual(worker.returncode, 0, worker.stderr)
+        replies = [json.loads(line) for line in worker.stdout.splitlines()]
+        self.assertEqual(len(replies), 1)
+        self.assertTrue(replies[0]["data"]["valid"])
+        self.assertEqual(replies[0]["data"]["proto"], "HTTP")
+
 
 class TestTsharkParity(PtysharkModelTestCase):
     def test_packet_counts_trees_and_bytes(self) -> None:
+        if not TSHARK or TSHARK == "NONE":
+            self.skipTest("tshark not built (PTYSHARK_BUILD_TSHARK=OFF)")
         for filename in ("dhcp.pcap", "dhcp.pcapng", "http.pcap", "dns_port.pcap"):
             with self.subTest(capture=filename):
                 path = CAPTURES / filename
@@ -167,13 +209,29 @@ class TestTsharkParity(PtysharkModelTestCase):
 
 
 class TestFollowStreamAndWorker(PtysharkModelTestCase):
-    def _make_large_capture(self) -> Path:
-        large = self.tmpdir / "large-follow.pcap"
+    _shared_tmp: tempfile.TemporaryDirectory[str] | None = None
+    _large_capture: Path = Path()
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._shared_tmp = tempfile.TemporaryDirectory(prefix="ptyshark-large-cap-")
+        cls._large_capture = Path(cls._shared_tmp.name) / "large-follow.pcap"
         subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("make_capture.py")), str(large), "--packets", "100000"],
+            [sys.executable, str(Path(__file__).with_name("make_capture.py")),
+             str(cls._large_capture), "--packets", "100000"],
             check=True,
         )
-        return large
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._shared_tmp is not None:
+            cls._shared_tmp.cleanup()
+            cls._shared_tmp = None
+        super().tearDownClass()
+
+    def _make_large_capture(self) -> Path:
+        return self._large_capture
 
     def test_large_capture_bounded_preview_and_runner_cancellation(self) -> None:
         large = self._make_large_capture()
@@ -182,9 +240,11 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
         for key in ("follow", "follow_hex"):
             stream = followed[key]
             self.assertTrue(stream["valid"])
+            self.assertTrue(stream["truncated"])
+            self.assertEqual(stream["maxLines"], 5000)
             self.assertEqual(stream["totalBytes"], 800000)
-            self.assertEqual(len(stream["lines"]), 5001)
-            self.assertIn("Stream truncated", stream["lines"][-1]["text"])
+            self.assertEqual(len(stream["lines"]), 5000)
+            self.assertNotIn("Stream truncated", stream["lines"][-1]["text"])
             self.assertTrue(all(len(line["text"]) <= 120 for line in stream["lines"]))
 
         follow_log = self.tmpdir / "follow.log"
@@ -221,10 +281,19 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
     def test_persistent_and_incremental_worker_ipc(self) -> None:
         large = self._make_large_capture()
 
+        def worker_stdin(path: Path | str, frames: int, cmds: list[dict]) -> str:
+            init_msg = {"action": "init", "path": str(path), "frames": frames}
+            return "".join(json.dumps(m) + "\n" for m in [init_msg, *cmds])
+
+        # Immediate stdin EOF exits cleanly without reading the capture.
+        eof_worker = self.run_frontend("--follow-worker", input_text="", timeout=30)
+        self.assertEqual(eof_worker.returncode, 0, eof_worker.stderr)
+        self.assertEqual(eof_worker.stdout, "")
+
         commands = [{"request": n + 1, "proto": "UDP", "stream": 0, "direction": 0, "format": n} for n in range(2)]
         worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(large), "frames": 20}),
-            input_text="".join(json.dumps(c) + "\n" for c in commands),
+            "--follow-worker",
+            input_text=worker_stdin(large, 20, commands),
             timeout=30,
         )
         self.assertEqual(worker.returncode, 0, worker.stderr)
@@ -239,8 +308,8 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
             {"request": 3, "proto": "UDP", "stream": 1, "direction": 0, "format": 0, "frames": 50},
         ]
         live_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(large), "frames": 20}),
-            input_text="".join(json.dumps(c) + "\n" for c in live_commands),
+            "--follow-worker",
+            input_text=worker_stdin(large, 20, live_commands),
             timeout=30,
         )
         self.assertEqual(live_worker.returncode, 0, live_worker.stderr)
@@ -251,10 +320,10 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
         self.assertEqual(live_replies[2]["data"]["streamId"], 1)
 
         dns_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(CAPTURES / "dns_port.pcap"), "frames": 2}),
-            input_text="".join([
-                json.dumps({"request": 1, "proto": "UDP", "stream": 1, "direction": 0, "format": 0, "frames": 2}) + "\n",
-                json.dumps({"request": 2, "proto": "UDP", "stream": 1, "direction": 0, "format": 0, "frames": 4}) + "\n",
+            "--follow-worker",
+            input_text=worker_stdin(CAPTURES / "dns_port.pcap", 2, [
+                {"request": 1, "proto": "UDP", "stream": 1, "direction": 0, "format": 0, "frames": 2},
+                {"request": 2, "proto": "UDP", "stream": 1, "direction": 0, "format": 0, "frames": 4},
             ]),
             timeout=30,
         )
@@ -266,18 +335,19 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
         self.assertEqual(dns_replies[1]["data"]["streamCount"], 2)
 
         missing_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(large) + ".missing", "frames": 20}),
-            input_text="", timeout=30,
+            "--follow-worker",
+            input_text=worker_stdin(str(large) + ".missing", 20, []),
+            timeout=30,
         )
         self.assertNotEqual(missing_worker.returncode, 0)
         self.assertTrue(missing_worker.stderr.strip())
 
         http_reference = self.inspect(CAPTURES / "http.pcap", "--inspect-follow")
         multi_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(CAPTURES / "http.pcap"), "frames": http_reference["count"]}),
-            input_text="".join([
-                json.dumps({"request": 1, "proto": "HTTP", "stream": 0, "direction": 0, "format": 0}) + "\n",
-                json.dumps({"request": 2, "proto": "TCP", "stream": 0, "direction": 0, "format": 0}) + "\n",
+            "--follow-worker",
+            input_text=worker_stdin(CAPTURES / "http.pcap", http_reference["count"], [
+                {"request": 1, "proto": "HTTP", "stream": 0, "direction": 0, "format": 0},
+                {"request": 2, "proto": "TCP", "stream": 0, "direction": 0, "format": 0},
             ]),
             timeout=30,
         )
@@ -313,15 +383,15 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
             },
         ]
         pe_worker = self.run_frontend(
-            "--follow-worker", json.dumps({"path": str(large), "frames": 100000}),
-            input_text="".join(json.dumps(c) + "\n" for c in paged_and_export_cmds),
+            "--follow-worker",
+            input_text=worker_stdin(large, 100000, paged_and_export_cmds),
             timeout=60,
         )
         self.assertEqual(pe_worker.returncode, 0, pe_worker.stderr)
         pe_replies = [json.loads(line) for line in pe_worker.stdout.splitlines()]
         self.assertTrue(pe_replies[0]["data"]["truncated"])
         self.assertEqual(pe_replies[0]["data"]["maxLines"], 10000)
-        self.assertEqual(len(pe_replies[0]["data"]["lines"]), 10001)
+        self.assertEqual(len(pe_replies[0]["data"]["lines"]), 10000)
         self.assertEqual(pe_replies[1]["action"], "export")
         self.assertTrue(pe_replies[1]["data"]["ok"])
         self.assertEqual(pe_replies[1]["data"]["bytes"], 800000)
@@ -361,6 +431,8 @@ class TestFollowStreamAndWorker(PtysharkModelTestCase):
             for chunk in chunks:
                 if chunk.endswith("\r"):
                     chunk = chunk[:-1]
+                # Mid-line bare CRs are sanitized to '.' so control chars never reach the terminal.
+                chunk = chunk.replace("\r", ".")
                 expected.extend([chunk[i:i + 120] for i in range(0, len(chunk), 120)] or [""])
 
         wrapping_data = self.inspect(wrapping, "--inspect-follow")["follow"]
@@ -480,7 +552,11 @@ class TestColorModesAndSettings(PtysharkModelTestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        sys.exit("Usage: check_models.py <ptyshark_harness> <tshark> <captures_dir> [unittest args...]")
+        sys.exit("Usage: check_models.py <ptyshark_harness> <tshark|NONE> <captures_dir> [--prod <ptyshark>] [unittest args...]")
     FRONTEND, TSHARK, _captures = sys.argv[1:4]
     CAPTURES = Path(_captures)
-    unittest.main(argv=[sys.argv[0], *sys.argv[4:]], verbosity=2)
+    rest = list(sys.argv[4:])
+    if len(rest) >= 2 and rest[0] == "--prod":
+        PROD_FRONTEND = rest[1]
+        rest = rest[2:]
+    unittest.main(argv=[sys.argv[0], *rest], verbosity=2)

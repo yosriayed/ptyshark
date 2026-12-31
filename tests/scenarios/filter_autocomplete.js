@@ -33,6 +33,28 @@ function main(app) {
     app.press("C");
     app.expectText("No display filter applied.");
 
+    // Re-opening '/' with an active filter places cursor at the end (appends instead of wiping).
+    app.press("/");
+    app.typeText("tcp");
+    app.press("Enter");
+    app.expectText("0 / 4 packets");
+    app.press("/");
+    app.typeText(" or udp");
+    app.expectText("tcp or udp");
+    app.press("Escape");
+    app.press("Escape");
+    app.press("C");
+    app.expectText("No display filter applied.");
+
+    // Parenthesized autocomplete shows comparison/logical operators after '(udp.port '.
+    app.press("/");
+    app.typeText("(tcp) && (udp.port ");
+    app.expectText("Suggestions");
+    app.expectText("Equal (eq)");
+    app.press("Escape");
+    app.press("Escape");
+    app.expectText("No display filter applied.");
+
     // Clicking the dimmed backdrop outside the popup dismisses suggestions while keeping filter focus.
     app.press("/");
     app.typeText("udp.");
