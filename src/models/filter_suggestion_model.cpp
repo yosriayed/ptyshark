@@ -15,7 +15,7 @@ int FilterSuggestionModel::rowCount(const QModelIndex &parent) const
 
 QVariant FilterSuggestionModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.parent().isValid()) {
+    if (!index.isValid() || index.parent().isValid() || index.column() != 0) {
         return QVariant();
     }
     const int row = index.row();
@@ -71,9 +71,23 @@ void FilterSuggestionModel::update(const QString &filterText, int cursorPosition
     tokenLength_ = res.tokenLength;
 
     const int prevCount = static_cast<int>(suggestions_.size());
-    beginResetModel();
-    suggestions_ = std::move(res.suggestions);
-    endResetModel();
+    bool listChanged = (suggestions_.size() != res.suggestions.size());
+    if (!listChanged) {
+        for (qsizetype i = 0; i < suggestions_.size(); ++i) {
+            if (suggestions_.at(i).text != res.suggestions.at(i).text ||
+                suggestions_.at(i).name != res.suggestions.at(i).name ||
+                suggestions_.at(i).type != res.suggestions.at(i).type ||
+                suggestions_.at(i).category != res.suggestions.at(i).category) {
+                listChanged = true;
+                break;
+            }
+        }
+    }
+    if (listChanged) {
+        beginResetModel();
+        suggestions_ = std::move(res.suggestions);
+        endResetModel();
+    }
 
     if (static_cast<int>(suggestions_.size()) != prevCount) {
         emit countChanged();
@@ -91,16 +105,32 @@ void FilterSuggestionModel::clear()
     hasLastQuery_ = false;
     lastFilterText_.clear();
     lastCursorPosition_ = -2;
-    if (!suggestions_.isEmpty()) {
+    const bool hadSuggestions = !suggestions_.isEmpty();
+    const bool hadToken = (tokenStart_ != 0 || tokenLength_ != 0);
+    const bool hadSyntax = (!syntaxValid_ || !syntaxEmpty_ || !syntaxError_.isEmpty());
+
+    if (hadSuggestions) {
         beginResetModel();
         suggestions_.clear();
-        endResetModel();
-        emit countChanged();
-    }
-    if (tokenStart_ != 0 || tokenLength_ != 0) {
         tokenStart_ = 0;
         tokenLength_ = 0;
+        syntaxValid_ = true;
+        syntaxEmpty_ = true;
+        syntaxError_.clear();
+        endResetModel();
+        emit countChanged();
+    } else {
+        tokenStart_ = 0;
+        tokenLength_ = 0;
+        syntaxValid_ = true;
+        syntaxEmpty_ = true;
+        syntaxError_.clear();
+    }
+    if (hadToken) {
         emit tokenChanged();
+    }
+    if (hadSyntax) {
+        emit syntaxChanged();
     }
 }
 

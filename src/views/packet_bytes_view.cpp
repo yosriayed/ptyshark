@@ -5,7 +5,7 @@
 
 #include <QByteArrayView>
 #include <algorithm>
-#include <cstdio>
+#include <cstdint>
 
 namespace
 {
@@ -177,24 +177,35 @@ void PacketBytesView::paint(qmltui::TextGridBuffer &buffer, int absX, int absY, 
 
     for (int row = firstRow; row < endRow; ++row) {
         const int y = absY + row;
-        const int baseOffset = row * PacketBytesLayout::kBytesPerRow;
+        const uint64_t baseOffset = static_cast<uint64_t>(row) * static_cast<uint64_t>(PacketBytesLayout::kBytesPerRow);
 
-        char offsetBuf[12];
-        const int formattedLen = std::snprintf(offsetBuf, sizeof(offsetBuf), "%06x", static_cast<unsigned>(baseOffset));
-        const int digitStart =
-            (formattedLen > PacketBytesLayout::kOffsetDigits) ? (formattedLen - PacketBytesLayout::kOffsetDigits) : 0;
-        for (int i = 0; i < PacketBytesLayout::kOffsetDigits; ++i) {
-            putChar(absX + i, y, offsetBuf[digitStart + i], offsetFg, kTransparentBg, offsetAttrs);
+        if (baseOffset <= 0xFFFFFFULL) {
+            for (int i = 0; i < PacketBytesLayout::kOffsetDigits; ++i) {
+                const unsigned shift = static_cast<unsigned>((PacketBytesLayout::kOffsetDigits - 1 - i) * 4);
+                putChar(absX + i, y, kHexChars[(baseOffset >> shift) & 0x0Fu], offsetFg, kTransparentBg, offsetAttrs);
+            }
+            putChar(absX + 6, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
+            putChar(absX + 7, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
+        } else if (baseOffset <= 0xFFFFFFFULL) {
+            for (int i = 0; i < 7; ++i) {
+                const unsigned shift = static_cast<unsigned>((6 - i) * 4);
+                putChar(absX + i, y, kHexChars[(baseOffset >> shift) & 0x0Fu], offsetFg, kTransparentBg, offsetAttrs);
+            }
+            putChar(absX + 7, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
+        } else {
+            for (int i = 0; i < 8; ++i) {
+                const unsigned shift = static_cast<unsigned>((7 - i) * 4);
+                putChar(absX + i, y, kHexChars[(baseOffset >> shift) & 0x0Fu], offsetFg, kTransparentBg, offsetAttrs);
+            }
         }
-        putChar(absX + 6, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
-        putChar(absX + 7, y, ' ', offsetFg, kTransparentBg, qmltui::TextAttribute::None);
 
         for (int i = 0; i < PacketBytesLayout::kBytesPerRow; ++i) {
-            const int idx = baseOffset + i;
+            const uint64_t idx64 = baseOffset + static_cast<uint64_t>(i);
             const int hexX = absX + PacketBytesLayout::kHexColStart + i * 3;
             const int asciiX = absX + PacketBytesLayout::kAsciiColStart + i;
 
-            if (idx < byteCount) {
+            if (idx64 < static_cast<uint64_t>(byteCount)) {
+                const int idx = static_cast<int>(idx64);
                 const unsigned char b = data[idx];
                 const bool isByte = (selectedByte >= 0 && idx == selectedByte);
                 const bool inField = (fieldEnd > fieldStart && idx >= fieldStart && idx < fieldEnd);

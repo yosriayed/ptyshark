@@ -30,7 +30,7 @@ public:
     ~FilterSuggestionService() = default;
 
     FilterSuggestionResult query(const QString &filterText, int cursorPosition = -1) const;
-    void resetCache() const;
+    void resetCache();
 
 private:
     struct CachedProtocol {

@@ -39,33 +39,62 @@ int wsDup2(int oldFd, int newFd)
 #endif
 }
 
-int openLogFileNoFollow(const QString &logPath)
+#ifdef _WIN32
+QString formatWin32Error(DWORD code)
+{
+    LPWSTR buf = nullptr;
+    const DWORD len =
+        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr, code, 0, reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
+    QString msg;
+    if (len > 0 && buf) {
+        msg = QString::fromWCharArray(buf, static_cast<qsizetype>(len)).trimmed();
+        LocalFree(buf);
+    }
+    return msg.isEmpty() ? QStringLiteral("Windows error %1").arg(static_cast<qulonglong>(code)) : msg;
+}
+#endif
+
+int openLogFileNoFollow(const QString &logPath, QString &osErrorOut)
 {
 #ifdef _WIN32
     const std::wstring widePath = logPath.toStdWString();
     const DWORD attrs = GetFileAttributesW(widePath.c_str());
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        osErrorOut = QStringLiteral("Reparse point or symlink is not permitted");
         return -1;
     }
     HANDLE handle = CreateFileW(widePath.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
+        osErrorOut = formatWin32Error(GetLastError());
         return -1;
     }
     BY_HANDLE_FILE_INFORMATION info = {};
-    if (!GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    if (!GetFileInformationByHandle(handle, &info)) {
+        osErrorOut = formatWin32Error(GetLastError());
+        CloseHandle(handle);
+        return -1;
+    }
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        osErrorOut = QStringLiteral("Reparse point or symlink is not permitted");
         CloseHandle(handle);
         return -1;
     }
     const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_WRONLY | _O_APPEND);
     if (fd < 0) {
+        osErrorOut = QString::fromLocal8Bit(std::strerror(errno));
         CloseHandle(handle);
     }
     return fd;
 #else
     const QByteArray encodedPath = QFile::encodeName(logPath);
-    return ws_open(encodedPath.constData(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0600);
+    const int fd = ws_open(encodedPath.constData(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        osErrorOut = QString::fromLocal8Bit(std::strerror(errno));
+    }
+    return fd;
 #endif
 }
 
@@ -109,11 +138,12 @@ bool LogRedirection::setup(const QString &requestedLogPath, Mode mode, QString &
 
     if (redirectStderr) {
         int logFd = -1;
+        QString openErr;
         if (explicitLogRequested) {
-            logFd = openLogFileNoFollow(logPath);
+            logFd = openLogFileNoFollow(logPath, openErr);
             if (logFd < 0) {
-                errorOut = QStringLiteral("Cannot open log file '%1' (symlinks are not permitted): %2")
-                               .arg(logPath, QString::fromLocal8Bit(std::strerror(errno)));
+                errorOut =
+                    QStringLiteral("Cannot open log file '%1' (symlinks are not permitted): %2").arg(logPath, openErr);
                 return false;
             }
         } else {
@@ -127,39 +157,37 @@ bool LogRedirection::setup(const QString &requestedLogPath, Mode mode, QString &
             savedStderrFd_ = ws_dup(stderrFd_);
             if (savedStderrFd_ < 0) {
                 ws_close(logFd);
-                if (explicitLogRequested) {
-                    errorOut = QStringLiteral("Failed to duplicate stderr for log file '%1'").arg(logPath);
-                    return false;
-                }
-            } else {
-                logFp_ = ws_fdopen(logFd, "a");
-                if (!logFp_) {
-                    ws_close(logFd);
-                    ws_close(savedStderrFd_);
-                    savedStderrFd_ = -1;
-                    if (explicitLogRequested) {
-                        errorOut = QStringLiteral("Failed to attach stream for log file '%1'").arg(logPath);
-                        return false;
-                    }
-                } else if (wsDup2(ws_fileno(logFp_), stderrFd_) < 0) {
-                    std::fclose(logFp_);
-                    logFp_ = nullptr;
-                    ws_close(savedStderrFd_);
-                    savedStderrFd_ = -1;
-                    if (explicitLogRequested) {
-                        errorOut = QStringLiteral("Failed to redirect stderr to log file '%1'").arg(logPath);
-                        return false;
-                    }
-                } else {
-                    std::setvbuf(stderr, nullptr, _IONBF, 0);
-                    if (explicitLogRequested) {
-                        const QString timeStr = QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd hh:mm:ss.zzz");
-                        std::fprintf(stderr, "\n=== ptyshark session started at %s (%s, PID %d) ===\n",
-                                     qPrintable(timeStr), qPrintable(PtysharkApp::versionShortSummary()),
-                                     static_cast<int>(ws_getpid()));
-                        std::fflush(stderr);
-                    }
-                }
+                errorOut = explicitLogRequested
+                               ? QStringLiteral("Failed to duplicate stderr for log file '%1'").arg(logPath)
+                               : QStringLiteral("Failed to duplicate stderr for interactive redirection");
+                return false;
+            }
+            logFp_ = ws_fdopen(logFd, "a");
+            if (!logFp_) {
+                ws_close(logFd);
+                ws_close(savedStderrFd_);
+                savedStderrFd_ = -1;
+                errorOut = explicitLogRequested
+                               ? QStringLiteral("Failed to attach stream for log file '%1'").arg(logPath)
+                               : QStringLiteral("Failed to attach stream for interactive stderr redirection");
+                return false;
+            }
+            if (wsDup2(ws_fileno(logFp_), stderrFd_) < 0) {
+                std::fclose(logFp_);
+                logFp_ = nullptr;
+                ws_close(savedStderrFd_);
+                savedStderrFd_ = -1;
+                errorOut = explicitLogRequested
+                               ? QStringLiteral("Failed to redirect stderr to log file '%1'").arg(logPath)
+                               : QStringLiteral("Failed to redirect stderr for interactive UI");
+                return false;
+            }
+            std::setvbuf(stderr, nullptr, _IONBF, 0);
+            if (explicitLogRequested) {
+                const QString timeStr = QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd hh:mm:ss.zzz");
+                std::fprintf(stderr, "\n=== ptyshark session started at %s (%s, PID %d) ===\n", qPrintable(timeStr),
+                             qPrintable(PtysharkApp::versionShortSummary()), static_cast<int>(ws_getpid()));
+                std::fflush(stderr);
             }
         }
     }

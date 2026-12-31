@@ -63,7 +63,7 @@ bool startsWithAscii(QByteArrayView haystackLower, QByteArrayView needleLower)
 
 } // namespace
 
-void FilterSuggestionService::resetCache() const
+void FilterSuggestionService::resetCache()
 {
     cacheInitialized_ = false;
     cachedProtocols_.clear();
@@ -96,6 +96,10 @@ void FilterSuggestionService::ensureCacheInitialized() const
             QString::fromUtf8(shortName ? shortName : ""),
             protoId,
         });
+    }
+    if (cachedProtocols_.isEmpty()) {
+        // epan_init() has not run yet; leave cache uninitialized instead of poisoning it empty.
+        return;
     }
     std::sort(cachedProtocols_.begin(), cachedProtocols_.end(),
               [](const CachedProtocol &a, const CachedProtocol &b) { return a.filterNameLower < b.filterNameLower; });
@@ -170,37 +174,105 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
     result.tokenLength = end - start;
 
     // 3. Grammatical Context Check
+    struct LexicalState {
+        int unclosedParens = 0;
+        bool inQuotes = false;
+    };
+    auto scanLexicalState = [](const QString &expr) -> LexicalState {
+        LexicalState st;
+        char16_t quote = 0;
+        bool escaped = false;
+        for (const QChar qch : expr) {
+            const char16_t ch = qch.unicode();
+            if (quote != 0) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == u'\\') {
+                    escaped = true;
+                } else if (ch == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (ch == u'"' || ch == u'\'') {
+                quote = ch;
+            } else if (ch == u'(') {
+                ++st.unclosedParens;
+            } else if (ch == u')' && st.unclosedParens > 0) {
+                --st.unclosedParens;
+            }
+        }
+        st.inQuotes = (quote != 0);
+        return st;
+    };
+
+    // Suppress autocomplete inside quoted string literals.
+    if (scanLexicalState(filterText.left(pos)).inQuotes) {
+        return result;
+    }
+
     bool acceptsField = true;
     bool acceptsLogical = false;
     bool acceptsComparison = false;
 
     if (!preamble.isEmpty()) {
-        if (preamble == trimmed) {
-            if (result.syntaxValid) {
-                acceptsField = false;
-                acceptsLogical = true;
-            } else {
-                acceptsField = (trimmedErrCode == DF_ERROR_UNEXPECTED_END);
-            }
+        if (preamble.endsWith(QLatin1Char('(')) || preamble.endsWith(QLatin1Char('!'))) {
+            acceptsField = true;
+            acceptsLogical = false;
+            acceptsComparison = false;
         } else {
-            df_error_t *df_err = nullptr;
-            dfilter_t *test_df = nullptr;
-            if (dfilter_compile_full(preamble.toUtf8().constData(), &test_df, &df_err, DF_EXPAND_MACROS, "TUI")) {
+            const int openParens = scanLexicalState(preamble).unclosedParens;
+            bool compiledBalanced = false;
+            if (openParens > 0) {
+                const QString balanced = preamble + QString(openParens, QLatin1Char(')'));
+                df_error_t *balErr = nullptr;
+                dfilter_t *balDf = nullptr;
+                if (dfilter_compile_full(balanced.toUtf8().constData(), &balDf, &balErr, DF_EXPAND_MACROS, "TUI")) {
+                    compiledBalanced = true;
+                    dfilter_free(balDf);
+                } else {
+                    df_error_free(&balErr);
+                }
+            }
+
+            if (compiledBalanced) {
                 acceptsField = false;
                 acceptsLogical = true;
-                dfilter_free(test_df);
+            } else if (preamble == trimmed) {
+                if (result.syntaxValid) {
+                    acceptsField = false;
+                    acceptsLogical = true;
+                } else {
+                    acceptsField = (trimmedErrCode == DF_ERROR_UNEXPECTED_END);
+                }
             } else {
-                acceptsField = (df_err && df_err->code == DF_ERROR_UNEXPECTED_END);
-                df_error_free(&df_err);
+                df_error_t *df_err = nullptr;
+                dfilter_t *test_df = nullptr;
+                if (dfilter_compile_full(preamble.toUtf8().constData(), &test_df, &df_err, DF_EXPAND_MACROS, "TUI")) {
+                    acceptsField = false;
+                    acceptsLogical = true;
+                    dfilter_free(test_df);
+                } else {
+                    acceptsField = (df_err && df_err->code == DF_ERROR_UNEXPECTED_END);
+                    df_error_free(&df_err);
+                }
             }
-        }
 
-        const QString lastWord = preamble.section(QLatin1Char(' '), -1);
-        if (!lastWord.isEmpty()) {
-            const QByteArray lastWordUtf8 = lastWord.toUtf8();
-            if (proto_registrar_get_byname(lastWordUtf8.constData()) != nullptr ||
-                proto_get_id_by_filter_name(lastWordUtf8.constData()) != -1) {
-                acceptsComparison = true;
+            qsizetype lastWordStart = preamble.size();
+            while (lastWordStart > 0 && !preamble.at(lastWordStart - 1).isSpace()) {
+                --lastWordStart;
+            }
+            QString cleanLastWord = preamble.mid(lastWordStart);
+            while (!cleanLastWord.isEmpty() &&
+                   (cleanLastWord.startsWith(QLatin1Char('(')) || cleanLastWord.startsWith(QLatin1Char('!')))) {
+                cleanLastWord.remove(0, 1);
+            }
+            if (!cleanLastWord.isEmpty()) {
+                const QByteArray lastWordUtf8 = cleanLastWord.toLower().toUtf8();
+                if (proto_registrar_get_byname(lastWordUtf8.constData()) != nullptr ||
+                    proto_get_id_by_filter_name(lastWordUtf8.constData()) != -1) {
+                    acceptsComparison = true;
+                }
             }
         }
     }
@@ -209,20 +281,17 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
     result.suggestions.reserve(kMaxFieldSuggestions);
 
     auto addSuggestion = [&](const QString &sText, const QString &sName, const QString &sType,
-                             Ptyshark::SuggestionCategory category) {
+                             Ptyshark::SuggestionCategory category) -> bool {
         if (sText.isEmpty() || seenTexts.contains(sText)) {
-            return;
+            return false;
         }
         seenTexts.insert(sText);
         result.suggestions.push_back(FilterSuggestion{sText, sName, sType, category});
+        return true;
     };
 
-    // 4. Comparison Operators
-    const bool isWordOpPrefix = !token.isEmpty() && (token.startsWith(QLatin1Char('c'), Qt::CaseInsensitive) ||
-                                                     token.startsWith(QLatin1Char('m'), Qt::CaseInsensitive) ||
-                                                     token.startsWith(QLatin1Char('i'), Qt::CaseInsensitive));
-
-    if (acceptsComparison || isWordOpPrefix) {
+    // 4. Comparison Operators (strictly gated on grammatical context)
+    if (acceptsComparison) {
         for (const auto &def : kCompOps) {
             const QString opStr = QString::fromLatin1(def.op);
             if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
@@ -232,24 +301,23 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
         }
     }
 
-    // 5. Logical Operators
-    const bool isLogPrefix = !token.isEmpty() && (token.startsWith(QLatin1Char('a'), Qt::CaseInsensitive) ||
-                                                  token.startsWith(QLatin1Char('o'), Qt::CaseInsensitive) ||
-                                                  token.startsWith(QLatin1Char('x'), Qt::CaseInsensitive) ||
-                                                  token.startsWith(QLatin1Char('n'), Qt::CaseInsensitive));
-
-    if (acceptsLogical || isLogPrefix) {
+    // 5. Logical Operators (binary ops only when acceptsLogical; unary 'not' also when acceptsField)
+    if (acceptsLogical || acceptsField) {
         for (const auto &def : kLogOps) {
+            const bool isUnaryNot = (std::strcmp(def.op, "not") == 0);
+            if (!acceptsLogical && !isUnaryNot) {
+                continue;
+            }
             const QString opStr = QString::fromLatin1(def.op);
-            if (token.isEmpty() || opStr.startsWith(token, Qt::CaseInsensitive)) {
+            if (token.isEmpty() ? acceptsLogical : opStr.startsWith(token, Qt::CaseInsensitive)) {
                 addSuggestion(opStr, QString::fromLatin1(def.desc), QStringLiteral("Logical"),
                               Ptyshark::SuggestionCategory::Logical);
             }
         }
     }
 
-    // 6. Common Protocols when both token and preamble are empty
-    if (token.isEmpty() && preamble.isEmpty()) {
+    // 6. Common Protocols when expecting a field/protocol with an empty token
+    if (token.isEmpty() && acceptsField) {
         for (const char *pName : kCommonProtos) {
             const int pid = proto_get_id_by_filter_name(pName);
             protocol_t *prot = (pid != -1) ? find_protocol_by_id(pid) : nullptr;
@@ -269,12 +337,12 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
         const size_t tokenLen = static_cast<size_t>(tokenUtf8.size());
 
         if (!token.contains(QLatin1Char('.'))) {
-            // A. Search Protocols via sorted binary search
+            // A. Search Protocols via sorted binary search (independent per-category cap)
+            qsizetype protoAdded = 0;
             auto protoIt = std::lower_bound(
                 cachedProtocols_.cbegin(), cachedProtocols_.cend(), tokenLower,
                 [](const CachedProtocol &entry, const QByteArray &key) { return entry.filterNameLower < key; });
-            for (; protoIt != cachedProtocols_.cend() && result.suggestions.size() < kMaxProtocolSuggestions;
-                 ++protoIt) {
+            for (; protoIt != cachedProtocols_.cend() && protoAdded < kMaxProtocolSuggestions; ++protoIt) {
                 if (!startsWithAscii(protoIt->filterNameLower, tokenLower)) {
                     break;
                 }
@@ -282,49 +350,61 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                 if (!prot || !proto_is_protocol_enabled(prot)) {
                     continue;
                 }
-                addSuggestion(protoIt->filterName, protoIt->shortName, QStringLiteral("Protocol"),
-                              Ptyshark::SuggestionCategory::Protocol);
+                if (addSuggestion(protoIt->filterName, protoIt->shortName, QStringLiteral("Protocol"),
+                                  Ptyshark::SuggestionCategory::Protocol)) {
+                    ++protoAdded;
+                }
             }
 
-            // B. Search Display Filter Functions via sorted binary search
+            // B. Search Display Filter Functions via sorted binary search (independent per-category cap)
+            qsizetype funcAdded = 0;
             auto funcIt = std::lower_bound(
                 cachedFunctions_.cbegin(), cachedFunctions_.cend(), tokenLower,
                 [](const CachedFunction &entry, const QByteArray &key) { return entry.nameLower < key; });
-            for (; funcIt != cachedFunctions_.cend() && result.suggestions.size() < kMaxFunctionSuggestions; ++funcIt) {
+            for (; funcIt != cachedFunctions_.cend() && funcAdded < kMaxFunctionSuggestions; ++funcIt) {
                 if (!startsWithAscii(funcIt->nameLower, tokenLower)) {
                     break;
                 }
-                addSuggestion(funcIt->displayText, QStringLiteral("Display filter function"),
-                              QStringLiteral("Function"), Ptyshark::SuggestionCategory::Function);
+                if (addSuggestion(funcIt->displayText, QStringLiteral("Display filter function"),
+                                  QStringLiteral("Function"), Ptyshark::SuggestionCategory::Function)) {
+                    ++funcAdded;
+                }
             }
         } else {
-            // C. Search Header Fields within the specified protocol
-            QString protoName = token.section(QLatin1Char('.'), 0, 0);
+            // C. Search Header Fields within the specified protocol (case-insensitive prefix)
+            qsizetype fieldAdded = 0;
+            QString protoName = token.section(QLatin1Char('.'), 0, 0).toLower();
             int protoId = proto_get_id_by_filter_name(protoName.toUtf8().constData());
             if (protoId == -1 && token.startsWith(QLatin1Char('_'))) {
-                protoName = token.section(QLatin1Char('.'), 0, 1);
+                protoName = token.section(QLatin1Char('.'), 0, 1).toLower();
                 protoId = proto_get_id_by_filter_name(protoName.toUtf8().constData());
             }
 
             if (protoId != -1) {
-                void *fieldCookie = nullptr;
-                for (header_field_info *hf = proto_get_first_protocol_field(protoId, &fieldCookie);
-                     hf != nullptr && result.suggestions.size() < kMaxFieldSuggestions;
-                     hf = proto_get_next_protocol_field(protoId, &fieldCookie)) {
-                    if (hf->same_name_prev_id != -1 || !hf->abbrev) {
-                        continue;
-                    }
-                    if (tokenLen == 0 || g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
-                        addSuggestion(QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
-                                      QString::fromUtf8(ftype_pretty_name(hf->type)),
-                                      Ptyshark::SuggestionCategory::Field);
+                protocol_t *prot = find_protocol_by_id(protoId);
+                if (prot && proto_is_protocol_enabled(prot)) {
+                    void *fieldCookie = nullptr;
+                    for (header_field_info *hf = proto_get_first_protocol_field(protoId, &fieldCookie);
+                         hf != nullptr && fieldAdded < kMaxFieldSuggestions;
+                         hf = proto_get_next_protocol_field(protoId, &fieldCookie)) {
+                        if (hf->same_name_prev_id != -1 || !hf->abbrev) {
+                            continue;
+                        }
+                        if (tokenLen == 0 || g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
+                            if (addSuggestion(QString::fromUtf8(hf->abbrev),
+                                              QString::fromUtf8(hf->name ? hf->name : ""),
+                                              QString::fromUtf8(ftype_pretty_name(hf->type)),
+                                              Ptyshark::SuggestionCategory::Field)) {
+                                ++fieldAdded;
+                            }
+                        }
                     }
                 }
             } else {
                 // Fallback: zero-allocation UTF-8 match against cached protocols
                 const QByteArrayView tokenLowerView(tokenLower);
                 for (const CachedProtocol &entry : cachedProtocols_) {
-                    if (result.suggestions.size() >= kMaxFieldSuggestions) {
+                    if (fieldAdded >= kMaxFieldSuggestions) {
                         break;
                     }
                     const QByteArrayView pfView(entry.filterNameLower);
@@ -341,15 +421,18 @@ FilterSuggestionResult FilterSuggestionService::query(const QString &filterText,
                     }
                     void *fieldCookie = nullptr;
                     for (header_field_info *hf = proto_get_first_protocol_field(entry.protoId, &fieldCookie);
-                         hf != nullptr && result.suggestions.size() < kMaxFieldSuggestions;
+                         hf != nullptr && fieldAdded < kMaxFieldSuggestions;
                          hf = proto_get_next_protocol_field(entry.protoId, &fieldCookie)) {
                         if (hf->same_name_prev_id != -1 || !hf->abbrev) {
                             continue;
                         }
                         if (g_ascii_strncasecmp(tokenData, hf->abbrev, tokenLen) == 0) {
-                            addSuggestion(QString::fromUtf8(hf->abbrev), QString::fromUtf8(hf->name ? hf->name : ""),
-                                          QString::fromUtf8(ftype_pretty_name(hf->type)),
-                                          Ptyshark::SuggestionCategory::Field);
+                            if (addSuggestion(QString::fromUtf8(hf->abbrev),
+                                              QString::fromUtf8(hf->name ? hf->name : ""),
+                                              QString::fromUtf8(ftype_pretty_name(hf->type)),
+                                              Ptyshark::SuggestionCategory::Field)) {
+                                ++fieldAdded;
+                            }
                         }
                     }
                 }

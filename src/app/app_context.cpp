@@ -9,6 +9,7 @@
 AppContext::AppContext(QObject *parent) : QObject(parent)
 {
     connect(&interfaces_, &InterfaceListModel::reportMessage, this, &AppContext::forwardNotice);
+    connect(&settings_, &SettingsStore::warningReported, this, &AppContext::forwardNotice);
 }
 
 AppContext::~AppContext()
@@ -57,6 +58,9 @@ void AppContext::setActiveSession(CaptureSession *session)
     }
     activeSession_ = session;
     setTerminalCallbackSink(activeSession_ ? activeSession_->terminalSink() : nullptr);
+    if (activeSession_ && !settings_.lastWarning().isEmpty() && activeSession_->status().isEmpty()) {
+        activeSession_->report(settings_.lastWarning());
+    }
     emit activeSessionChanged();
 }
 
@@ -73,6 +77,14 @@ void AppContext::setNoMouse(bool value)
     if (noMouse_ != value) {
         noMouse_ = value;
         emit noMouseChanged();
+    }
+}
+
+void AppContext::setOpenPickerOnStartup(bool value)
+{
+    if (openPickerOnStartup_ != value) {
+        openPickerOnStartup_ = value;
+        emit openPickerOnStartupChanged();
     }
 }
 

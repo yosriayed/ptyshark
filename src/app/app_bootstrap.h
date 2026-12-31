@@ -4,9 +4,13 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QString>
+#include <functional>
+#include <optional>
+
+#include "app/log_redirection.h"
 
 class AppContext;
-class LogRedirection;
+class CaptureSession;
 
 namespace PtysharkApp
 {
@@ -29,6 +33,17 @@ struct AppPaths {
     QByteArray executableUtf8;
 };
 
+struct AppRunHooks {
+    QString applicationName = QStringLiteral("ptyshark");
+    std::function<void(QCommandLineParser &)> addExtraOptions;
+    std::function<std::optional<LogRedirection::Mode>(const QCommandLineParser &)> logModeOverride;
+    std::function<bool(const QCommandLineParser &, const QString &inputFile, QString &errorOut)> validateEarly;
+    std::function<bool(const QCommandLineParser &)> deferInitialFilter;
+    std::function<std::optional<int>(const QCommandLineParser &, AppContext &, CaptureSession &,
+                                     const QString &inputFile, qint64 initMs, qint64 loadMs, const LogRedirection &)>
+        afterSessionOpened;
+};
+
 AppPaths resolveAppPaths(const char *argv0);
 void configureBundledDataDir(const QString &appDir);
 void addCommonCliOptions(QCommandLineParser &parser);
@@ -37,5 +52,6 @@ QString requestedLogPath(const QCommandLineParser &parser);
 bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &appContext, QString &errorOut);
 int printInterfaceList(AppContext &appContext, const LogRedirection &log);
 int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QString &appDir, const LogRedirection &log);
+int runApplication(int argc, char **argv, const AppRunHooks &hooks = {});
 
 } // namespace PtysharkApp

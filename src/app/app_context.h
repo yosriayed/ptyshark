@@ -28,6 +28,8 @@ class AppContext : public QObject
     Q_PROPERTY(CaptureSession *activeSession READ activeSession NOTIFY activeSessionChanged FINAL)
     Q_PROPERTY(QString logPath READ logPath WRITE setLogPath NOTIFY logPathChanged FINAL)
     Q_PROPERTY(bool noMouse READ noMouse WRITE setNoMouse NOTIFY noMouseChanged FINAL)
+    Q_PROPERTY(bool openPickerOnStartup READ openPickerOnStartup WRITE setOpenPickerOnStartup NOTIFY
+                   openPickerOnStartupChanged FINAL)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT FINAL)
     Q_PROPERTY(QString wiresharkVersion READ wiresharkVersion CONSTANT FINAL)
     Q_PROPERTY(QString wiresharkVcsVersion READ wiresharkVcsVersion CONSTANT FINAL)
@@ -59,6 +61,9 @@ public:
     bool noMouse() const { return noMouse_; }
     void setNoMouse(bool value);
 
+    bool openPickerOnStartup() const { return openPickerOnStartup_; }
+    void setOpenPickerOnStartup(bool value);
+
     QString appVersion() const;
     QString wiresharkVersion() const;
     QString wiresharkVcsVersion() const;
@@ -68,6 +73,7 @@ signals:
     void activeSessionChanged();
     void logPathChanged();
     void noMouseChanged();
+    void openPickerOnStartupChanged();
 
 private:
     void forwardNotice(const QString &message);
@@ -83,4 +89,5 @@ private:
     QString logPath_;
     QString lastError_;
     bool noMouse_ = false;
+    bool openPickerOnStartup_ = false;
 };

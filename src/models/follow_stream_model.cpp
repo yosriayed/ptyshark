@@ -3,23 +3,34 @@
 
 #include "models/follow_stream_model.h"
 
-#include <QDir>
-#include <QFileInfo>
+#include "core/path_utils.h"
+
 #include <QStringList>
 #include <algorithm>
 
-FollowStreamModel::FollowStreamModel(QObject *parent) : QAbstractListModel(parent)
+FollowStreamModel::FollowStreamModel(const StreamDiscovery *discovery, QObject *parent)
+    : QAbstractListModel(parent), discovery_(discovery), worker_(&this->discovery())
 {
-    connect(&service_, &FollowStreamService::followLoadingChanged, this, &FollowStreamModel::loadingChanged);
-    connect(&service_, &FollowStreamService::exportingChanged, this, &FollowStreamModel::exportingChanged);
-    connect(&service_, &FollowStreamService::followStreamReady, this, &FollowStreamModel::applyPayload);
-    connect(&service_, &FollowStreamService::followExportReady, this, &FollowStreamModel::applyExportResult);
-    connect(&service_, &FollowStreamService::reportMessage, this, &FollowStreamModel::reportMessage);
+    liveRefreshTimer_.setSingleShot(true);
+    liveRefreshTimer_.setInterval(kLiveRefreshDebounce);
+    connect(&liveRefreshTimer_, &QTimer::timeout, this, &FollowStreamModel::refresh);
+
+    connect(&worker_, &FollowStreamWorkerClient::followLoadingChanged, this, &FollowStreamModel::loadingChanged);
+    connect(&worker_, &FollowStreamWorkerClient::exportingChanged, this, &FollowStreamModel::exportingChanged);
+    connect(&worker_, &FollowStreamWorkerClient::followStreamReady, this, &FollowStreamModel::applyPayload);
+    connect(&worker_, &FollowStreamWorkerClient::followExportReady, this, &FollowStreamModel::applyExportResult);
+    connect(&worker_, &FollowStreamWorkerClient::liveRefreshRequested, this, &FollowStreamModel::refresh);
+    connect(&worker_, &FollowStreamWorkerClient::reportMessage, this, &FollowStreamModel::reportMessage);
 }
 
 FollowStreamModel::~FollowStreamModel()
 {
     shutdown();
+}
+
+void FollowStreamModel::setLiveRefreshDebounce(std::chrono::milliseconds interval)
+{
+    liveRefreshTimer_.setInterval((std::max)(std::chrono::milliseconds(0), interval));
 }
 
 int FollowStreamModel::rowCount(const QModelIndex &parent) const
@@ -32,7 +43,7 @@ int FollowStreamModel::rowCount(const QModelIndex &parent) const
 
 QVariant FollowStreamModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.parent().isValid()) {
+    if (!index.isValid() || index.parent().isValid() || index.column() != 0) {
         return QVariant();
     }
     const int row = index.row();
@@ -49,7 +60,7 @@ QVariant FollowStreamModel::data(const QModelIndex &index, int role) const
     case static_cast<int>(Role::Packet):
         return line.packet;
     case static_cast<int>(Role::IsSearchMatch):
-        return searchMatchRowSet_.contains(row);
+        return std::binary_search(searchMatchRows_.cbegin(), searchMatchRows_.cend(), row);
     case static_cast<int>(Role::IsCurrentSearchMatch):
         return currentSearchIdx_ >= 0 && currentSearchIdx_ < searchMatchRows_.size() &&
                searchMatchRows_.at(currentSearchIdx_) == row;
@@ -72,78 +83,115 @@ QHash<int, QByteArray> FollowStreamModel::roleNames() const
 
 void FollowStreamModel::setStatusMessage(const QString &msg)
 {
+    loadingMoreStatus_ = false;
     if (statusMessage_ != msg) {
         statusMessage_ = msg;
         emit statusMessageChanged();
     }
 }
 
-QVector<StreamInfo> FollowStreamModel::availableStreams(const capture_file *capture, int selectedRow,
-                                                        int rowCount) const
-{
-    return service_.availableStreams(capture, selectedRow, rowCount);
-}
-
-std::optional<StreamInfo> FollowStreamModel::streamInfo(const capture_file *capture, int selectedRow, int rowCount,
-                                                        const QString &preferredProtocol) const
-{
-    return service_.streamInfo(capture, selectedRow, rowCount, preferredProtocol);
-}
-
-QString FollowStreamModel::selectedStream(const capture_file *capture, int selectedRow, int rowCount) const
-{
-    return service_.selectedStream(capture, selectedRow, rowCount);
-}
-
-int FollowStreamModel::selectedStreamId(const capture_file *capture, int selectedRow, int rowCount) const
-{
-    return service_.selectedStreamId(capture, selectedRow, rowCount);
-}
-
-QString FollowStreamModel::selectedStreamProto(const capture_file *capture, int selectedRow, int rowCount) const
-{
-    return service_.selectedStreamProto(capture, selectedRow, rowCount);
-}
-
-FollowStreamPayload FollowStreamModel::followStreamData(const FollowStreamRequest &request)
-{
-    return service_.followStreamData(request);
-}
-
-FollowExportResult FollowStreamModel::exportFollowStream(const FollowStreamRequest &request, const QString &savePath,
-                                                         bool allowOverwrite)
-{
-    return service_.exportFollowStream(request, savePath, allowOverwrite);
-}
-
-void FollowStreamModel::invalidateStreamInfoCache()
-{
-    service_.invalidateStreamInfoCache();
-}
-
-void FollowStreamModel::clearCache()
-{
-    service_.clearFollowStreamCache();
-}
-
 void FollowStreamModel::stopWorker()
 {
-    service_.stopFollowWorker();
+    liveRefreshTimer_.stop();
+    worker_.stopWorker();
 }
 
 void FollowStreamModel::shutdown()
 {
-    service_.shutdown();
+    active_ = false;
+    liveRefreshTimer_.stop();
+    worker_.shutdown();
+}
+
+void FollowStreamModel::notifyLiveCaptureProgress(bool capturing)
+{
+    if (!active_ || !capturing) {
+        liveRefreshTimer_.stop();
+        return;
+    }
+    if (!exporting() && !liveRefreshTimer_.isActive()) {
+        liveRefreshTimer_.start();
+    }
+}
+
+void FollowStreamModel::onLiveCaptureStopped()
+{
+    liveRefreshTimer_.stop();
+    if (active_ && !exporting()) {
+        refresh();
+    }
+}
+
+FollowStreamModel::MetadataSnapshot FollowStreamModel::captureMetadata() const
+{
+    MetadataSnapshot snap;
+    snap.valid = valid_;
+    snap.proto = proto_;
+    snap.streamId = streamId_;
+    snap.streamCount = streamCount_;
+    snap.hasSubStream = hasSubStream_;
+    snap.subStreamId = subStreamId_;
+    snap.canPrevSubStream = canPrevSubStream_;
+    snap.canNextSubStream = canNextSubStream_;
+    snap.filter = filter_;
+    snap.clientEndpoint = clientEndpoint_;
+    snap.serverEndpoint = serverEndpoint_;
+    snap.direction = direction_;
+    snap.format = format_;
+    snap.availableProtocols = availableProtocols_;
+    snap.clientBytes = clientBytes_;
+    snap.serverBytes = serverBytes_;
+    snap.totalBytes = totalBytes_;
+    snap.truncated = truncated_;
+    snap.maxLines = maxLines_;
+    snap.errorMessage = errorMessage_;
+    return snap;
+}
+
+void FollowStreamModel::emitMetadataDiffs(const MetadataSnapshot &before)
+{
+    const bool identityChanged = (before.valid != valid_) || (before.proto != proto_) ||
+                                 (before.streamId != streamId_) || (before.streamCount != streamCount_) ||
+                                 (before.hasSubStream != hasSubStream_) || (before.subStreamId != subStreamId_) ||
+                                 (before.canPrevSubStream != canPrevSubStream_) ||
+                                 (before.canNextSubStream != canNextSubStream_) || (before.filter != filter_) ||
+                                 (before.clientEndpoint != clientEndpoint_) ||
+                                 (before.serverEndpoint != serverEndpoint_) || (before.direction != direction_) ||
+                                 (before.format != format_) || (before.availableProtocols != availableProtocols_);
+
+    const bool statsChanged = (before.clientBytes != clientBytes_) || (before.serverBytes != serverBytes_) ||
+                              (before.totalBytes != totalBytes_);
+
+    const bool pagingChangedNow = (before.truncated != truncated_) || (before.maxLines != maxLines_);
+    const bool errChanged = (before.errorMessage != errorMessage_);
+
+    if (identityChanged) {
+        emit streamIdentityChanged();
+    }
+    if (statsChanged) {
+        emit byteStatsChanged();
+    }
+    if (pagingChangedNow) {
+        emit pagingChanged();
+    }
+    if (errChanged) {
+        emit errorMessageChanged();
+    }
 }
 
 void FollowStreamModel::openForCurrentPacket()
 {
+    const MetadataSnapshot before = captureMetadata();
+    active_ = true;
+    liveRefreshTimer_.stop();
     requestedStreamIndex_ = -1;
+    requestedSubStreamIndex_ = -1;
     requestedProtocol_.clear();
     direction_ = Ptyshark::FollowDirection::Both;
     format_ = Ptyshark::FollowFormat::Ascii;
-    maxLines_ = FollowStreamService::kDefaultPreviewLines;
+    maxLines_ = FollowProtocol::kDefaultPreviewLines;
     truncated_ = false;
+    errorMessage_.clear();
     setStatusMessage(QString());
     valid_ = false;
     filter_.clear();
@@ -152,22 +200,24 @@ void FollowStreamModel::openForCurrentPacket()
     clearSearch();
     if (contextProvider_) {
         const FollowStreamContext ctx = contextProvider_();
-        packetStreams_ = service_.availableStreams(ctx.capture, ctx.selectedRow, ctx.rowCount);
+        packetStreams_ = discovery().availableStreams(ctx.capture, ctx.selectedRow, ctx.rowCount);
         for (const auto &s : packetStreams_) {
             availableProtocols_.append(s.protocol);
         }
         if (!packetStreams_.isEmpty()) {
-            proto_ = packetStreams_.first().protocol;
+            const auto &first = packetStreams_.first();
+            proto_ = first.protocol;
             requestedProtocol_ = proto_;
-            requestedStreamIndex_ = static_cast<int>(packetStreams_.first().streamId);
+            requestedStreamIndex_ = static_cast<qint64>(first.streamId);
+            requestedSubStreamIndex_ = first.hasSubStream ? static_cast<qint64>(first.subStreamId) : -1;
         } else {
             proto_.clear();
         }
     } else {
         proto_.clear();
     }
-    setLines({}, false);
-    emit metadataChanged();
+    setLines({}, UpdateStrategy::Reset);
+    emitMetadataDiffs(before);
     dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
@@ -178,13 +228,17 @@ void FollowStreamModel::selectProtocol(const QString &proto)
     }
     for (const auto &s : packetStreams_) {
         if (s.protocol.compare(proto, Qt::CaseInsensitive) == 0) {
+            const qint64 targetSub = s.hasSubStream ? static_cast<qint64>(s.subStreamId) : -1;
             if (proto_.compare(s.protocol, Qt::CaseInsensitive) == 0 &&
-                requestedStreamIndex_ == static_cast<int>(s.streamId)) {
+                requestedStreamIndex_ == static_cast<qint64>(s.streamId) && requestedSubStreamIndex_ == targetSub) {
                 return;
             }
+            const MetadataSnapshot before = captureMetadata();
             requestedProtocol_ = s.protocol;
             proto_ = s.protocol;
-            request(static_cast<int>(s.streamId), direction_, format_);
+            requestedSubStreamIndex_ = targetSub;
+            emitMetadataDiffs(before);
+            request(static_cast<qint64>(s.streamId), direction_, format_);
             return;
         }
     }
@@ -215,27 +269,37 @@ void FollowStreamModel::prevProtocol()
     selectProtocol(availableProtocols_.at((idx + count - 1) % count));
 }
 
-void FollowStreamModel::request(int streamIndex, Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format)
+void FollowStreamModel::request(qint64 streamIndex, Ptyshark::FollowDirection direction, Ptyshark::FollowFormat format)
 {
+    if (exporting()) {
+        return;
+    }
+    const MetadataSnapshot before = captureMetadata();
+    active_ = true;
+    liveRefreshTimer_.stop();
     requestedStreamIndex_ = streamIndex;
     direction_ = direction;
     format_ = format;
-    maxLines_ = FollowStreamService::kDefaultPreviewLines;
+    maxLines_ = FollowProtocol::kDefaultPreviewLines;
     truncated_ = false;
+    errorMessage_.clear();
     setStatusMessage(QString());
     valid_ = false;
     filter_.clear();
     if (streamIndex < 0 && contextProvider_) {
         const FollowStreamContext ctx = contextProvider_();
-        proto_ = service_.selectedStreamProto(ctx.capture, ctx.selectedRow, ctx.rowCount);
+        proto_ = discovery().selectedStreamProto(ctx.capture, ctx.selectedRow, ctx.rowCount);
     }
-    setLines({}, false);
-    emit metadataChanged();
+    setLines({}, UpdateStrategy::Reset);
+    emitMetadataDiffs(before);
     dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
 void FollowStreamModel::refresh()
 {
+    if (!active_) {
+        return;
+    }
     dispatchRequest(Ptyshark::FollowUpdateMode::LiveRefresh);
 }
 
@@ -245,6 +309,7 @@ void FollowStreamModel::prevStream()
         return;
     }
     if (requestedStreamIndex_ > 0) {
+        requestedSubStreamIndex_ = -1;
         request(requestedStreamIndex_ - 1, direction_, format_);
     }
 }
@@ -255,8 +320,34 @@ void FollowStreamModel::nextStream(bool allowBeyondCount)
         return;
     }
     if (streamCount_ <= 0 || requestedStreamIndex_ < streamCount_ - 1 || allowBeyondCount) {
+        requestedSubStreamIndex_ = -1;
         request(requestedStreamIndex_ + 1, direction_, format_);
     }
+}
+
+void FollowStreamModel::prevSubStream()
+{
+    if (loading() || exporting() || !hasSubStream_ || !canPrevSubStream_) {
+        return;
+    }
+    selectSubStream(prevSubStreamId_);
+}
+
+void FollowStreamModel::nextSubStream()
+{
+    if (loading() || exporting() || !hasSubStream_ || !canNextSubStream_) {
+        return;
+    }
+    selectSubStream(nextSubStreamId_);
+}
+
+void FollowStreamModel::selectSubStream(qint64 subStreamIndex)
+{
+    if (loading() || exporting() || !hasSubStream_ || subStreamIndex < 0) {
+        return;
+    }
+    requestedSubStreamIndex_ = subStreamIndex;
+    request(requestedStreamIndex_, direction_, format_);
 }
 
 void FollowStreamModel::toggleDirection()
@@ -288,10 +379,11 @@ void FollowStreamModel::loadMoreLines()
     if (loading() || exporting() || !canLoadMore()) {
         return;
     }
-    maxLines_ =
-        (std::min)(maxLines_ + FollowStreamService::kPreviewLinesStep, FollowStreamService::kMaxPreviewLinesCap);
-    setStatusMessage(QString());
-    emit metadataChanged();
+    const MetadataSnapshot before = captureMetadata();
+    maxLines_ = (std::min)(maxLines_ + FollowProtocol::kPreviewLinesStep, FollowProtocol::kMaxPreviewLinesCap);
+    setStatusMessage(tr("Loading more lines… Press Esc to cancel."));
+    loadingMoreStatus_ = true;
+    emitMetadataDiffs(before);
     dispatchRequest(Ptyshark::FollowUpdateMode::Initial);
 }
 
@@ -300,28 +392,27 @@ QString FollowStreamModel::defaultExportFilename() const
     const QString protoPart =
         proto_.isEmpty() ? QStringLiteral("stream") : proto_.toLower().replace(QLatin1Char('/'), QLatin1Char('-'));
     const QString ext = (format_ == Ptyshark::FollowFormat::HexDump) ? QStringLiteral("hex") : QStringLiteral("txt");
+    if (hasSubStream_) {
+        return QStringLiteral("%1-stream-%2-%3.%4").arg(protoPart).arg(streamId_).arg(subStreamId_).arg(ext);
+    }
     return QStringLiteral("%1-stream-%2.%3").arg(protoPart).arg(streamId_).arg(ext);
 }
 
 void FollowStreamModel::exportStream(const QString &path, bool allowOverwrite)
 {
-    if (loading() || exporting() || !valid_) {
+    if (loading() || exporting()) {
+        emit exportFinished(false, false, QString(), tr("Stream loader is busy"));
         return;
     }
-    QString targetPath = path.trimmed();
-    if (targetPath.isEmpty()) {
+    if (!valid_) {
+        emit exportFinished(false, false, QString(), tr("No stream data available to export"));
+        return;
+    }
+    if (path.trimmed().isEmpty()) {
         emit exportFinished(false, false, QString(), tr("Enter a destination file path"));
         return;
     }
-    if (targetPath == QLatin1String("~")) {
-        targetPath = QDir::homePath();
-    } else if (targetPath.startsWith(QLatin1String("~/")) || targetPath.startsWith(QLatin1String("~\\"))) {
-        targetPath = QDir::homePath() + targetPath.mid(1);
-    }
-    QFileInfo fi(targetPath);
-    if (fi.isRelative()) {
-        targetPath = QDir::cleanPath(QDir::current().filePath(targetPath));
-    }
+    const QString targetPath = PathUtils::resolvePath(path);
 
     FollowStreamRequest req;
     if (contextProvider_) {
@@ -333,11 +424,12 @@ void FollowStreamModel::exportStream(const QString &path, bool allowOverwrite)
         req.initialized = ctx.initialized;
     }
     req.streamIndex = streamId_;
+    req.subStreamIndex = hasSubStream_ ? subStreamId_ : -1;
     req.protocol = proto_;
     req.direction = direction_;
     req.format = format_;
     req.maxLines = maxLines_;
-    service_.requestExportStream(req, targetPath, allowOverwrite);
+    worker_.requestExportStream(req, targetPath, allowOverwrite);
 }
 
 void FollowStreamModel::applyExportResult(const FollowExportResult &result)
@@ -354,29 +446,59 @@ void FollowStreamModel::applyExportResult(const FollowExportResult &result)
 
 void FollowStreamModel::close()
 {
-    service_.closeFollowStream();
-    setLines({}, false);
-    setStatusMessage(QString());
-    clearSearch();
+    const MetadataSnapshot before = captureMetadata();
+    active_ = false;
+    liveRefreshTimer_.stop();
+    worker_.closeFollowStream();
+    const int oldCount = static_cast<int>(lines_.size());
+    const bool hadSearch = !searchQuery_.isEmpty() || !searchMatchRows_.isEmpty() || currentSearchIdx_ != -1;
+    const bool hadStatus = !statusMessage_.isEmpty();
+
+    beginResetModel();
+    lines_.clear();
+    searchQuery_.clear();
+    searchMatchRows_.clear();
+    currentSearchIdx_ = -1;
     availableProtocols_.clear();
     packetStreams_.clear();
     requestedProtocol_.clear();
     requestedStreamIndex_ = -1;
+    requestedSubStreamIndex_ = -1;
     proto_.clear();
     filter_.clear();
     streamId_ = 0;
     streamCount_ = 0;
+    hasSubStream_ = false;
+    subStreamId_ = 0;
+    canPrevSubStream_ = false;
+    canNextSubStream_ = false;
+    prevSubStreamId_ = 0;
+    nextSubStreamId_ = 0;
     clientEndpoint_.clear();
     serverEndpoint_.clear();
     clientBytes_ = 0;
     serverBytes_ = 0;
     totalBytes_ = 0;
+    errorMessage_.clear();
+    statusMessage_.clear();
+    loadingMoreStatus_ = false;
     direction_ = Ptyshark::FollowDirection::Both;
     format_ = Ptyshark::FollowFormat::Ascii;
     valid_ = false;
     truncated_ = false;
-    maxLines_ = FollowStreamService::kDefaultPreviewLines;
-    emit metadataChanged();
+    maxLines_ = FollowProtocol::kDefaultPreviewLines;
+    endResetModel();
+
+    if (oldCount != 0) {
+        emit countChanged();
+    }
+    if (hadSearch) {
+        emit searchChanged();
+    }
+    if (hadStatus) {
+        emit statusMessageChanged();
+    }
+    emitMetadataDiffs(before);
 }
 
 void FollowStreamModel::dispatchRequest(Ptyshark::FollowUpdateMode mode)
@@ -391,20 +513,21 @@ void FollowStreamModel::dispatchRequest(Ptyshark::FollowUpdateMode mode)
         req.initialized = ctx.initialized;
     }
     req.streamIndex = requestedStreamIndex_;
+    req.subStreamIndex = requestedSubStreamIndex_;
     req.protocol = requestedProtocol_;
     req.direction = direction_;
     req.format = format_;
     req.maxLines = maxLines_;
     req.updateMode = mode;
-    service_.requestFollowStream(req);
+    worker_.requestFollowStream(req);
 }
 
-void FollowStreamModel::setLines(QVector<FollowStreamLine> &&nextLines, bool allowIncrementalAppend)
+void FollowStreamModel::setLines(const QVector<FollowStreamLine> &nextLines, UpdateStrategy strategy)
 {
     const int oldCount = static_cast<int>(lines_.size());
     const int newCount = static_cast<int>(nextLines.size());
 
-    if (allowIncrementalAppend && oldCount > 0 && newCount >= oldCount) {
+    if (strategy == UpdateStrategy::IncrementalAppend && oldCount > 0 && newCount >= oldCount) {
         bool prefixMatches = true;
         for (int i = 0; i < oldCount; ++i) {
             if (!(lines_.at(i) == nextLines.at(i))) {
@@ -419,29 +542,63 @@ void FollowStreamModel::setLines(QVector<FollowStreamLine> &&nextLines, bool all
             beginInsertRows(QModelIndex(), oldCount, newCount - 1);
             lines_.reserve(newCount);
             for (int i = oldCount; i < newCount; ++i) {
-                lines_.push_back(std::move(nextLines[i]));
+                // Const .at(i) avoids detaching shared nextLines storage.
+                lines_.push_back(nextLines.at(i));
             }
             endInsertRows();
-            recomputeSearchMatches(true);
+            if (!searchQuery_.isEmpty()) {
+                appendSearchMatchesFrom(oldCount);
+            }
             emit countChanged();
             return;
         }
     }
 
+    const bool hadSearchMatches = !searchMatchRows_.isEmpty() || currentSearchIdx_ != -1;
     beginResetModel();
-    lines_ = std::move(nextLines);
+    lines_ = nextLines;
     searchMatchRows_.clear();
-    searchMatchRowSet_.clear();
     currentSearchIdx_ = -1;
+    if (valid_ && !searchQuery_.isEmpty()) {
+        recomputeSearchMatches(false);
+    }
     endResetModel();
-    if (!searchQuery_.isEmpty()) {
-        recomputeSearchMatches(true);
-    } else {
+
+    if (hadSearchMatches || !searchMatchRows_.isEmpty() || !searchQuery_.isEmpty()) {
         emit searchChanged();
     }
     if (newCount != oldCount) {
         emit countChanged();
     }
+}
+
+void FollowStreamModel::appendSearchMatchesFrom(int startRow)
+{
+    if (!valid_ || searchQuery_.isEmpty() || startRow < 0 || startRow >= lines_.size()) {
+        return;
+    }
+    const qsizetype prevSize = searchMatchRows_.size();
+    const bool hadCurrent = (currentSearchIdx_ >= 0);
+    int firstNewRow = -1;
+    int lastNewRow = -1;
+    for (int i = startRow; i < lines_.size(); ++i) {
+        if (lines_.at(i).text.contains(searchQuery_, Qt::CaseInsensitive)) {
+            searchMatchRows_.append(i);
+            if (firstNewRow < 0) {
+                firstNewRow = i;
+            }
+            lastNewRow = i;
+        }
+    }
+    if (searchMatchRows_.size() == prevSize) {
+        return;
+    }
+    if (!hadCurrent && !searchMatchRows_.isEmpty()) {
+        currentSearchIdx_ = 0;
+    }
+    emit dataChanged(index(firstNewRow, 0), index(lastNewRow, 0),
+                     {static_cast<int>(Role::IsSearchMatch), static_cast<int>(Role::IsCurrentSearchMatch)});
+    emit searchChanged();
 }
 
 void FollowStreamModel::recomputeSearchMatches(bool emitRowChange)
@@ -451,14 +608,12 @@ void FollowStreamModel::recomputeSearchMatches(bool emitRowChange)
                                  ? searchMatchRows_.at(currentSearchIdx_)
                                  : -1;
     searchMatchRows_.clear();
-    searchMatchRowSet_.clear();
     currentSearchIdx_ = -1;
 
-    if (!searchQuery_.isEmpty()) {
+    if (valid_ && !searchQuery_.isEmpty()) {
         for (int i = 0; i < lines_.size(); ++i) {
             if (lines_.at(i).text.contains(searchQuery_, Qt::CaseInsensitive)) {
                 searchMatchRows_.append(i);
-                searchMatchRowSet_.insert(i);
             }
         }
         if (!searchMatchRows_.isEmpty()) {
@@ -472,7 +627,9 @@ void FollowStreamModel::recomputeSearchMatches(bool emitRowChange)
         emit dataChanged(index(0, 0), index(static_cast<int>(lines_.size()) - 1, 0),
                          {static_cast<int>(Role::IsSearchMatch), static_cast<int>(Role::IsCurrentSearchMatch)});
     }
-    emit searchChanged();
+    if (emitRowChange) {
+        emit searchChanged();
+    }
 }
 
 int FollowStreamModel::setSearchQuery(const QString &query)
@@ -545,7 +702,6 @@ void FollowStreamModel::clearSearch()
     }
     searchQuery_.clear();
     searchMatchRows_.clear();
-    searchMatchRowSet_.clear();
     currentSearchIdx_ = -1;
     if (!lines_.isEmpty()) {
         emit dataChanged(index(0, 0), index(static_cast<int>(lines_.size()) - 1, 0),
@@ -565,18 +721,28 @@ int FollowStreamModel::packetAt(int row) const
 void FollowStreamModel::applyPayload(const FollowStreamPayload &data)
 {
     const int prevCount = static_cast<int>(lines_.size());
+    const MetadataSnapshot before = captureMetadata();
 
     if (data.valid) {
         const QString newProto = data.proto;
-        const int newStreamId = data.streamId;
+        const qint64 newStreamId = data.streamId;
         const bool isSameStream = valid_ && proto_ == newProto && streamId_ == newStreamId &&
+                                  hasSubStream_ == data.hasSubStream && subStreamId_ == data.subStreamId &&
                                   loadedDirection_ == direction_ && loadedFormat_ == format_;
 
         valid_ = true;
+        errorMessage_.clear();
         proto_ = newProto;
         streamId_ = newStreamId;
         requestedStreamIndex_ = newStreamId;
         streamCount_ = data.streamCount;
+        hasSubStream_ = data.hasSubStream;
+        subStreamId_ = data.subStreamId;
+        canPrevSubStream_ = data.canPrevSubStream;
+        canNextSubStream_ = data.canNextSubStream;
+        prevSubStreamId_ = data.prevSubStreamId;
+        nextSubStreamId_ = data.nextSubStreamId;
+        requestedSubStreamIndex_ = data.hasSubStream ? data.subStreamId : -1;
         filter_ = data.filter;
         clientEndpoint_ = data.clientEndpoint;
         serverEndpoint_ = data.serverEndpoint;
@@ -590,9 +756,17 @@ void FollowStreamModel::applyPayload(const FollowStreamPayload &data)
         loadedDirection_ = direction_;
         loadedFormat_ = format_;
 
-        QVector<FollowStreamLine> nextLines = data.lines;
-        setLines(std::move(nextLines), isSameStream);
-        emit metadataChanged();
+        setLines(data.lines, isSameStream ? UpdateStrategy::IncrementalAppend : UpdateStrategy::Reset);
+        if (!searchQuery_.isEmpty()) {
+            if (searchMatchRows_.isEmpty()) {
+                setStatusMessage(tr("No matches for \"%1\"").arg(searchQuery_));
+            } else {
+                setStatusMessage(tr("Match %1/%2").arg(currentSearchMatch()).arg(searchMatchCount()));
+            }
+        } else if (loadingMoreStatus_) {
+            setStatusMessage(QString());
+        }
+        emitMetadataDiffs(before);
         emit streamUpdated(isSameStream, prevCount, static_cast<int>(lines_.size()));
         return;
     }
@@ -606,10 +780,16 @@ void FollowStreamModel::applyPayload(const FollowStreamPayload &data)
         return;
     }
 
-    const int errStreamId = data.streamId;
+    const qint64 errStreamId = data.streamId;
     if (!valid_ || errStreamId < 0 || requestedStreamIndex_ == errStreamId) {
         valid_ = false;
         truncated_ = false;
+        hasSubStream_ = false;
+        subStreamId_ = 0;
+        canPrevSubStream_ = false;
+        canNextSubStream_ = false;
+        prevSubStreamId_ = 0;
+        nextSubStreamId_ = 0;
         proto_.clear();
         filter_.clear();
         clientEndpoint_.clear();
@@ -617,16 +797,11 @@ void FollowStreamModel::applyPayload(const FollowStreamPayload &data)
         clientBytes_ = 0;
         serverBytes_ = 0;
         totalBytes_ = 0;
+        errorMessage_ = error.isEmpty() ? tr("No stream data available for selected packet") : error;
 
-        QVector<FollowStreamLine> errLines;
-        errLines.push_back(FollowStreamLine{
-            error.isEmpty() ? tr("No stream data available for selected packet") : error,
-            false,
-            0,
-        });
-        setLines(std::move(errLines), false);
-        emit metadataChanged();
-        emit streamUpdated(false, prevCount, static_cast<int>(lines_.size()));
+        setLines({}, UpdateStrategy::Reset);
+        emitMetadataDiffs(before);
+        emit streamUpdated(false, prevCount, 0);
     }
 }
 

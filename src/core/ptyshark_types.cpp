@@ -105,6 +105,14 @@ std::optional<ThemeId> themeFromKey(QStringView key)
     return std::nullopt;
 }
 
+std::optional<ThemeId> themeFromInt(int value)
+{
+    if (value < 0 || value >= kThemeCount) {
+        return std::nullopt;
+    }
+    return static_cast<ThemeId>(value);
+}
+
 QString layoutPresetKey(LayoutPreset preset)
 {
     switch (preset) {
@@ -143,6 +151,14 @@ std::optional<LayoutPreset> layoutPresetFromKey(QStringView key)
     return std::nullopt;
 }
 
+std::optional<LayoutPreset> layoutPresetFromInt(int value)
+{
+    if (value < 0 || value >= kLayoutPresetCount) {
+        return std::nullopt;
+    }
+    return static_cast<LayoutPreset>(value);
+}
+
 std::optional<FollowDirection> followDirectionFromInt(int value)
 {
     if (value < 0 || value >= kFollowDirectionCount) {
@@ -157,6 +173,22 @@ std::optional<FollowFormat> followFormatFromInt(int value)
         return std::nullopt;
     }
     return static_cast<FollowFormat>(value);
+}
+
+std::optional<FindMode> findModeFromInt(int value)
+{
+    if (value < 0 || value >= kFindModeCount) {
+        return std::nullopt;
+    }
+    return static_cast<FindMode>(value);
+}
+
+std::optional<FindScope> findScopeFromInt(int value)
+{
+    if (value < 0 || value >= kFindScopeCount) {
+        return std::nullopt;
+    }
+    return static_cast<FindScope>(value);
 }
 
 QString findModeName(FindMode mode)
@@ -183,6 +215,31 @@ QString findScopeName(FindScope scope)
         return QStringLiteral("Bytes");
     }
     return QStringLiteral("Details");
+}
+
+QString composeFieldFilter(const QString &currentFilter, const QString &fieldExpr, FieldFilterAction action)
+{
+    const QString expr = fieldExpr.trimmed();
+    if (expr.isEmpty()) {
+        return currentFilter.trimmed();
+    }
+    const QString cur = currentFilter.trimmed();
+
+    switch (action) {
+    case FieldFilterAction::Selected:
+        return expr;
+    case FieldFilterAction::NotSelected:
+        return QStringLiteral("!(%1)").arg(expr);
+    case FieldFilterAction::AndSelected:
+        return cur.isEmpty() ? expr : QStringLiteral("(%1) && (%2)").arg(cur, expr);
+    case FieldFilterAction::OrSelected:
+        return cur.isEmpty() ? expr : QStringLiteral("(%1) || (%2)").arg(cur, expr);
+    case FieldFilterAction::AndNotSelected:
+        return cur.isEmpty() ? QStringLiteral("!(%1)").arg(expr) : QStringLiteral("(%1) && !(%2)").arg(cur, expr);
+    case FieldFilterAction::OrNotSelected:
+        return cur.isEmpty() ? QStringLiteral("!(%1)").arg(expr) : QStringLiteral("(%1) || !(%2)").arg(cur, expr);
+    }
+    return expr;
 }
 
 QString formatByteSize(qint64 bytes)
