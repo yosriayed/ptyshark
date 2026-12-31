@@ -92,7 +92,9 @@ signals:
     void guardedStopCancelled(const QString &actionId);
 
 private:
-    struct PendingClose {};
+    struct PendingClose {
+        // Tag state for closing the active capture after dumpcap stops.
+    };
     struct PendingOpen {
         QString path;
     };
