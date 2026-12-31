@@ -12,14 +12,15 @@
 #include "config.h"
 
 #include "models/tui_packet_colorizer.h"
+#include "models/tui_packet_list_model.h"
 
 #include <algorithm>
 #include <cmath>
 
 #include "ui/recent.h"
 #include <epan/color_filters.h>
-#include <ui/qt/models/packet_list_model.h>
-#include <ui/qt/models/packet_list_record.h>
+#include <ui/qt/core/packet_list_model.h>
+#include <ui/qt/core/packet_list_record.h>
 
 namespace
 {
@@ -275,7 +276,7 @@ uint64_t packColorKey(int bgR, int bgG, int bgB, int fgR, int fgG, int fgB)
 
 } // namespace
 
-TuiPacketColorizer::TuiPacketColorizer(QObject *parent) : QObject(parent)
+TuiPacketColorizer::TuiPacketColorizer(QObject *parent) : ItemTheme(parent)
 {
     updateThemeRowStyles();
 }
@@ -317,25 +318,75 @@ TuiPacketColorizer::~TuiPacketColorizer()
 
 void TuiPacketColorizer::detach()
 {
-    if (model_) {
-        model_->setStyleCallback({});
+    if (tui_model_) {
+        if (tui_model_->colorizer() == this) {
+            tui_model_->setColorizer(nullptr);
+        }
+        tui_model_.clear();
+        model_.clear();
+    } else if (model_) {
+        if (model_->theme() == this) {
+            model_->setTheme(nullptr);
+        }
         model_.clear();
     }
 }
 
 void TuiPacketColorizer::attach(PacketListModel *model)
 {
-    if (model_ == model) {
+    auto *tuiModel = qobject_cast<TuiPacketListModel *>(model);
+    if (model_ == model && tui_model_ == tuiModel) {
         return;
     }
     detach();
     model_ = model;
-    if (model_) {
-        QPointer<const TuiPacketColorizer> self(this);
-        model_->setStyleCallback([self](const PacketListRecord *record, int column, int role) -> QVariant {
-            return self ? self->styleData(record, column, role) : QVariant();
-        });
+    tui_model_ = tuiModel;
+    if (tui_model_) {
+        tui_model_->setColorizer(this);
+    } else if (model_) {
+        model_->setTheme(this);
     }
+}
+
+void TuiPacketColorizer::notifyChanged()
+{
+    emit changed();
+}
+
+QVariant TuiPacketColorizer::color(ThemeTokens::ThemeToken token) const
+{
+    switch (token) {
+    case ThemeTokens::PacketsMarked:
+        return marked_bg_;
+    case ThemeTokens::PacketsMarkedText:
+        return marked_fg_;
+    case ThemeTokens::PacketsIgnored:
+        return ignored_bg_;
+    case ThemeTokens::PacketsIgnoredText:
+        return ignored_fg_;
+    default:
+        return QVariant();
+    }
+}
+
+QVariant TuiPacketColorizer::color(const color_t &color) const
+{
+    return Rgb{color.red >> 8, color.green >> 8, color.blue >> 8, true}.toHex();
+}
+
+QVariant TuiPacketColorizer::linkColor() const
+{
+    return QVariant();
+}
+
+QVariant TuiPacketColorizer::disabledColor() const
+{
+    return QVariant();
+}
+
+QVariant TuiPacketColorizer::font(FontStyle) const
+{
+    return QVariant();
 }
 
 void TuiPacketColorizer::setColorMode(Ptyshark::ColorMode mode)
@@ -348,9 +399,7 @@ void TuiPacketColorizer::setColorMode(Ptyshark::ColorMode mode)
     }
     color_mode_ = mode;
     color_cache_.clear();
-    if (model_) {
-        model_->notifyStyleChanged();
-    }
+    emit changed();
     emit colorModeChanged();
 }
 
@@ -373,15 +422,16 @@ QString TuiPacketColorizer::colorModeName() const
 
 void TuiPacketColorizer::setTheme(Ptyshark::ThemeId theme)
 {
+    if (!Ptyshark::themeFromInt(static_cast<int>(theme)).has_value()) {
+        return;
+    }
     if (theme_ == theme) {
         return;
     }
     theme_ = theme;
     updateThemeRowStyles();
     color_cache_.clear();
-    if (model_) {
-        model_->notifyStyleChanged();
-    }
+    emit changed();
 }
 
 const TuiPacketColorizer::CachedStyle &TuiPacketColorizer::resolveFilterStyle(uint64_t key, int bgR, int bgG, int bgB,

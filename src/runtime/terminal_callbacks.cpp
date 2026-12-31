@@ -12,7 +12,7 @@
 #include <ui/main_statusbar.h>
 #include <ui/packet_list_utils.h>
 #include <ui/progress_dlg.h>
-#include <ui/qt/models/packet_list_record.h>
+#include <ui/qt/core/packet_list_record.h>
 #include <ui/recent_utils.h>
 #include <ui/simple_dialog.h>
 #include <ui/ws_ui_util.h>
@@ -67,12 +67,11 @@ void terminal_cmdarg_err_cont(const char *format, va_list args)
 
 void setTerminalCallbackSink(TerminalCallbackSink *sink)
 {
+    const bool changed = (g_terminalSink != sink);
     g_terminalSink = sink;
-    if (!sink) {
-        if (g_packetListFreezeDepth > 0) {
-            g_packetListFreezeDepth = 0;
-            PacketListRecord::setDissectionPaused(false);
-        }
+    if ((!sink || changed) && g_packetListFreezeDepth > 0) {
+        g_packetListFreezeDepth = 0;
+        PacketListRecord::setDissectionPaused(false);
     }
 }
 

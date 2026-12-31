@@ -13,7 +13,7 @@
 #include <epan/proto.h>
 #include <epan/timestamp.h>
 #include <ui/alert_box.h>
-#include <ui/qt/models/packet_list_record.h>
+#include <ui/qt/core/packet_list_record.h>
 #include <ui/recent.h>
 #include <wiretap/wtap.h>
 #include <wsutil/filesystem.h>
