@@ -13,14 +13,16 @@ import subprocess
 import sys
 
 
-MODULES = [
-    ("App", "src/app/"),
-    ("Core", "src/core/"),
-    ("Runtime", "src/runtime/"),
-    ("Models", "src/models/"),
-    ("Services", "src/services/"),
-    ("Views", "src/views/"),
-]
+def discover_modules(source_dir: Path) -> list[tuple[str, str]]:
+    src_root = source_dir / "src"
+    modules: list[tuple[str, str]] = []
+    if src_root.is_dir():
+        for entry in sorted(src_root.iterdir(), key=lambda p: p.name):
+            if entry.is_dir() and entry.name != "qml":
+                modules.append((entry.name.capitalize(), f"src/{entry.name}/"))
+        if (src_root / "main.cpp").is_file():
+            modules.append(("Main", "src/main.cpp"))
+    return modules
 
 
 def parse_args() -> argparse.Namespace:
@@ -28,6 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--coverage-dir", required=True, type=Path)
+    parser.add_argument("--ctest", default="ctest")
     parser.add_argument("--llvm-profdata", default="llvm-profdata")
     parser.add_argument("--llvm-cov", default="llvm-cov")
     parser.add_argument("--ignore-regex", required=True)
@@ -105,7 +108,7 @@ def build_coverage_badge_svg(export_data: dict) -> str:
 """
 
 
-def build_markdown_summary(export_data: dict, source_dir: Path) -> str:
+def build_markdown_summary(export_data: dict, source_dir: Path, modules: list[tuple[str, str]]) -> str:
     data_entries = export_data.get("data", [])
     if not data_entries:
         return "## Code Coverage Summary\n\nNo coverage data exported.\n"
@@ -128,15 +131,15 @@ def build_markdown_summary(export_data: dict, source_dir: Path) -> str:
             "branches_count": 0,
             "file_count": 0,
         }
-        for name, _ in MODULES
+        for name, _ in modules
     }
 
     for f in files:
         filename = f.get("filename", "").replace("\\", "/")
         rel = filename[len(src_prefix) :] if filename.startswith(src_prefix) else filename
         summary = f.get("summary", {})
-        for mod_name, mod_prefix in MODULES:
-            if rel.startswith(mod_prefix):
+        for mod_name, mod_prefix in modules:
+            if (mod_prefix.endswith("/") and rel.startswith(mod_prefix)) or rel == mod_prefix:
                 st = module_stats[mod_name]
                 st["file_count"] += 1
                 for metric in ("lines", "functions", "regions", "branches"):
@@ -152,7 +155,7 @@ def build_markdown_summary(export_data: dict, source_dir: Path) -> str:
         "| :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
 
-    for mod_name, _ in MODULES:
+    for mod_name, _ in modules:
         st = module_stats[mod_name]
         if st["file_count"] == 0:
             continue
@@ -214,7 +217,7 @@ def main() -> int:
             env = os.environ.copy()
             env["LLVM_PROFILE_FILE"] = str(profraw_dir / "%p-%m.profraw")
             subprocess.run(
-                ["ctest", "--test-dir", str(build_dir), "-LE", "Demo", "--output-on-failure"],
+                [args.ctest, "--test-dir", str(build_dir), "-LE", "Demo", "--output-on-failure"],
                 env=env,
                 check=True,
             )
@@ -246,9 +249,10 @@ def main() -> int:
             check=True,
         )
 
+        modules = discover_modules(source_dir)
         source_paths = [
             str(source_dir / prefix.rstrip("/"))
-            for _, prefix in MODULES
+            for _, prefix in modules
             if (source_dir / prefix.rstrip("/")).exists()
         ]
         object_args = [existing_objects[0], *[f"-object={obj}" for obj in existing_objects[1:]]]
@@ -300,7 +304,7 @@ def main() -> int:
         )
 
         export_data = json.loads(json_out)
-        md_summary = build_markdown_summary(export_data, source_dir)
+        md_summary = build_markdown_summary(export_data, source_dir, modules)
         summary_md_path = coverage_dir / "summary.md"
         summary_md_path.write_text(md_summary, encoding="utf-8")
         print(md_summary)

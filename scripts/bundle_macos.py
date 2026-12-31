@@ -9,13 +9,39 @@ import subprocess
 import sys
 
 
-def thin_if_fat(path: str, host_arch: str) -> None:
+def thin_if_fat(path: str, host_arch: str, thinned: set[str]) -> None:
+    if path in thinned:
+        return
     info = subprocess.check_output(["lipo", "-info", path], text=True)
     if "Architectures in the fat file:" in info and host_arch in info.split():
         tmp = path + ".thin"
-        subprocess.run(["lipo", path, "-thin", host_arch, "-output", tmp], check=True)
-        os.replace(tmp, path)
-        os.chmod(path, 0o755)
+        try:
+            subprocess.run(["lipo", path, "-thin", host_arch, "-output", tmp], check=True)
+            os.replace(tmp, path)
+            os.chmod(path, 0o755)
+        except Exception:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+    thinned.add(path)
+
+
+def otool_raw_rpaths(path: str) -> list[str]:
+    if not path or not os.path.exists(path):
+        return []
+    out = subprocess.check_output(["otool", "-l", path], text=True)
+    rpaths: list[str] = []
+    in_rpath = False
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("cmd "):
+            in_rpath = s == "cmd LC_RPATH"
+        elif in_rpath and s.startswith("path "):
+            val = s[len("path "):].rsplit(" (offset ", 1)[0].strip()
+            if val and val not in rpaths:
+                rpaths.append(val)
+            in_rpath = False
+    return rpaths
 
 
 def otool_deps(path: str) -> list[str]:
@@ -41,28 +67,18 @@ def otool_ids(path: str) -> set[str]:
 
 
 def otool_rpaths(path: str, orig_dir: str, run_dir: str) -> list[str]:
-    if not path or not os.path.exists(path):
-        return []
-    out = subprocess.check_output(["otool", "-l", path], text=True)
     rpaths: list[str] = []
-    in_rpath = False
-    for line in out.splitlines():
-        s = line.strip()
-        if s.startswith("cmd "):
-            in_rpath = s == "cmd LC_RPATH"
-        elif in_rpath and s.startswith("path "):
-            val = s[len("path "):].rsplit(" (offset ", 1)[0].strip()
-            if val == "@loader_path":
-                val = orig_dir
-            elif val.startswith("@loader_path/"):
-                val = os.path.normpath(os.path.join(orig_dir, val[len("@loader_path/"):]))
-            elif val == "@executable_path":
-                val = run_dir
-            elif val.startswith("@executable_path/"):
-                val = os.path.normpath(os.path.join(run_dir, val[len("@executable_path/"):]))
-            if os.path.isdir(val) and val not in rpaths:
-                rpaths.append(val)
-            in_rpath = False
+    for val in otool_raw_rpaths(path):
+        if val == "@loader_path":
+            val = orig_dir
+        elif val.startswith("@loader_path/"):
+            val = os.path.normpath(os.path.join(orig_dir, val[len("@loader_path/"):]))
+        elif val == "@executable_path":
+            val = run_dir
+        elif val.startswith("@executable_path/"):
+            val = os.path.normpath(os.path.join(run_dir, val[len("@executable_path/"):]))
+        if os.path.isdir(val) and val not in rpaths:
+            rpaths.append(val)
     return rpaths
 
 
@@ -70,17 +86,26 @@ def is_system(dep: str) -> bool:
     return dep.startswith("/usr/lib/") or dep.startswith("/System/Library/")
 
 
-def discover_qt_lib_dirs() -> list[str]:
+def discover_qt_lib_dirs(extra_qt_lib_dirs: list[str] | None = None) -> list[str]:
     dirs: list[str] = []
+    for d in extra_qt_lib_dirs or []:
+        if d and os.path.isdir(d) and d not in dirs:
+            dirs.append(d)
     if os.environ.get("QT_ROOT_DIR"):
         cand = os.path.join(os.environ["QT_ROOT_DIR"], "lib")
-        if os.path.isdir(cand):
+        if os.path.isdir(cand) and cand not in dirs:
             dirs.append(cand)
-    for tool in ("qtpaths6", "qmake6", "qmake"):
-        if shutil.which(tool):
+    tools: list[str] = []
+    if os.environ.get("QT_QMAKE"):
+        tools.append(os.environ["QT_QMAKE"])
+    tools.extend(["qtpaths6", "qmake6", "qmake"])
+    for tool in tools:
+        resolved_tool = tool if os.path.isfile(tool) else shutil.which(tool)
+        if resolved_tool:
             try:
                 ql = subprocess.check_output(
-                    [tool, "--query" if "qtpaths" in tool else "-query", "QT_INSTALL_LIBS"],
+                    [resolved_tool, "--query" if "qtpaths" in os.path.basename(resolved_tool) else "-query",
+                     "QT_INSTALL_LIBS"],
                     text=True,
                 ).strip()
                 if os.path.isdir(ql) and ql not in dirs:
@@ -102,7 +127,8 @@ def find_source_qml_plugin(rel: str, qt_qml_dir: str, qml_dirs: list[str]) -> st
     return os.path.join(qt_qml_dir, rel)
 
 
-def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str) -> int:
+def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str,
+                 qt_lib_dirs_arg: list[str] | None = None) -> int:
     stage = os.path.abspath(stage)
     run_dir = os.path.abspath(run_dir)
     qt_qml_dir = os.path.abspath(qt_qml_dir)
@@ -110,7 +136,7 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
     lib_dir = os.path.join(stage, "lib")
     host_arch = platform.machine()
 
-    qt_lib_dirs = discover_qt_lib_dirs()
+    qt_lib_dirs = discover_qt_lib_dirs(qt_lib_dirs_arg)
     root_rpaths: list[str] = []
     for root_bin in (os.path.join(run_dir, "ptyshark"), os.path.join(run_dir, "dumpcap")):
         for rp in otool_rpaths(root_bin, run_dir, run_dir):
@@ -169,8 +195,11 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
                 enqueue(staged, src)
 
     seen_files: set[str] = set()
+    thinned_files: set[str] = set()
     copied: dict[str, str] = {}
+    copied_src: dict[str, str] = {}
     unresolved: list[tuple[str, str]] = []
+    collisions: list[tuple[str, str, str]] = []
 
     while queue:
         target = queue.pop(0)
@@ -178,7 +207,7 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
             continue
         seen_files.add(target)
         os.chmod(target, 0o755)
-        thin_if_fat(target, host_arch)
+        thin_if_fat(target, host_arch, thinned_files)
         rel_to_lib = os.path.relpath(lib_dir, os.path.dirname(target))
         loader_prefix = "@loader_path" if rel_to_lib == "." else f"@loader_path/{rel_to_lib}"
         own_ids = otool_ids(target)
@@ -201,14 +230,28 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
             if base not in copied:
                 shutil.copy2(resolved, dest)
                 os.chmod(dest, 0o755)
-                thin_if_fat(dest, host_arch)
+                thin_if_fat(dest, host_arch, thinned_files)
                 subprocess.run(["install_name_tool", "-id", f"@loader_path/{base}", dest], check=True)
                 copied[base] = dest
+                copied_src[base] = resolved
                 orig_path[dest] = resolved
                 queue.append(dest)
+            elif copied_src[base] != resolved:
+                collisions.append((base, copied_src[base], resolved))
             new_ref = f"{loader_prefix}/{base}"
             if dep != new_ref:
                 subprocess.run(["install_name_tool", "-change", dep, new_ref, target], check=True)
+
+        # Strip non-relocatable build-host LC_RPATH entries so staged binaries cannot load host libs.
+        for raw_rpath in otool_raw_rpaths(target):
+            if not raw_rpath.startswith(("@loader_path", "@executable_path")):
+                subprocess.run(["install_name_tool", "-delete_rpath", raw_rpath, target], check=True)
+
+    if collisions:
+        print("error: macOS dylib basename collision detected:", file=sys.stderr)
+        for base, src_a, src_b in collisions:
+            print(f"  {base}: {src_a} vs {src_b}", file=sys.stderr)
+        return 1
 
     if unresolved:
         print("error: unresolved non-system macOS dependencies:", file=sys.stderr)
@@ -218,9 +261,13 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
 
     forbidden = ("QtGui", "QtWidgets", "QtTest", "QmlTuiRunner")
     bad_refs: list[tuple[str, str]] = []
+    bad_rpaths: list[tuple[str, str]] = []
     forbidden_hits: list[tuple[str, str]] = []
     for path in sorted(seen_files):
         own_ids = otool_ids(path)
+        for raw_rpath in otool_raw_rpaths(path):
+            if not raw_rpath.startswith(("@loader_path", "@executable_path")):
+                bad_rpaths.append((path, raw_rpath))
         for dep in otool_deps(path):
             if any(tok in dep for tok in forbidden):
                 forbidden_hits.append((path, dep))
@@ -244,6 +291,12 @@ def bundle_macos(stage: str, run_dir: str, qml_dirs: list[str], qt_qml_dir: str)
             print(f"  {os.path.relpath(t, stage)} -> {d}", file=sys.stderr)
         return 1
 
+    if bad_rpaths:
+        print("error: absolute build-host LC_RPATH entries remain:", file=sys.stderr)
+        for t, rp in bad_rpaths:
+            print(f"  {os.path.relpath(t, stage)} -> {rp}", file=sys.stderr)
+        return 1
+
     # Re-sign ad-hoc after install_name_tool edits (required on Apple Silicon)
     for path in sorted(seen_files):
         subprocess.run(["codesign", "--force", "--sign", "-", path], check=True)
@@ -256,8 +309,9 @@ def main() -> int:
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--qt-qml-dir", required=True)
     parser.add_argument("--qml-dir", action="append", default=[])
+    parser.add_argument("--qt-lib-dir", action="append", default=[])
     args = parser.parse_args()
-    return bundle_macos(args.stage, args.run_dir, args.qml_dir, args.qt_qml_dir)
+    return bundle_macos(args.stage, args.run_dir, args.qml_dir, args.qt_qml_dir, args.qt_lib_dir)
 
 
 if __name__ == "__main__":

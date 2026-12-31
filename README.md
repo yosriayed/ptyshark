@@ -117,7 +117,7 @@ cmake --build build
 
 CMake checks `WIRESHARK_SOURCE_DIR`, `../wireshark`, and `third_party/wireshark`, and clones the pinned Wireshark commit if none is found. You can also use `./scripts/build.sh [wireshark_src] [build_dir]`.
 
-If the Wireshark checkout does not yet contain `ui/qt/models/CMakeLists.txt` ([wireshark/wireshark!28864](https://gitlab.com/wireshark/wireshark/-/merge_requests/28864)), `cmake/wireshark-export.cmake` copies the required model files into the build directory and applies [`patches/wireshark-qtcore-models.patch`](patches/wireshark-qtcore-models.patch) there without modifying your Wireshark source tree.
+`cmake/wireshark-export.cmake` consumes Wireshark's native Qt6::Core-only `ui/qt/core/CMakeLists.txt` (`qtcore_models`) target directly without modifying your Wireshark source tree or linking `QtGui`/`QtWidgets`.
 
 ### Packaging
 
