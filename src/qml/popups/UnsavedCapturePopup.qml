@@ -5,7 +5,7 @@ import QtQml
 import QmlTui
 import Ptyshark
 
-Popup {
+ModalDialog {
     id: root
 
     property int packetCount: 0
@@ -36,13 +36,14 @@ Popup {
         }
     }
 
-    anchors.centerIn: parent
-    width: parent ? Math.max(1, Math.min(parent.width, Math.min(Math.max(44, parent.width - 6), 68))) : 64
+    borderColor: Theme.accentAmber
+    preferredWidth: 68
+    minWidth: 44
+    horizontalMargin: 6
     height: parent ? Math.max(1, Math.min(parent.height, Math.max(8, promptText.implicitHeight + 7))) : Math.max(8, promptText.implicitHeight + 7)
-    modal: true
-    dimBackground: true
+    showFooter: false
     closePolicy: Popup.CloseOnOutsideClick
-    focusPolicy: Qt.StrongFocus
+    initialFocusItem: root
 
     onRejected: {
         root.cancelChosen();
@@ -68,131 +69,84 @@ Popup {
         event.accepted = true;
     }
 
-    Rectangle {
+    titleContent: RowLayout {
         anchors.fill: parent
-        color: Theme.bg
-        border.style: Border.Single
-        border.color: Theme.accentAmber
 
-        Item {
-            anchors.fill: parent
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Unsaved Live Capture")
+            textFormat: Text.PlainText
+            color: Theme.accentAmber
+            bold: true
+        }
 
-            Item {
-                id: titleBar
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                }
-                height: 1
+        Text {
+            text: qsTr("[Esc] Cancel")
+            textFormat: Text.PlainText
+            color: Theme.textDim
+        }
+    }
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.chromeBg
-                }
+    Column {
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+            topMargin: 1
+            leftMargin: 2
+            rightMargin: 2
+        }
+        spacing: 1
 
-                RowLayout {
-                    anchors {
-                        fill: parent
-                        leftMargin: 2
-                        rightMargin: 2
-                    }
+        Text {
+            id: promptText
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: qsTr("Capture has %1 unsaved packets. Save before %2?").arg(root.packetCount).arg(root.actionDescription)
+            textFormat: Text.PlainText
+            color: Theme.textPrimary
+            bold: true
+        }
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Unsaved Live Capture")
-                        textFormat: Text.PlainText
-                        color: Theme.accentAmber
-                        bold: true
-                    }
+        Row {
+            spacing: 2
 
-                    Text {
-                        text: qsTr("[Esc] Cancel")
-                        textFormat: Text.PlainText
-                        color: Theme.textDim
-                    }
+            SelectablePill {
+                text: "[" + "S" + "] " + qsTr("Save…")
+                selected: root.selectedButton === 0
+                inactiveColor: Theme.accentGreen
+                boldWhenInactive: true
+                horizontalPadding: 2
+                deferClick: true
+                onClicked: {
+                    root.selectedButton = 0;
+                    root.activateSelected();
                 }
             }
 
-            Column {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: titleBar.bottom
-                    topMargin: 1
-                    leftMargin: 2
-                    rightMargin: 2
+            SelectablePill {
+                text: "[" + "D" + "] " + qsTr("Discard")
+                selected: root.selectedButton === 1
+                inactiveColor: Theme.accentRed
+                boldWhenInactive: true
+                horizontalPadding: 2
+                deferClick: true
+                onClicked: {
+                    root.selectedButton = 1;
+                    root.activateSelected();
                 }
-                spacing: 1
+            }
 
-                Text {
-                    id: promptText
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    text: qsTr("Capture has %1 unsaved packets. Save before %2?").arg(root.packetCount).arg(root.actionDescription)
-                    textFormat: Text.PlainText
-                    color: Theme.textPrimary
-                    bold: true
-                }
-
-                Row {
-                    spacing: 2
-
-                    Repeater {
-                        model: [
-                            {
-                                idx: 0,
-                                key: "S",
-                                label: qsTr("Save…"),
-                                accent: Theme.accentGreen
-                            },
-                            {
-                                idx: 1,
-                                key: "D",
-                                label: qsTr("Discard"),
-                                accent: Theme.accentRed
-                            },
-                            {
-                                idx: 2,
-                                key: "Esc",
-                                label: qsTr("Cancel"),
-                                accent: Theme.textSecondary
-                            }
-                        ]
-
-                        delegate: Item {
-                            id: btnDelegate
-                            required property var modelData
-                            readonly property bool isSelected: root.selectedButton === btnDelegate.modelData.idx
-
-                            implicitWidth: btnText.implicitWidth + 4
-                            implicitHeight: 1
-                            width: implicitWidth
-                            height: 1
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: btnDelegate.isSelected ? Theme.selectedBg : "transparent"
-                            }
-
-                            Text {
-                                id: btnText
-                                anchors.centerIn: parent
-                                text: "[" + btnDelegate.modelData.key + "] " + btnDelegate.modelData.label
-                                textFormat: Text.PlainText
-                                color: btnDelegate.isSelected ? Theme.selectedFg : btnDelegate.modelData.accent
-                                bold: true
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    root.selectedButton = btnDelegate.modelData.idx;
-                                    root.activateSelected();
-                                }
-                            }
-                        }
-                    }
+            SelectablePill {
+                text: "[" + "Esc" + "] " + qsTr("Cancel")
+                selected: root.selectedButton === 2
+                inactiveColor: Theme.textSecondary
+                boldWhenInactive: true
+                horizontalPadding: 2
+                deferClick: true
+                onClicked: {
+                    root.selectedButton = 2;
+                    root.activateSelected();
                 }
             }
         }

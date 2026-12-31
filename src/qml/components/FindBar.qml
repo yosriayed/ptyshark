@@ -78,30 +78,14 @@ Item {
         }
 
         // Combined mode/scope/case toggle pill
-        Item {
-            implicitWidth: modeText.implicitWidth + 2
-            implicitHeight: 1
+        SelectablePill {
             Layout.minimumWidth: implicitWidth
             Layout.preferredHeight: 1
-
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.selectedBg
-            }
-            Text {
-                id: modeText
-                anchors.centerIn: parent
-                text: root.modeBadgeText
-                textFormat: Text.PlainText
-                color: Theme.selectedFg
-                bold: true
-            }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    root.search.nextMode();
-                    findInput.focus = true;
-                }
+            text: root.modeBadgeText
+            selected: true
+            onClicked: {
+                root.search.nextMode();
+                findInput.focus = true;
             }
         }
 

@@ -12,8 +12,9 @@ Item {
     required property string appliedFilter
     property list<string> filterHistory: []
     property bool isFilterActive: false
-    property alias filterInputItem: filterInput
-    property FilterSuggestionsPopup suggestionsPopup: null
+    property bool suggestionsVisible: false
+    property bool suggestionsPopupOpen: false
+    property bool suggestionsUserNavigated: false
     property bool pendingForceOpen: false
     property bool updateQueued: false
     property int historyIndex: -1
@@ -76,6 +77,15 @@ Item {
 
     signal filterAccepted(string filterText)
     signal filterCancelled
+    signal suggestionsSyncRequested(bool forceOpen)
+    signal suggestionsDismissRequested
+    signal suggestionsAcceptRequested
+    signal suggestionsNextRequested
+    signal suggestionsPreviousRequested
+
+    function focusFilterInput(): void {
+        filterInput.forceActiveFocus();
+    }
 
     function openFilter(): void {
         root.isFilterActive = true;
@@ -83,7 +93,7 @@ Item {
         root.historyDraft = root.appliedFilter;
         filterInput.text = root.appliedFilter;
         filterInput.focus = true;
-        filterInput.selectAll();
+        filterInput.cursorPosition = filterInput.text.length;
         root.updateSuggestions(true);
     }
 
@@ -120,9 +130,7 @@ Item {
         }
         root.historyIndex = nextIdx;
         root.navigatingHistory = true;
-        if (root.suggestionsPopup) {
-            root.suggestionsPopup.dismiss();
-        }
+        root.suggestionsDismissRequested();
         const nextText = String((nextIdx >= 0 && nextIdx < hist.length) ? hist[nextIdx] : root.historyDraft);
         filterInput.text = nextText;
         filterInput.cursorPosition = nextText.length;
@@ -134,9 +142,7 @@ Item {
     function closeFilter(): void {
         debounceTimer.stop();
         root.updateQueued = false;
-        if (root.suggestionsPopup) {
-            root.suggestionsPopup.dismiss();
-        }
+        root.suggestionsDismissRequested();
         root.isFilterActive = false;
         filterInput.focus = false;
         filterInput.text = root.appliedFilter;
@@ -148,9 +154,7 @@ Item {
         }
         debounceTimer.stop();
         root.updateQueued = false;
-        if (root.suggestionsPopup) {
-            root.suggestionsPopup.dismiss();
-        }
+        root.suggestionsDismissRequested();
         root.filterAccepted(filterInput.text);
     }
 
@@ -160,15 +164,15 @@ Item {
         }
         debounceTimer.stop();
         root.updateQueued = false;
-        if (root.suggestionsPopup && root.suggestionsPopup.visible) {
-            root.suggestionsPopup.acceptCurrent();
+        if (root.suggestionsVisible) {
+            root.suggestionsAcceptRequested();
         }
     }
 
     function flushPendingSuggestions(forceOpen: bool): void {
         if (root.updateQueued || debounceTimer.running) {
             root.updateSuggestions(forceOpen || root.pendingForceOpen);
-        } else if (forceOpen && root.suggestionsPopup && !root.suggestionsPopup.popupOpen) {
+        } else if (forceOpen && !root.suggestionsPopupOpen) {
             root.updateSuggestions(true);
         }
     }
@@ -201,9 +205,7 @@ Item {
         root.updateQueued = false;
         root.pendingForceOpen = false;
         root.suggestionModel.update(filterInput.text, filterInput.cursorPosition);
-        if (root.suggestionsPopup) {
-            root.suggestionsPopup.syncAfterModelUpdate(forceOpen);
-        }
+        root.suggestionsSyncRequested(forceOpen);
     }
 
     function applySuggestion(suggestionText: string, tStart: int, tLen: int): void {
@@ -236,9 +238,7 @@ Item {
     onIsFilterActiveChanged: {
         if (!root.isFilterActive) {
             debounceTimer.stop();
-            if (root.suggestionsPopup) {
-                root.suggestionsPopup.dismiss();
-            }
+            root.suggestionsDismissRequested();
         }
     }
 
@@ -315,7 +315,7 @@ Item {
             onTextChanged: {
                 if (root.isFilterActive && !root.navigatingHistory) {
                     root.historyIndex = -1;
-                    if (root.suggestionsPopup && root.suggestionsPopup.popupOpen) {
+                    if (root.suggestionsPopupOpen) {
                         root.queueCoalescedUpdate(true);
                     } else {
                         root.pendingForceOpen = true;
@@ -325,7 +325,7 @@ Item {
             }
 
             onCursorPositionChanged: {
-                if (root.isFilterActive && root.suggestionsPopup && root.suggestionsPopup.popupOpen) {
+                if (root.isFilterActive && root.suggestionsPopupOpen) {
                     root.queueCoalescedUpdate(false);
                 }
             }
@@ -336,8 +336,8 @@ Item {
 
                 if (event.key === Qt.Key_Escape) {
                     debounceTimer.stop();
-                    if (root.suggestionsPopup && root.suggestionsPopup.visible) {
-                        root.suggestionsPopup.dismiss();
+                    if (root.suggestionsVisible) {
+                        root.suggestionsDismissRequested();
                         event.accepted = true;
                         return;
                     }
@@ -363,8 +363,8 @@ Item {
 
                 if (event.key === Qt.Key_Tab && !ctrl && !alt) {
                     root.flushPendingSuggestions(true);
-                    if (root.suggestionsPopup && root.suggestionsPopup.visible) {
-                        root.suggestionsPopup.acceptCurrent();
+                    if (root.suggestionsVisible) {
+                        root.suggestionsAcceptRequested();
                     }
                     event.accepted = true;
                     return;
@@ -374,8 +374,8 @@ Item {
                     root.updateSuggestions(root.pendingForceOpen);
                 }
 
-                const popupOpen = Boolean(root.suggestionsPopup && root.suggestionsPopup.visible);
-                const userNavigatingPopup = popupOpen && Boolean(root.suggestionsPopup && root.suggestionsPopup.userNavigated);
+                const popupOpen = root.suggestionsVisible;
+                const userNavigatingPopup = popupOpen && root.suggestionsUserNavigated;
 
                 // History recall on Up/Down when suggestions popup is closed OR input is empty (unless actively navigating suggestions)
                 if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (!popupOpen || root.historyIndex >= 0 || (filterInput.text.length === 0 && !userNavigatingPopup))) {
@@ -390,18 +390,18 @@ Item {
 
                 if (popupOpen) {
                     if (event.key === Qt.Key_Down) {
-                        root.suggestionsPopup.selectNext();
+                        root.suggestionsNextRequested();
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Up) {
-                        root.suggestionsPopup.selectPrevious();
+                        root.suggestionsPreviousRequested();
                         event.accepted = true;
                         return;
                     }
-                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && root.suggestionsPopup.userNavigated) {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && root.suggestionsUserNavigated) {
                         debounceTimer.stop();
-                        root.suggestionsPopup.acceptCurrent();
+                        root.suggestionsAcceptRequested();
                         event.accepted = true;
                         return;
                     }

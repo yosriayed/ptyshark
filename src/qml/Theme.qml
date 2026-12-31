@@ -17,6 +17,7 @@ QtObject {
 
     property int defaultTheme: root.themes[0].themeId
     property int currentTheme: root.defaultTheme
+    property bool monoMode: false
     property color terminalSelectedFg: "ansi:brightwhite"
 
     readonly property Base activePalette: {
@@ -35,6 +36,7 @@ QtObject {
 
     readonly property int activeThemeId: root.activePalette.themeId
     readonly property string currentThemeName: root.activePalette ? root.activePalette.name : ""
+    readonly property string currentThemeShortName: root.activePalette ? root.activePalette.shortName : ""
     readonly property string currentThemeDescription: root.activePalette ? root.activePalette.description : ""
 
     // Color properties proxying the active theme palette
@@ -43,11 +45,9 @@ QtObject {
     readonly property color barBg: root.activePalette.barBg
     readonly property color popupBg: root.activePalette.popupBg
     readonly property color activeHeaderBg: root.activePalette.activeHeaderBg
-    readonly property bool hasSurfaceChrome: root.activeThemeId !== Ptyshark.ThemeId.Terminal
+    readonly property bool hasSurfaceChrome: !root.monoMode && root.activeThemeId !== Ptyshark.ThemeId.Terminal
     readonly property color divLine: root.activePalette.divLine
-    readonly property color border: root.activePalette.border
     readonly property color borderFocus: root.activePalette.borderFocus
-    readonly property color boxHeader: root.activePalette.boxHeader
     readonly property color title: root.activePalette.title
     readonly property color hiFg: root.activePalette.hiFg
     readonly property color selectedBg: root.activePalette.selectedBg
@@ -66,6 +66,10 @@ QtObject {
     readonly property color bytesFieldBg: root.activePalette.bytesFieldBg
     readonly property color bytesSelectedFg: root.activePalette.bytesSelectedFg
     readonly property color bytesSelectedBg: root.activePalette.bytesSelectedBg
+    readonly property color searchMatchBg: root.activePalette.searchMatchBg
+    readonly property color searchMatchFg: root.activePalette.searchMatchFg
+    readonly property color searchCurrentBg: root.activePalette.searchCurrentBg
+    readonly property color searchCurrentFg: root.activePalette.searchCurrentFg
     readonly property color sparkLow: root.activePalette.sparkLow
     readonly property color sparkMedium: root.activePalette.sparkMedium
     readonly property color sparkElevated: root.activePalette.sparkElevated

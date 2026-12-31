@@ -12,12 +12,11 @@ Item {
     required property PacketBytesController packetBytes
     property bool syncingByte: false
     property bool revealingField: false
-    property bool pendingRightClickAction: false
     readonly property alias treeItem: protocol
 
     signal fieldScrollRequested(int line)
     signal followStreamDialogRequested
-    signal fieldActionRequested(string label, string abbrev, string filterExpr, string value)
+    signal fieldActionRequested(string label, string filterExpr, string value)
 
     function roleValue(map: var, role: string): var {
         return map ? map[role] : undefined;
@@ -47,17 +46,10 @@ Item {
             return false;
         }
         const info = root.session.protocolFieldAction(idx);
-        if (!info) {
+        if (!info.valid || (info.filterExpr.length === 0 && info.value.length === 0)) {
             return false;
         }
-        const label = info.label ? String(info.label) : "";
-        const abbrev = info.abbrev ? String(info.abbrev) : "";
-        const expr = info.filterExpr ? String(info.filterExpr) : "";
-        const val = info.value ? String(info.value) : "";
-        if (expr.length === 0 && val.length === 0) {
-            return false;
-        }
-        root.fieldActionRequested(label, abbrev, expr, val);
+        root.fieldActionRequested(info.label, info.filterExpr, info.value);
         return true;
     }
 
@@ -66,13 +58,15 @@ Item {
             return;
         }
         const data = protocol.currentItemData;
-        const fieldStart = roleValue(data, "fieldStart");
-        const fieldLength = roleValue(data, "fieldLength");
-        const dsIdx = roleValue(data, "dataSourceIndex");
-        const targetDs = (dsIdx !== undefined && dsIdx !== null) ? Number(dsIdx) : -1;
-        if (fieldStart !== undefined && fieldLength !== undefined && fieldLength > 0 && fieldStart >= 0) {
-            root.packetBytes.selectField(fieldStart, fieldLength, targetDs);
-            root.fieldScrollRequested(Math.floor(fieldStart / 16));
+        const idx = roleValue(data, "modelIndex");
+        if (!idx) {
+            root.packetBytes.clearFieldSelection();
+            return;
+        }
+        const range = root.session.protocolFieldHighlight(idx);
+        if (range.valid) {
+            root.packetBytes.selectField(range.fieldStart, range.fieldLength, range.dataSourceIndex);
+            root.fieldScrollRequested(Math.floor(range.fieldStart / 16));
         } else {
             root.packetBytes.clearFieldSelection();
         }
@@ -125,29 +119,6 @@ Item {
             }
         }
         onCurrentItemDataChanged: root.updateHighlight()
-        onItemActivated: index => {
-            if (root.pendingRightClickAction) {
-                root.pendingRightClickAction = false;
-                protocol.toggleExpanded(index);
-                root.triggerCurrentFieldAction();
-            }
-        }
-
-        // Explicit data list avoids overriding TreeView's default `delegate`
-        // property while keeping MouseArea a child of TreeView so unhandled
-        // left-clicks and wheel events bubble cleanly to TreeView.
-        data: [
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.RightButton
-                onPressed: event => {
-                    root.pendingRightClickAction = true;
-                    Qt.callLater(() => {
-                        root.pendingRightClickAction = false;
-                    });
-                    event.accepted = false;
-                }
-            }
-        ]
+        onContextMenuRequested: root.triggerCurrentFieldAction()
     }
 }

@@ -16,19 +16,49 @@ Column {
     required property bool exportOverwritePending
     required property string exportPendingPath
 
-    readonly property alias searchInputItem: searchInput
-    readonly property alias exportInputItem: exportInput
+    readonly property bool searchInputActive: searchInput.activeFocus
+    readonly property bool exportInputActive: exportInput.activeFocus
+    readonly property string exportInputText: exportInput.text
 
     signal cycleProtocolRequested
     signal toggleDirectionRequested
     signal toggleFormatRequested
     signal nextStreamRequested
+    signal nextSubStreamRequested
     signal toggleMouseModeRequested
     signal searchTextEdited(string text)
     signal searchSubmitted(string text, bool backwards)
     signal searchClosed
     signal exportSubmitted(string path, bool allowOverwrite)
     signal exportClosed
+
+    function resetInputs(): void {
+        searchInput.text = "";
+        exportInput.text = "";
+    }
+
+    function focusSearchInput(initialText: string): void {
+        searchInput.text = initialText;
+        searchInput.focus = true;
+        searchInput.selectAll();
+    }
+
+    function blurSearchInput(clearText: bool): void {
+        searchInput.focus = false;
+        if (clearText) {
+            searchInput.text = "";
+        }
+    }
+
+    function focusExportInput(initialText: string): void {
+        exportInput.text = initialText;
+        exportInput.focus = true;
+        exportInput.selectAll();
+    }
+
+    function blurExportInput(): void {
+        exportInput.focus = false;
+    }
 
     spacing: 0
 
@@ -126,14 +156,30 @@ Column {
 
         ActionPill {
             keyText: "[←→]"
-            labelText: root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId)
+            labelText: {
+                if (root.width < 88 && root.followModel.hasSubStream) {
+                    return root.followModel.streamCount > 0 ? qsTr("%1/%2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("#%1").arg(root.followModel.streamId);
+                }
+                if (root.width < 88) {
+                    return root.followModel.streamCount > 0 ? qsTr("Str:%1/%2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Str:%1").arg(root.followModel.streamId);
+                }
+                return root.followModel.streamCount > 0 ? qsTr("Stream: %1 of %2").arg(root.followModel.streamId).arg(root.followModel.streamCount) : qsTr("Stream: %1").arg(root.followModel.streamId);
+            }
             labelColor: Theme.accentCyan
             onActivated: root.nextStreamRequested()
         }
 
         ActionPill {
+            visible: root.followModel.hasSubStream
+            keyText: "[,/.]"
+            labelText: qsTr("Sub: %1").arg(root.followModel.subStreamId)
+            labelColor: Theme.accentCyan
+            onActivated: root.nextSubStreamRequested()
+        }
+
+        ActionPill {
             keyText: "[M]"
-            labelText: qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
+            labelText: root.width < 88 ? (root.nativeMouseMode ? qsTr("Native") : qsTr("App")) : qsTr("Mouse: %1").arg(root.nativeMouseMode ? qsTr("Native") : qsTr("App"))
             labelColor: root.nativeMouseMode ? Theme.accentGreen : Theme.hiFg
             labelBold: true
             onActivated: root.toggleMouseModeRequested()
