@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Scenario: --run docked 4 Process pane (QmlTui.PtyView), SSLKEYLOGFILE/NODE_OPTIONS
 // env injection, live PTY key passthrough ('q' does not quit), exit status, collapse/restore,
-// Ctrl+\ focus escape, and R re-run.
+// Shift+Tab / Alt+Up / Ctrl+\ focus escape, and R re-run.
 /** @param {Runner} app */
 function main(app) {
     app.expectText("ptyshark");
@@ -39,22 +39,38 @@ function main(app) {
     app.expectNoText("+ 4 Process");
     app.expectText("GOT_LINE=qhello");
 
-    // Re-run command with 'R' -> fresh PTY session starts, focus it, test Ctrl+\ escape
+    // Re-run command with 'R' -> fresh PTY session starts, focus it, verify Tab stays in PTY
+    // while Shift+Tab (Backtab), Alt+Up, and Ctrl+\ all escape cleanly back to the packet panes.
     app.press("R");
     app.waitForText("PTY_RUN_READY", 5000);
     app.waitForText("Running", 5000);
     const ptyRect2 = app.itemRect("processPty");
     app.click(ptyRect2.x + 2, ptyRect2.y + 1);
+    app.expectText("Shift+Tab");
+    app.expectText("Leave Terminal");
+    app.press("Tab");
+    app.expectText("Leave Terminal");
+    app.press("Backtab");
+    app.expectNoText("Leave Terminal");
+
+    // Re-focus PTY, test Alt+Up escape
+    app.click(ptyRect2.x + 2, ptyRect2.y + 1);
+    app.expectText("Leave Terminal");
+    app.press("Up", ["Alt"]);
+    app.expectNoText("Leave Terminal");
+
+    // Re-focus PTY, test legacy Ctrl+\ escape
+    app.click(ptyRect2.x + 2, ptyRect2.y + 1);
     app.expectText("Leave Terminal");
     app.press("\\", ["Control"]);
     app.expectNoText("Leave Terminal");
 
-    // Return to PTY, complete child cleanly so it exits 0
+    // Return to PTY, complete child cleanly so it exits 0 (leading whitespace proves Tab reached the PTY)
     app.click(ptyRect2.x + 2, ptyRect2.y + 1);
     app.expectText("Leave Terminal");
     app.typeText("done");
     app.press("Enter");
-    app.waitForText("GOT_LINE=done", 5000);
+    app.waitForRegex("GOT_LINE=\\s+done", 5000);
     app.waitForText("Exit 0", 5000);
 
     const stats = app.frameStats();

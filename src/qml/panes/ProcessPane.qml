@@ -150,7 +150,7 @@ Item {
 
                 Text {
                     visible: root.ptyFocused && root.ptyRunning
-                    text: qsTr("[Ctrl+\\] Panes")
+                    text: qsTr("[Shift+Tab] Panes")
                     textFormat: Text.PlainText
                     color: Theme.accentAmber
                     bold: true

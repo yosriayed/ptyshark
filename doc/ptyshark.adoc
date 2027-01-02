@@ -183,7 +183,7 @@ Print *ptyshark* and linked *Wireshark* version and build information, then exit
 *S* or *Ctrl+E*:: Start, stop, or restart packet capture.
 *F* / *G*:: Toggle live auto-scroll or jump to the newest captured packet.
 *4* / *Alt+4*:: Collapse or restore the *4 Process* / *4 Terminal* pane (in *--run* / *--shell* sessions).
-*Ctrl+\*:: Leave a focused running terminal pane back to the Packet List (*Alt+Arrows* also switches panes while all other keys pass through to the child process).
+*Shift+Tab* / *Alt+Up*:: Leave a focused running terminal pane back to the Packet List (*Alt+Arrows* also switches panes and *Ctrl+\* works as a secondary alias, while *Tab* and all other keys pass through to the child process).
 *R* / *P*:: Re-run the wrapped command after exit, or toggle PID-only vs. All-traffic filtering.
 *Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
 *O* or *F2*:: Open UI theme, packet coloring, and pane layout settings.

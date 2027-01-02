@@ -175,12 +175,12 @@ Item {
         case BottomBar.Mode.PtyInput:
             return root.fitToWidth([
                 {
-                    key: qsTr("Ctrl+\\"),
+                    key: qsTr("Shift+Tab"),
                     label: qsTr("Leave Terminal"),
                     action: "unfocusProcess"
                 },
                 {
-                    key: qsTr("Alt+Arrows"),
+                    key: qsTr("Alt+↑ / Arrows"),
                     label: qsTr("Switch Pane"),
                     action: ""
                 },

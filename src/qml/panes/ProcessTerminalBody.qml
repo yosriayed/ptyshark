@@ -81,7 +81,7 @@ Item {
         Keys.onPressed: event => {
             const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
             const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
-            if (ctrl && event.key === Qt.Key_Backslash) {
+            if (event.key === Qt.Key_Backtab || (shift && event.key === Qt.Key_Tab) || (ctrl && event.key === Qt.Key_Backslash)) {
                 root.unfocusRequested();
                 event.accepted = true;
             } else if (shift && event.key === Qt.Key_PageUp) {

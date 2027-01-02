@@ -83,7 +83,14 @@ Item {
     }
 
     function focusPacketsPane(): void {
-        dockWorkspace.focusPane("packets");
+        if (dockWorkspace.zoomedPane && dockWorkspace.zoomedPane.paneId === "process") {
+            dockWorkspace.toggleZoom();
+        }
+        if (dockWorkspace.visiblePaneIds().indexOf("packets") !== -1) {
+            dockWorkspace.focusPane("packets");
+        } else {
+            focusFirstVisiblePane();
+        }
     }
 
     function ensureProcessPaneDocked(): void {

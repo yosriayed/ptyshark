@@ -94,7 +94,7 @@ ptyshark -D
 | `Shift+Right` | Follow stream (`P` protocol, `D` direction, `H` hex, `/` search, `E` export) |
 | `1`, `2`, `3`, `Z` | Toggle panes or zoom the active pane |
 | `I`, `S` | Open interface picker, start or stop capture |
-| `4` / `Ctrl+\` / `R` / `P` | Toggle Process pane, leave running PTY, re-run `--run` command, toggle PID filter |
+| `4` / `Shift+Tab` / `R` / `P` | Toggle Process pane, leave running PTY (also `Alt+↑`), re-run `--run` command, toggle PID filter |
 | `Ctrl+O`, `Ctrl+S` | Open capture or recent files, save or export packets (`Ctrl+K` embeds TLS DSB) |
 | `O` or `F2` | Open theme, packet coloring, and layout settings |
 | `?` | Toggle all keyboard shortcuts |

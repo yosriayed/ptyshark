@@ -305,7 +305,7 @@ Terminal {
         if (alt) {
             return "";
         }
-        if (event.key === Qt.Key_Backslash && ctrl && workspaceDock.ptyFocused) {
+        if ((event.key === Qt.Key_Backtab || (shift && event.key === Qt.Key_Tab) || (event.key === Qt.Key_Backslash && ctrl)) && workspaceDock.ptyFocused) {
             return "unfocusProcess";
         }
         if (root.ptyInputCaptured) {

@@ -244,8 +244,8 @@ QtObject {
         },
         {
             isHeader: false,
-            key: "Ctrl+\\",
-            desc: qsTr("Leave running terminal pane back to Packet List")
+            key: "Shift+Tab / Alt+↑",
+            desc: qsTr("Leave running terminal pane back to Packet List (also Ctrl+\\)")
         },
         {
             isHeader: false,
