@@ -19,10 +19,37 @@ ptyshark - Interactively capture and analyze network traffic in a terminal
 [ *-c*|*--count* <capture packet count> ]
 [ *-w*|*--write* <outfile> ]
 [ *-Y*|*--filter* <display filter> ]
+[ *--embed-secrets* ]
 [ *--color-mode* <auto|dark|text|classic|off> ]
 [ *--no-mouse* ]
 [ *-l*|*--log-file* <logfile> ]
 [ <infile> ]
+
+[manarg]
+*ptyshark*
+*--run*
+[ *--wait* ]
+[ *--no-decrypt* ]
+[ *--no-process-filter* ]
+[ *--embed-secrets* ]
+[ *-i*|*--interface* <capture interface> ]
+[ *-f*|*--capture-filter* <capture filter> ]
+[ *-c*|*--count* <capture packet count> ]
+[ *-w*|*--write* <outfile> ]
+[ *-Y*|*--filter* <display filter> ]
+*--* <command> [ <args>... ]
+
+[manarg]
+*ptyshark*
+*--shell*
+[ *--no-decrypt* ]
+[ *--no-process-filter* ]
+[ *--embed-secrets* ]
+[ *-i*|*--interface* <capture interface> ]
+[ *-f*|*--capture-filter* <capture filter> ]
+[ *-c*|*--count* <capture packet count> ]
+[ *-w*|*--write* <outfile> ]
+[ *-Y*|*--filter* <display filter> ]
 
 [manarg]
 *ptyshark*
@@ -72,6 +99,34 @@ Print a numbered list of interfaces on which *ptyshark* can capture and exit.
 
 -Y <display filter>, --filter <display filter>::
 Apply __display filter__ when opening the capture.
+
+--run -- <command> [<args>...]::
+Run __command__ under live packet capture with automatic ephemeral TLS keylog
+decryption (`SSLKEYLOGFILE` and `NODE_OPTIONS=--tls-keylog=...`) and Wireshark
+per-packet process attribution (`frame.process.pid`). On Linux and macOS, the
+command runs inside a dockable *4 Process* terminal pane; on Windows (or with
+*--wait*), the command runs on the native terminal first and opens the TUI on exit.
+
+--shell::
+Launch the user's login shell inside a dockable *4 Terminal* pane under live
+capture with automatic ephemeral TLS decryption pre-injected (Linux and macOS).
+
+--wait::
+Used with *--run*. Keep __command__ attached to the outer terminal's stdin,
+stdout, and stderr while capturing in the background, then open the TUI when
+__command__ exits.
+
+--no-decrypt::
+Used with *--run* or *--shell*. Disable ephemeral `SSLKEYLOGFILE` /
+`NODE_OPTIONS` injection.
+
+--no-process-filter::
+Used with *--run* or *--shell*. Disable automatic `frame.process.pid` scoping
+in the display filter.
+
+--embed-secrets::
+Default "Embed TLS Secrets (DSB)" on in the Save dialog, and embed TLS
+decryption secrets into `-w <file.pcapng>` outputs when a wrapped command exits.
 
 --color-mode <auto|dark|text|classic|off>::
 Packet coloring mode for the packet list:
@@ -123,10 +178,13 @@ Print *ptyshark* and linked *Wireshark* version and build information, then exit
 *X* or *Ctrl+D*:: Ignore or unignore the selected packet.
 *Esc*:: Cancel an in-progress load, filter, search, or sort; close an open popup or inline bar; or clear the active display filter.
 *Ctrl+O*:: Open a capture file or pick from Recent Files.
-*Ctrl+S* or *W*:: Save all packets or export displayed packets (`.pcapng`, `.pcap`, `.gz`, `.zst`).
+*Ctrl+S* or *W*:: Save all packets or export displayed packets (`.pcapng`, `.pcap`, `.gz`, `.zst`; press *Ctrl+K* in the Save dialog to toggle embedding TLS decryption secrets as a pcapng DSB).
 *I*:: Open the capture interface picker.
 *S* or *Ctrl+E*:: Start, stop, or restart packet capture.
 *F* / *G*:: Toggle live auto-scroll or jump to the newest captured packet.
+*4* / *Alt+4*:: Collapse or restore the *4 Process* / *4 Terminal* pane (in *--run* / *--shell* sessions).
+*Ctrl+\*:: Leave a focused running terminal pane back to the Packet List (*Alt+Arrows* also switches panes while all other keys pass through to the child process).
+*R* / *P*:: Re-run the wrapped command after exit, or toggle PID-only vs. All-traffic filtering.
 *Y* or *Ctrl+C*:: Copy the active selection (packet summary, protocol field, hex bytes, or stream text) to the clipboard.
 *O* or *F2*:: Open UI theme, packet coloring, and pane layout settings.
 *?*:: Toggle the in-app keyboard shortcuts and help overlay.

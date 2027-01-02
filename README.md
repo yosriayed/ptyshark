@@ -17,7 +17,8 @@
 - Wireshark display filters with live syntax checking, field autocomplete, history, and Apply/Prepare actions from Packet Details.
 - Packet search (display filter, string, or hex bytes), column sorting, mark/ignore, and jump to frame.
 - Out-of-process Follow Stream for HTTP, HTTP/2, TLS, QUIC, TCP, and UDP with ASCII/hex views, in-stream search, jump to packet, and file export.
-- Live capture via `dumpcap` with an interface picker, traffic sparklines, BPF filters, and save/export to `.pcapng`, `.pcap`, `.gz`, or `.zst`.
+- Live capture via `dumpcap` with an interface picker, traffic sparklines, BPF filters, and save/export to `.pcapng`, `.pcap`, `.gz`, or `.zst` (with optional TLS Decryption Secrets Block embedding).
+- Zero-config command wrapper (`ptyshark --run -- <cmd>`) and interactive capture shell (`ptyshark --shell`) with automatic ephemeral TLS decryption (`SSLKEYLOGFILE` / `NODE_OPTIONS`), per-packet process scoping, and a docked `QmlTui.PtyView` terminal pane (plus `--wait` native-TTY mode).
 - Native terminal palette by default, plus Wireshark Dark and Light themes, clipboard copy, and `--no-mouse` for terminal text selection.
 
 ## Install
@@ -70,6 +71,13 @@ ptyshark -r http.pcap -Y "http"
 # Capture live on an interface and write to disk
 ptyshark -i lo -f "port 53" -w dns.pcapng
 
+# Run a command with zero-config live capture + auto-TLS decryption
+ptyshark --run -- curl -sI https://example.com
+ptyshark --run --wait -- python3 fetch.py
+
+# Open an interactive shell with auto-TLS decryption pre-wired (Linux/macOS)
+ptyshark --shell
+
 # List available capture interfaces
 ptyshark -D
 ```
@@ -86,7 +94,8 @@ ptyshark -D
 | `Shift+Right` | Follow stream (`P` protocol, `D` direction, `H` hex, `/` search, `E` export) |
 | `1`, `2`, `3`, `Z` | Toggle panes or zoom the active pane |
 | `I`, `S` | Open interface picker, start or stop capture |
-| `Ctrl+O`, `Ctrl+S` | Open capture or recent files, save or export packets |
+| `4` / `Ctrl+\` / `R` / `P` | Toggle Process pane, leave running PTY, re-run `--run` command, toggle PID filter |
+| `Ctrl+O`, `Ctrl+S` | Open capture or recent files, save or export packets (`Ctrl+K` embeds TLS DSB) |
 | `O` or `F2` | Open theme, packet coloring, and layout settings |
 | `?` | Toggle all keyboard shortcuts |
 | `Q` | Quit |

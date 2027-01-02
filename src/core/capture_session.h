@@ -29,7 +29,9 @@
 #include "services/follow_stream_engine.h"
 #include "services/live_capture_controller.h"
 #include "services/packet_search_controller.h"
+#include "services/run_session_controller.h"
 #include "services/stream_discovery.h"
+#include "services/tls_stream_correlator.h"
 #include "services/traffic_telemetry.h"
 
 class AppContext;
@@ -49,6 +51,7 @@ class CaptureSession : public QObject, private TerminalCallbackSink
     Q_PROPERTY(FollowStreamModel *followStream READ followStream CONSTANT FINAL)
     Q_PROPERTY(LiveCaptureController *liveCapture READ liveCapture CONSTANT FINAL)
     Q_PROPERTY(PacketSearchController *search READ search CONSTANT FINAL)
+    Q_PROPERTY(RunSessionController *runSession READ runSession CONSTANT FINAL)
 
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
     Q_PROPERTY(bool progressActive READ progressActive NOTIFY progressChanged FINAL)
@@ -74,6 +77,8 @@ class CaptureSession : public QObject, private TerminalCallbackSink
     Q_PROPERTY(int ignoredCount READ ignoredCount NOTIFY packetFlagsChanged FINAL)
     Q_PROPERTY(bool selectedMarked READ selectedMarked NOTIFY packetFlagsChanged FINAL)
     Q_PROPERTY(bool selectedIgnored READ selectedIgnored NOTIFY packetFlagsChanged FINAL)
+    Q_PROPERTY(int tlsSecretCount READ tlsSecretCount NOTIFY tlsSecretsChanged FINAL)
+    Q_PROPERTY(bool hasTlsSecrets READ hasTlsSecrets NOTIFY tlsSecretsChanged FINAL)
 
 public:
     explicit CaptureSession(AppContext *app, QObject *parent = nullptr);
@@ -93,6 +98,8 @@ public:
     FollowStreamModel *followStream() { return &followStream_; }
     LiveCaptureController *liveCapture() { return &liveCapture_; }
     PacketSearchController *search() { return &search_; }
+    RunSessionController *runSession() { return &runSession_; }
+    TlsStreamCorrelator *tlsStreamCorrelator() { return &tlsCorrelator_; }
     const StreamDiscovery &streamDiscovery() const { return streamDiscovery_; }
 
     PacketListModel &packetSource() { return packet_source_; }
@@ -127,12 +134,16 @@ public:
     int ignoredCount() const { return capture_.state == FILE_CLOSED ? 0 : static_cast<int>(capture_.ignored_count); }
     bool selectedMarked() const { return capture_.current_frame && capture_.current_frame->marked; }
     bool selectedIgnored() const { return capture_.current_frame && capture_.current_frame->ignored; }
+    int tlsSecretCount() const;
+    bool hasTlsSecrets() const { return tlsSecretCount() > 0; }
+    void refreshTlsSecrets();
+    void redissectForNewSecrets();
 
     Q_INVOKABLE bool open(const QString &path);
     Q_INVOKABLE QString defaultSaveFilename() const;
     Q_INVOKABLE SaveCaptureResult saveCapture(const QString &path,
                                               Ptyshark::SaveScope scope = Ptyshark::SaveScope::AllPackets,
-                                              bool allowOverwrite = false);
+                                              bool allowOverwrite = false, bool embedTlsSecrets = false);
     Q_INVOKABLE void close();
     Q_INVOKABLE void selectRow(int row);
     Q_INVOKABLE bool applyFilter(const QString &filter);
@@ -185,11 +196,13 @@ signals:
     void streamInfoChanged();
     void sortChanged();
     void packetFlagsChanged();
+    void tlsSecretsChanged();
     void matchedFieldRequested(const QModelIndex &index);
 
 private:
     class LiveCaptureHostAdapter;
     class PacketSearchHostAdapter;
+    class RunSessionHostAdapter;
 
     static void captureEventCallback(int event, void *data, void *userData);
 
@@ -213,6 +226,7 @@ private:
     };
 
     void closeInternal(bool preserveStagedFilter);
+    bool applyFilterInternal(const QString &filter, bool recordHistory);
     void restoreSortCacheLimit();
     void sortByColumnInternal(int column, std::optional<Qt::SortOrder> forcedOrder);
     struct tvbuff *activeDataSourceTvb() const;
@@ -244,8 +258,11 @@ private:
     FollowStreamModel followStream_;
     std::unique_ptr<LiveCaptureHostAdapter> liveCaptureHost_;
     std::unique_ptr<PacketSearchHostAdapter> packetSearchHost_;
+    std::unique_ptr<RunSessionHostAdapter> runSessionHost_;
     LiveCaptureController liveCapture_;
     PacketSearchController search_;
+    TlsStreamCorrelator tlsCorrelator_;
+    RunSessionController runSession_;
 
     QString status_;
     QString filter_;
@@ -271,5 +288,7 @@ private:
     QVector<ProgressFrame> progressStack_;
     QElapsedTimer progressPumpTimer_;
     bool cfCallbackRegistered_ = false;
+    bool tlsDsbInjected_ = false;
+    int lastTlsSecretCount_ = 0;
     quint64 reportSerial_ = 0;
 };

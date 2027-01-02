@@ -34,6 +34,8 @@ class AppContext : public QObject
     Q_PROPERTY(QString wiresharkVersion READ wiresharkVersion CONSTANT FINAL)
     Q_PROPERTY(QString wiresharkVcsVersion READ wiresharkVcsVersion CONSTANT FINAL)
     Q_PROPERTY(QString versionSummary READ versionSummary CONSTANT FINAL)
+    Q_PROPERTY(bool ptyViewAvailable READ ptyViewAvailable CONSTANT FINAL)
+    Q_PROPERTY(QString activeTlsKeylogPath READ activeTlsKeylogPath NOTIFY activeTlsKeylogPathChanged FINAL)
 
 public:
     explicit AppContext(QObject *parent = nullptr);
@@ -64,6 +66,11 @@ public:
     bool openPickerOnStartup() const { return openPickerOnStartup_; }
     void setOpenPickerOnStartup(bool value);
 
+    bool ptyViewAvailable() const;
+    QString activeTlsKeylogPath() const { return activeTlsKeylogPath_; }
+    bool applySessionTlsKeylog(const QString &path, QString &errorOut);
+    void restoreDefaultTlsKeylog();
+
     QString appVersion() const;
     QString wiresharkVersion() const;
     QString wiresharkVcsVersion() const;
@@ -74,6 +81,7 @@ signals:
     void logPathChanged();
     void noMouseChanged();
     void openPickerOnStartupChanged();
+    void activeTlsKeylogPathChanged();
 
 private:
     void forwardNotice(const QString &message);
@@ -88,6 +96,7 @@ private:
     QPointer<CaptureSession> activeSession_;
     QString logPath_;
     QString lastError_;
+    QString activeTlsKeylogPath_;
     bool noMouse_ = false;
     bool openPickerOnStartup_ = false;
 };

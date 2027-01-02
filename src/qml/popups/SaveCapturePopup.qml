@@ -11,18 +11,23 @@ ModalDialog {
     required property CaptureSession session
     required property FileBrowserModel fileBrowser
     required property SettingsStore settings
+    required property RunSessionController runSession
 
     property int saveScope: Ptyshark.SaveScope.AllPackets
+    property bool embedTlsSecrets: false
     property int selectedIndex: 0
     property bool overwritePending: false
     property string pendingOverwritePath: ""
     property string errorText: ""
+
+    readonly property bool showTlsSecretsOption: root.session.hasTlsSecrets || root.runSession.decryptActive || root.runSession.decryptedKeyCount > 0 || root.runSession.embedSecretsDefault
 
     signal fileSaved(string path)
     signal cancelled
 
     function openForSave(): void {
         root.saveScope = Ptyshark.SaveScope.AllPackets;
+        root.embedTlsSecrets = root.runSession.embedSecretsDefault && root.showTlsSecretsOption;
         root.overwritePending = false;
         root.pendingOverwritePath = "";
         root.errorText = "";
@@ -32,6 +37,14 @@ ModalDialog {
         root.open();
         pathInput.focus = true;
         pathInput.selectAll();
+    }
+
+    function toggleEmbedTlsSecrets(): void {
+        if (!root.showTlsSecretsOption) {
+            return;
+        }
+        root.embedTlsSecrets = !root.embedTlsSecrets;
+        root.errorText = "";
     }
 
     function cancelDialog(): void {
@@ -119,7 +132,7 @@ ModalDialog {
         root.pendingOverwritePath = "";
         root.errorText = "";
         root.close();
-        const res = root.session.saveCapture(resolved, root.saveScope, allowOverwrite);
+        const res = root.session.saveCapture(resolved, root.saveScope, allowOverwrite, root.embedTlsSecrets);
         if (res.ok) {
             root.fileSaved(String(res.path || resolved));
         } else {
@@ -135,6 +148,10 @@ ModalDialog {
         }
         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab || (event.key === Qt.Key_D && ctrl)) {
             root.toggleSaveScope();
+            return true;
+        }
+        if (event.key === Qt.Key_K && ctrl && root.showTlsSecretsOption) {
+            root.toggleEmbedTlsSecrets();
             return true;
         }
         if (event.key === Qt.Key_Up) {
@@ -241,6 +258,14 @@ ModalDialog {
             }
 
             ActionPill {
+                visible: !root.overwritePending && root.showTlsSecretsOption
+                keyText: qsTr("[Ctrl+K]")
+                labelText: qsTr("TLS DSB")
+                labelColor: root.embedTlsSecrets ? Theme.accentAmber : Theme.textSecondary
+                onActivated: root.toggleEmbedTlsSecrets()
+            }
+
+            ActionPill {
                 visible: root.overwritePending
                 keyText: "[Y]"
                 labelText: qsTr("Overwrite")
@@ -276,11 +301,14 @@ ModalDialog {
                 if (root.fileBrowser.errorMessage.length > 0) {
                     return root.fileBrowser.errorMessage;
                 }
+                if (root.embedTlsSecrets) {
+                    return qsTr("⚠ .pcapng will include TLS keys");
+                }
                 return qsTr("Format: .pcapng (default), .pcap, .gz, .zst");
             }
             textFormat: Text.PlainText
-            color: (root.overwritePending || root.errorText.length > 0 || root.fileBrowser.errorMessage.length > 0) ? Theme.accentRed : Theme.textDim
-            bold: root.overwritePending || root.errorText.length > 0
+            color: (root.overwritePending || root.errorText.length > 0 || root.fileBrowser.errorMessage.length > 0) ? Theme.accentRed : (root.embedTlsSecrets ? Theme.accentAmber : Theme.textDim)
+            bold: root.overwritePending || root.errorText.length > 0 || root.embedTlsSecrets
         }
     }
 
@@ -386,6 +414,13 @@ ModalDialog {
                     root.overwritePending = false;
                     root.pendingOverwritePath = "";
                 }
+            }
+
+            SelectablePill {
+                visible: root.showTlsSecretsOption
+                selected: root.embedTlsSecrets
+                text: (root.embedTlsSecrets ? "☑ " : "☐ ") + qsTr("Embed TLS Secrets (DSB)")
+                onClicked: root.toggleEmbedTlsSecrets()
             }
         }
     }

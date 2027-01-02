@@ -41,6 +41,14 @@ option(ENABLE_PTYSHARK_TESTS "Enable ptyshark automated tests" ON)
 option(PTYSHARK_ENABLE_COVERAGE "Instrument ptyshark targets for Clang source-based code coverage" OFF)
 option(PTYSHARK_DEMO_UPDATE_DOCS "Write ptyshark_demo recordings directly into git-tracked doc/assets/" OFF)
 option(PTYSHARK_EMBED_BUILD_QML_PATHS "Embed build-tree QML import paths into ptyshark_core (disable for release bundles)" ON)
+if(CMAKE_SYSTEM_NAME MATCHES "Linux|Darwin")
+    set(_ptyshark_default_ptyview ON)
+else()
+    set(_ptyshark_default_ptyview OFF)
+endif()
+option(PTYSHARK_ENABLE_PTYVIEW
+    "Enable embedded QmlTui.PtyView terminal pane for --run and --shell (Linux/macOS)"
+    ${_ptyshark_default_ptyview})
 set(PTYSHARK_VERSION_OVERRIDE "" CACHE STRING
     "Override ptyshark display version (e.g. from a release tag such as v0.3.0)")
 
@@ -86,6 +94,14 @@ endif()
 set(_ptyshark_default_dock_ref "${PTYSHARK_DEFAULT_QMLTUI_DOCK_GIT_REF}")
 if(NOT _ptyshark_default_dock_ref)
     set(_ptyshark_default_dock_ref "main")
+endif()
+set(_ptyshark_default_ptyview_url "${PTYSHARK_DEFAULT_QMLTUI_PTYVIEW_GIT_URL}")
+if(NOT _ptyshark_default_ptyview_url)
+    set(_ptyshark_default_ptyview_url "https://github.com/qmltui/ptyview.git")
+endif()
+set(_ptyshark_default_ptyview_ref "${PTYSHARK_DEFAULT_QMLTUI_PTYVIEW_GIT_REF}")
+if(NOT _ptyshark_default_ptyview_ref)
+    set(_ptyshark_default_ptyview_ref "main")
 endif()
 
 set(_ptyshark_fc_exclude_args)
@@ -171,6 +187,58 @@ else()
         ${_ptyshark_fc_exclude_args}
     )
     FetchContent_MakeAvailable(qmltui_dock)
+endif()
+
+set(PTYSHARK_HAS_PTYVIEW FALSE)
+if(PTYSHARK_ENABLE_PTYVIEW)
+    if(NOT CMAKE_SYSTEM_NAME MATCHES "Linux|Darwin")
+        message(WARNING "PTYSHARK_ENABLE_PTYVIEW=ON requested on unsupported platform (${CMAKE_SYSTEM_NAME}); disabling embedded PtyView.")
+    else()
+        set(QMLTUI_PTYVIEW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(QMLTUI_PTYVIEW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(QMLTUI_PTYVIEW_INSTALL OFF CACHE BOOL "" FORCE)
+        set(QMLTUI_PTYVIEW_GIT_REPOSITORY "${_ptyshark_default_ptyview_url}"
+            CACHE STRING "QmlTui.PtyView git repository URL when fetched via FetchContent")
+        set(QMLTUI_PTYVIEW_GIT_TAG "${_ptyshark_default_ptyview_ref}"
+            CACHE STRING "QmlTui.PtyView git branch, tag, or commit when fetched via FetchContent")
+
+        if(NOT FETCHCONTENT_SOURCE_DIR_QMLTUI_PTYVIEW)
+            find_package(QmlTuiPtyView 0.6 CONFIG QUIET)
+        endif()
+
+        if(NOT QmlTuiPtyView_FOUND AND PTYSHARK_USE_LOCAL_SIBLINGS
+           AND NOT QmlTuiPtyView_DIR AND NOT FETCHCONTENT_SOURCE_DIR_QMLTUI_PTYVIEW)
+            foreach(_ptyview_cand IN ITEMS
+                "${CMAKE_CURRENT_SOURCE_DIR}/../qmltui/ptyview"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../qmltui/apps/build/_deps/qmltui_ptyview-src"
+            )
+                if(EXISTS "${_ptyview_cand}/CMakeLists.txt")
+                    get_filename_component(_ptyshark_sibling_ptyview "${_ptyview_cand}" ABSOLUTE)
+                    set(FETCHCONTENT_SOURCE_DIR_QMLTUI_PTYVIEW "${_ptyshark_sibling_ptyview}")
+                    break()
+                endif()
+            endforeach()
+        endif()
+
+        if(QmlTuiPtyView_FOUND)
+            message(STATUS "Found QmlTuiPtyView ${QmlTuiPtyView_VERSION}: ${QmlTuiPtyView_DIR}")
+        else()
+            message(STATUS
+                "QmlTuiPtyView >= 0.6 was not found (set QmlTuiPtyView_DIR or CMAKE_PREFIX_PATH to use a system install); "
+                "using FetchContent (${QMLTUI_PTYVIEW_GIT_REPOSITORY} @ ${QMLTUI_PTYVIEW_GIT_TAG})")
+            include(FetchContent)
+            _ptyshark_git_shallow_for_ref("${QMLTUI_PTYVIEW_GIT_TAG}" _qmltui_ptyview_git_shallow)
+            FetchContent_Declare(
+                qmltui_ptyview
+                GIT_REPOSITORY ${QMLTUI_PTYVIEW_GIT_REPOSITORY}
+                GIT_TAG        ${QMLTUI_PTYVIEW_GIT_TAG}
+                GIT_SHALLOW    ${_qmltui_ptyview_git_shallow}
+                ${_ptyshark_fc_exclude_args}
+            )
+            FetchContent_MakeAvailable(qmltui_ptyview)
+        endif()
+        set(PTYSHARK_HAS_PTYVIEW TRUE)
+    endif()
 endif()
 
 set(_ptyshark_version_override "${PTYSHARK_VERSION_OVERRIDE}")
@@ -262,6 +330,7 @@ set(PTYSHARK_CORE_SRC
     src/core/terminal_color_util.cpp
     src/app/app_bootstrap.cpp
     src/app/app_context.cpp
+    src/app/cli_options.cpp
     src/app/follow_worker.cpp
     src/app/log_redirection.cpp
     src/app/version_info.cpp
@@ -273,8 +342,11 @@ set(PTYSHARK_CORE_SRC
     src/services/follow_stream_worker_client.cpp
     src/services/live_capture_controller.cpp
     src/services/packet_search_controller.cpp
+    src/services/run_session_controller.cpp
     src/services/settings_store.cpp
     src/services/stream_discovery.cpp
+    src/services/tls_keylog_session.cpp
+    src/services/tls_stream_correlator.cpp
     src/services/traffic_telemetry.cpp
     src/models/file_browser_model.cpp
     src/models/filter_suggestion_model.cpp
@@ -293,6 +365,7 @@ set(PTYSHARK_CORE_HEADERS
     src/core/terminal_color_util.h
     src/app/app_bootstrap.h
     src/app/app_context.h
+    src/app/cli_options.h
     src/app/follow_worker.h
     src/app/log_redirection.h
     src/app/version_info.h
@@ -304,8 +377,11 @@ set(PTYSHARK_CORE_HEADERS
     src/services/follow_stream_worker_client.h
     src/services/live_capture_controller.h
     src/services/packet_search_controller.h
+    src/services/run_session_controller.h
     src/services/settings_store.h
     src/services/stream_discovery.h
+    src/services/tls_keylog_session.h
+    src/services/tls_stream_correlator.h
     src/services/traffic_telemetry.h
     src/models/file_browser_model.h
     src/models/filter_suggestion_model.h
@@ -344,8 +420,12 @@ target_link_libraries(ptyshark_core PUBLIC
     QmlTui::Core
     QmlTui::Controls
     QmlTui::Dock
+    $<$<BOOL:${PTYSHARK_HAS_PTYVIEW}>:QmlTui::PtyView>
     Wireshark::TuiBridge
 )
+if(PTYSHARK_HAS_PTYVIEW)
+    target_compile_definitions(ptyshark_core PUBLIC PTYSHARK_HAS_PTYVIEW=1)
+endif()
 add_dependencies(ptyshark_core ptyshark_wireshark_deps)
 
 set(ptyshark_qml_args)
@@ -388,6 +468,26 @@ else()
         TARGET QmlTuiDock
     )
 endif()
+set(qmltui_ptyview_is_imported FALSE)
+if(PTYSHARK_HAS_PTYVIEW)
+    get_target_property(qmltui_ptyview_is_imported QmlTui::PtyView IMPORTED)
+    if(qmltui_ptyview_is_imported)
+        if(QmlTuiPtyView_QML_IMPORT_PATH)
+            list(APPEND _ptyshark_qml_import_paths "${QmlTuiPtyView_QML_IMPORT_PATH}")
+            list(APPEND _ptyshark_export_qml_dirs "${QmlTuiPtyView_QML_IMPORT_PATH}")
+        endif()
+        list(APPEND _ptyshark_qml_deps
+            QmlTui.PtyView
+        )
+    else()
+        if(QT_QML_OUTPUT_DIRECTORY)
+            list(APPEND _ptyshark_export_qml_dirs "${QT_QML_OUTPUT_DIRECTORY}")
+        endif()
+        list(APPEND _ptyshark_qml_deps
+            TARGET QmlTuiPtyView
+        )
+    endif()
+endif()
 if(_ptyshark_qml_import_paths)
     list(REMOVE_DUPLICATES _ptyshark_qml_import_paths)
     list(APPEND ptyshark_qml_args IMPORT_PATH ${_ptyshark_qml_import_paths})
@@ -401,6 +501,15 @@ file(WRITE "${CMAKE_BINARY_DIR}/ptyshark_qml_import_paths.txt" "${_ptyshark_expo
 list(APPEND ptyshark_qml_args DEPENDENCIES ${_ptyshark_qml_deps})
 
 set_source_files_properties(src/qml/Theme.qml src/qml/LayoutMetrics.qml src/qml/ShortcutRegistry.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+if(PTYSHARK_HAS_PTYVIEW)
+    set(_ptyshark_process_terminal_qml src/qml/panes/ProcessTerminalBody.qml)
+else()
+    set(_ptyshark_process_terminal_qml src/qml/panes/ProcessTerminalBodyFallback.qml)
+    set_source_files_properties(src/qml/panes/ProcessTerminalBodyFallback.qml PROPERTIES
+        QT_RESOURCE_ALIAS src/qml/panes/ProcessTerminalBody.qml
+        QT_QML_SOURCE_TYPENAME ProcessTerminalBody
+    )
+endif()
 qt_add_qml_module(ptyshark_core
     URI Ptyshark
     SOURCES
@@ -418,6 +527,7 @@ qt_add_qml_module(ptyshark_core
         src/models/tui_proto_tree_model.h
         src/services/live_capture_controller.h
         src/services/packet_search_controller.h
+        src/services/run_session_controller.h
         src/services/settings_store.h
         src/services/traffic_telemetry.h
     QML_FILES
@@ -440,6 +550,8 @@ qt_add_qml_module(ptyshark_core
         src/qml/panes/PacketListPane.qml
         src/qml/panes/PacketDetailsPane.qml
         src/qml/panes/PacketBytesPane.qml
+        src/qml/panes/ProcessPane.qml
+        ${_ptyshark_process_terminal_qml}
         src/qml/panes/WorkspaceDock.qml
         src/qml/popups/FieldActionPopup.qml
         src/qml/popups/FileDialogLists.qml
@@ -492,6 +604,20 @@ if(PTYSHARK_EMBED_BUILD_QML_PATHS)
             PTYSHARK_DOCK_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
         )
     endif()
+    if(PTYSHARK_HAS_PTYVIEW)
+        if(qmltui_ptyview_is_imported)
+            if(QmlTuiPtyView_QML_IMPORT_PATH
+               AND NOT QmlTuiPtyView_QML_IMPORT_PATH STREQUAL QmlTui_QML_IMPORT_PATH)
+                target_compile_definitions(ptyshark_core PUBLIC
+                    PTYSHARK_PTYVIEW_QML_IMPORT_PATH="${QmlTuiPtyView_QML_IMPORT_PATH}"
+                )
+            endif()
+        elseif(qmltui_is_imported AND QT_QML_OUTPUT_DIRECTORY)
+            target_compile_definitions(ptyshark_core PUBLIC
+                PTYSHARK_PTYVIEW_QML_IMPORT_PATH="${QT_QML_OUTPUT_DIRECTORY}"
+            )
+        endif()
+    endif()
 endif()
 if(DEFINED QMLTUI_INSTALL_QMLDIR AND QMLTUI_INSTALL_QMLDIR)
     set(_ptyshark_install_qmldir "${QMLTUI_INSTALL_QMLDIR}")
@@ -522,7 +648,7 @@ endif()
 # plugins are loaded dynamically at runtime rather than linked by ptyshark.
 # Add build-order dependencies so targeted builds (`ninja ptyshark`)
 # also build the runtime plugins into ${QT_QML_OUTPUT_DIRECTORY}.
-foreach(_qmltui_plugin IN ITEMS QmlTuiCoreplugin QmlTuiControlsplugin QmlTuiDockplugin)
+foreach(_qmltui_plugin IN ITEMS QmlTuiCoreplugin QmlTuiControlsplugin QmlTuiDockplugin QmlTuiPtyViewplugin)
     if(TARGET ${_qmltui_plugin})
         add_dependencies(ptyshark_core ${_qmltui_plugin})
     endif()
@@ -565,6 +691,15 @@ if(UNIX)
             target_link_options(QmlTuiDockplugin PRIVATE "-Wl,--disable-new-dtags")
         endif()
         set_target_properties(QmlTuiDockplugin PROPERTIES
+            BUILD_RPATH "${_rpath_origin}/../../../run;${_rpath_origin}/../../../lib"
+            INSTALL_RPATH "${_rpath_origin}/${_qml_sub_to_lib};${_rpath_origin}/../../../lib"
+        )
+    endif()
+    if(PTYSHARK_HAS_PTYVIEW AND NOT qmltui_ptyview_is_imported AND TARGET QmlTuiPtyViewplugin)
+        if(NOT APPLE)
+            target_link_options(QmlTuiPtyViewplugin PRIVATE "-Wl,--disable-new-dtags")
+        endif()
+        set_target_properties(QmlTuiPtyViewplugin PROPERTIES
             BUILD_RPATH "${_rpath_origin}/../../../run;${_rpath_origin}/../../../lib"
             INSTALL_RPATH "${_rpath_origin}/${_qml_sub_to_lib};${_rpath_origin}/../../../lib"
         )
@@ -689,6 +824,7 @@ if(NOT qmltui_is_imported)
                 PATTERN "*.dylib"
                 PATTERN "*.dll"
                 PATTERN "Dock" EXCLUDE
+                PATTERN "PtyView" EXCLUDE
         )
     endif()
 endif()
@@ -702,6 +838,27 @@ if(NOT qmltui_dock_is_imported)
     endif()
     if(QT_QML_OUTPUT_DIRECTORY)
         install(DIRECTORY "${QT_QML_OUTPUT_DIRECTORY}/QmlTui/Dock"
+            DESTINATION "${_ptyshark_install_qmldir}/QmlTui"
+            FILES_MATCHING
+                PATTERN "qmldir"
+                PATTERN "*.qml"
+                PATTERN "*.qmltypes"
+                PATTERN "*.so*"
+                PATTERN "*.dylib"
+                PATTERN "*.dll"
+        )
+    endif()
+endif()
+
+if(PTYSHARK_HAS_PTYVIEW AND NOT qmltui_ptyview_is_imported)
+    if(BUILD_SHARED_LIBS AND TARGET QmlTuiPtyView)
+        install(TARGETS QmlTuiPtyView
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        )
+    endif()
+    if(QT_QML_OUTPUT_DIRECTORY)
+        install(DIRECTORY "${QT_QML_OUTPUT_DIRECTORY}/QmlTui/PtyView"
             DESTINATION "${_ptyshark_install_qmldir}/QmlTui"
             FILES_MATCHING
                 PATTERN "qmldir"
@@ -775,8 +932,10 @@ if(ENABLE_PTYSHARK_TESTS)
     add_executable(tst_ptyshark_integration tests/unit/tst_ptyshark_integration.cpp)
     _ptyshark_apply_warnings(tst_ptyshark_integration)
     target_link_libraries(tst_ptyshark_integration PRIVATE ptyshark_core Qt6::Test)
+    add_dependencies(tst_ptyshark_integration ptyshark)
     target_compile_definitions(tst_ptyshark_integration PRIVATE
         PTYSHARK_TEST_CAPTURES_DIR="${PTYSHARK_WIRESHARK_SOURCE_DIR}/test/captures"
+        PTYSHARK_TEST_KEYS_DIR="${PTYSHARK_WIRESHARK_SOURCE_DIR}/test/keys"
     )
     _ptyshark_configure_rpath(tst_ptyshark_integration)
     add_test(NAME tst_ptyshark_integration COMMAND tst_ptyshark_integration)
@@ -859,6 +1018,20 @@ if(ENABLE_PTYSHARK_TESTS)
             MAKE_DIRECTORIES profile
             ENVIRONMENT ${_ptyshark_scenario_environment}
         )
+
+        if(PTYSHARK_HAS_PTYVIEW)
+            qmltui_add_scenario(
+                NAME "ptyshark_run_pane_and_keys" TARGET ptyshark_harness
+                SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/run_pane_and_keys.js"
+                ARGUMENTS
+                    --run --run-no-capture --
+                    /bin/sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_test_child.sh"
+                COLUMNS 120 ROWS 34 LABELS Ptyshark
+                ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/run_pane_and_keys"
+                MAKE_DIRECTORIES profile
+                ENVIRONMENT ${_ptyshark_scenario_environment}
+            )
+        endif()
 
         # Deterministic README demo recording (run via: ctest --test-dir build -L Demo)
         # Writes to the build directory by default so ctest never mutates git-tracked doc/assets/.

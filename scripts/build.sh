@@ -28,6 +28,8 @@ _caller_qt_url="${QMLTUI_GIT_REPOSITORY:-${QMLTUI_GIT_URL:-}}"
 _caller_qt_ref="${QMLTUI_GIT_TAG:-${QMLTUI_GIT_REF:-}}"
 _caller_dock_url="${QMLTUI_DOCK_GIT_REPOSITORY:-${QMLTUI_DOCK_GIT_URL:-}}"
 _caller_dock_ref="${QMLTUI_DOCK_GIT_TAG:-${QMLTUI_DOCK_GIT_REF:-}}"
+_caller_ptyview_url="${QMLTUI_PTYVIEW_GIT_REPOSITORY:-${QMLTUI_PTYVIEW_GIT_URL:-}}"
+_caller_ptyview_ref="${QMLTUI_PTYVIEW_GIT_TAG:-${QMLTUI_PTYVIEW_GIT_REF:-}}"
 
 # shellcheck source=../versions.env
 . "${TUI_DIR}/versions.env"
@@ -38,6 +40,8 @@ QMLTUI_GIT_REPOSITORY="${_caller_qt_url:-${QMLTUI_GIT_URL}}"
 QMLTUI_GIT_TAG="${_caller_qt_ref:-${QMLTUI_GIT_REF}}"
 QMLTUI_DOCK_GIT_REPOSITORY="${_caller_dock_url:-${QMLTUI_DOCK_GIT_URL}}"
 QMLTUI_DOCK_GIT_TAG="${_caller_dock_ref:-${QMLTUI_DOCK_GIT_REF}}"
+QMLTUI_PTYVIEW_GIT_REPOSITORY="${_caller_ptyview_url:-${QMLTUI_PTYVIEW_GIT_URL}}"
+QMLTUI_PTYVIEW_GIT_TAG="${_caller_ptyview_ref:-${QMLTUI_PTYVIEW_GIT_REF}}"
 
 USE_LOCAL_SIBLINGS="${PTYSHARK_USE_LOCAL_SIBLINGS:-1}"
 
@@ -79,6 +83,8 @@ EXTRA_CMAKE_ARGS=(
     "-DQMLTUI_GIT_TAG=${QMLTUI_GIT_TAG}"
     "-DQMLTUI_DOCK_GIT_REPOSITORY=${QMLTUI_DOCK_GIT_REPOSITORY}"
     "-DQMLTUI_DOCK_GIT_TAG=${QMLTUI_DOCK_GIT_TAG}"
+    "-DQMLTUI_PTYVIEW_GIT_REPOSITORY=${QMLTUI_PTYVIEW_GIT_REPOSITORY}"
+    "-DQMLTUI_PTYVIEW_GIT_TAG=${QMLTUI_PTYVIEW_GIT_TAG}"
 )
 
 # If sibling local QmlTui checkouts exist and caller didn't override (and not disabled for release packaging), use them.
@@ -88,6 +94,9 @@ if [[ "${USE_LOCAL_SIBLINGS}" == "1" ]]; then
     fi
     if [[ -z "${QmlTuiDock_DIR:-}" && -d "${TUI_DIR}/../qmltui/dock" ]]; then
         EXTRA_CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QMLTUI_DOCK=${TUI_DIR}/../qmltui/dock")
+    fi
+    if [[ -z "${QmlTuiPtyView_DIR:-}" && -d "${TUI_DIR}/../qmltui/ptyview" ]]; then
+        EXTRA_CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_QMLTUI_PTYVIEW=${TUI_DIR}/../qmltui/ptyview")
     fi
 fi
 

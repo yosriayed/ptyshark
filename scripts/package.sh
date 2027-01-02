@@ -170,7 +170,7 @@ for qml_root in "${QML_IMPORT_DIRS[@]}"; do
     fi
 done
 
-for required_qml in "QmlTui/qmldir" "QmlTui/Controls/qmldir" "QmlTui/Dock/qmldir"; do
+for required_qml in "QmlTui/qmldir" "QmlTui/Controls/qmldir" "QmlTui/Dock/qmldir" "QmlTui/PtyView/qmldir"; do
     if [[ ! -f "${STAGE_DIR}/qml/${required_qml}" ]]; then
         echo "Error: required QML module file missing from staged bundle: ${required_qml}" >&2
         exit 1
@@ -248,6 +248,7 @@ This bundle dynamically links and redistributes libraries from:
 - Qt 6 Core / Qml / Network (LGPL-3.0 / GPL-3.0): https://www.qt.io/
 - QmlTui (MIT / BSD / LGPL): https://github.com/qmltui/qmltui
 - QmlTui.Dock (BSD-3-Clause): https://github.com/qmltui/dock
+- QmlTui.PtyView (BSD-3-Clause) and libvterm (MIT): https://github.com/qmltui/ptyview
 
 Combined distribution is provided under GPL-3.0-or-later (compatible with
 Wireshark's GPL-2.0-or-later and Qt's LGPL-3.0/GPL-3.0). See LICENSE

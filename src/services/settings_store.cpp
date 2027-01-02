@@ -309,6 +309,12 @@ QString SettingsStore::buildPresetLayoutJson(Ptyshark::LayoutPreset preset, bool
     return PacketListLayout::buildPresetLayoutJson(preset, wide, collapsedIds, activeId);
 }
 
+QString SettingsStore::wrapLayoutWithPane(const QString &baseLayoutJson, const QString &paneId, double topRatio,
+                                          const QString &activeId) const
+{
+    return PacketListLayout::wrapLayoutWithPane(baseLayoutJson, paneId, topRatio, activeId);
+}
+
 void SettingsStore::recordRecentFile(const QString &path)
 {
     const QString canonical = PathUtils::cleanAbsolutePath(path);

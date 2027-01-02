@@ -4,10 +4,13 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <optional>
 
+#include "app/cli_options.h"
 #include "app/log_redirection.h"
+#include "services/run_session_controller.h"
 
 class AppContext;
 class CaptureSession;
@@ -39,6 +42,7 @@ struct AppRunHooks {
     std::function<std::optional<LogRedirection::Mode>(const QCommandLineParser &)> logModeOverride;
     std::function<bool(const QCommandLineParser &, const QString &inputFile, QString &errorOut)> validateEarly;
     std::function<bool(const QCommandLineParser &)> deferInitialFilter;
+    std::function<bool(const QCommandLineParser &)> skipRunLiveCapture;
     std::function<std::optional<int>(const QCommandLineParser &, AppContext &, CaptureSession &,
                                      const QString &inputFile, qint64 initMs, qint64 loadMs, const LogRedirection &)>
         afterSessionOpened;
@@ -46,8 +50,6 @@ struct AppRunHooks {
 
 AppPaths resolveAppPaths(const char *argv0);
 void configureBundledDataDir(const QString &appDir);
-void addCommonCliOptions(QCommandLineParser &parser);
-QString requestedLogPath(const QCommandLineParser &parser);
 
 bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &appContext, QString &errorOut);
 int printInterfaceList(AppContext &appContext, const LogRedirection &log);

@@ -77,6 +77,8 @@ public:
     ~FollowStreamModel() override;
 
     void setContextProvider(ContextProvider provider) { contextProvider_ = std::move(provider); }
+    void setTlsKeylogPath(const QString &path);
+    void setWorkerExecutable(const QString &executable);
     void setLiveRefreshDebounce(std::chrono::milliseconds interval);
     bool isLiveRefreshScheduled() const { return liveRefreshTimer_.isActive(); }
 

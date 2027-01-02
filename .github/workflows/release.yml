@@ -75,6 +75,8 @@ jobs:
           QMLTUI_GIT_TAG: ${{ steps.versions.outputs.qmltui_ref }}
           QMLTUI_DOCK_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_dock_url }}
           QMLTUI_DOCK_GIT_TAG: ${{ steps.versions.outputs.qmltui_dock_ref }}
+          QMLTUI_PTYVIEW_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_ptyview_url }}
+          QMLTUI_PTYVIEW_GIT_TAG: ${{ steps.versions.outputs.qmltui_ptyview_ref }}
         run: |
           ./scripts/package.sh \
             "${RUNNER_TEMP}/wireshark" \
@@ -145,6 +147,8 @@ jobs:
           QMLTUI_GIT_TAG: ${{ steps.versions.outputs.qmltui_ref }}
           QMLTUI_DOCK_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_dock_url }}
           QMLTUI_DOCK_GIT_TAG: ${{ steps.versions.outputs.qmltui_dock_ref }}
+          QMLTUI_PTYVIEW_GIT_REPOSITORY: ${{ steps.versions.outputs.qmltui_ptyview_url }}
+          QMLTUI_PTYVIEW_GIT_TAG: ${{ steps.versions.outputs.qmltui_ptyview_ref }}
         run: |
           ./scripts/package.sh \
             "${RUNNER_TEMP}/wireshark" \
@@ -227,6 +231,7 @@ jobs:
           ws_ref_short="${WIRESHARK_GIT_REF:0:12}"
           qmltui_ref_short="${QMLTUI_GIT_REF:0:12}"
           dock_ref_short="${QMLTUI_DOCK_GIT_REF:0:12}"
+          ptyview_ref_short="${QMLTUI_PTYVIEW_GIT_REF:0:12}"
           if [[ "${expected_ws_tag}" == "${expected_ws_ver}" ]]; then
             ws_bullet="\`${expected_ws_ver}\`"
           else
@@ -244,6 +249,7 @@ jobs:
           - **Wireshark:** ${ws_bullet}
           - **QmlTui:** ${qmltui_bullet}
           - **QmlTui.Dock:** \`${dock_ref_short}\`
+          - **QmlTui.PtyView:** \`${ptyview_ref_short}\`
           - **Qt:** \`${QT_CI_VERSION}\`
 
           ---

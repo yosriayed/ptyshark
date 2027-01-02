@@ -57,6 +57,24 @@ bool FollowStreamWorkerClient::hasLiveWorker() const
     return followWorker_ != nullptr && followWorker_->state() != QProcess::NotRunning;
 }
 
+void FollowStreamWorkerClient::setTlsKeylogPath(const QString &path)
+{
+    if (tlsKeylogPath_ == path) {
+        return;
+    }
+    tlsKeylogPath_ = path;
+    stopWorker();
+}
+
+void FollowStreamWorkerClient::setWorkerExecutable(const QString &executable)
+{
+    if (workerExecutable_ == executable) {
+        return;
+    }
+    workerExecutable_ = executable;
+    stopWorker();
+}
+
 void FollowStreamWorkerClient::shutdown()
 {
     stopWorkerInternal(true);
@@ -373,17 +391,21 @@ void FollowStreamWorkerClient::dispatchWorkerCommand(const FollowStreamRequest &
     payload[QStringLiteral("request")] = requestId;
     const QByteArray command = QJsonDocument(payload).toJson(QJsonDocument::Compact) + '\n';
 
+    auto makeInitLine = [&]() -> QByteArray {
+        QJsonObject initObj{
+            {QStringLiteral("action"), QStringLiteral("init")},
+            {QStringLiteral("path"), capturePath},
+            {QStringLiteral("frames"), static_cast<qint64>(req.capture->count)},
+        };
+        if (!tlsKeylogPath_.isEmpty()) {
+            initObj[QStringLiteral("tlsKeylog")] = tlsKeylogPath_;
+        }
+        return QJsonDocument(initObj).toJson(QJsonDocument::Compact) + '\n';
+    };
+
     if (followWorker_) {
         if (followWorker_->state() == QProcess::Starting) {
-            const QByteArray initLine =
-                QJsonDocument(QJsonObject{
-                                  {QStringLiteral("action"), QStringLiteral("init")},
-                                  {QStringLiteral("path"), capturePath},
-                                  {QStringLiteral("frames"), static_cast<qint64>(req.capture->count)},
-                              })
-                    .toJson(QJsonDocument::Compact) +
-                '\n';
-            pendingWorkerCommand_ = initLine + command;
+            pendingWorkerCommand_ = makeInitLine() + command;
             return;
         }
         if (followWorker_->state() == QProcess::Running) {
@@ -402,14 +424,7 @@ void FollowStreamWorkerClient::dispatchWorkerCommand(const FollowStreamRequest &
     followWorker_ = process;
     followWorkerPath_ = capturePath;
 
-    const QByteArray initLine = QJsonDocument(QJsonObject{
-                                                  {QStringLiteral("action"), QStringLiteral("init")},
-                                                  {QStringLiteral("path"), capturePath},
-                                                  {QStringLiteral("frames"), static_cast<qint64>(req.capture->count)},
-                                              })
-                                    .toJson(QJsonDocument::Compact) +
-                                '\n';
-    pendingWorkerCommand_ = initLine + command;
+    pendingWorkerCommand_ = makeInitLine() + command;
 
     auto environment = QProcessEnvironment::systemEnvironment();
     const QStringList keys = environment.keys();
@@ -514,5 +529,6 @@ void FollowStreamWorkerClient::dispatchWorkerCommand(const FollowStreamRequest &
         }
     });
 
-    process->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--follow-worker")});
+    const QString workerExe = workerExecutable_.isEmpty() ? QCoreApplication::applicationFilePath() : workerExecutable_;
+    process->start(workerExe, {QStringLiteral("--follow-worker")});
 }

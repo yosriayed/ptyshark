@@ -134,4 +134,35 @@ TableView {
             }
         }
     }
+
+    Column {
+        id: emptyPidHint
+        objectName: "emptyPidHint"
+        visible: packets.session.runSession.active && packets.session.runSession.processFilterActive && packets.session.totalCount > 0 && packets.session.visibleCount === 0 && packets.height >= 3
+        anchors {
+            left: parent.left
+            right: parent.right
+            leftMargin: 1
+            rightMargin: 1
+        }
+        y: 2
+        spacing: 0
+
+        Text {
+            width: parent.width
+            clip: true
+            text: qsTr("No packets matched PID filter (%1 captured) — press [P] for all traffic").arg(packets.session.totalCount)
+            textFormat: Text.PlainText
+            color: Theme.accentCyan
+        }
+
+        Text {
+            visible: packets.height >= 4
+            width: parent.width
+            clip: true
+            text: qsTr("Short-lived plain TCP/UDP sockets can exit before dumpcap scans /proc")
+            textFormat: Text.PlainText
+            color: Theme.textDim
+        }
+    }
 }

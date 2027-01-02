@@ -91,7 +91,9 @@ jobs:
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
             -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
-            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}" \
+            -DQMLTUI_PTYVIEW_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_ptyview_url }}" \
+            -DQMLTUI_PTYVIEW_GIT_TAG="${{ steps.versions.outputs.qmltui_ptyview_ref }}"
 
       - name: Run Unit, Integration, and Ptyshark CTest suites
         run: |
@@ -135,7 +137,9 @@ jobs:
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
             -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
-            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}" \
+            -DQMLTUI_PTYVIEW_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_ptyview_url }}" \
+            -DQMLTUI_PTYVIEW_GIT_TAG="${{ steps.versions.outputs.qmltui_ptyview_ref }}"
 
       - name: Run Unit, Integration, and Ptyshark CTest suites
         run: |
@@ -260,7 +264,9 @@ jobs:
             -DQMLTUI_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_url }}" \
             -DQMLTUI_GIT_TAG="${{ steps.versions.outputs.qmltui_ref }}" \
             -DQMLTUI_DOCK_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_dock_url }}" \
-            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}"
+            -DQMLTUI_DOCK_GIT_TAG="${{ steps.versions.outputs.qmltui_dock_ref }}" \
+            -DQMLTUI_PTYVIEW_GIT_REPOSITORY="${{ steps.versions.outputs.qmltui_ptyview_url }}" \
+            -DQMLTUI_PTYVIEW_GIT_TAG="${{ steps.versions.outputs.qmltui_ptyview_ref }}"
 
       - name: Run tests and generate coverage report
         run: cmake --build "${RUNNER_TEMP}/build-coverage" --target coverage

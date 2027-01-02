@@ -16,6 +16,7 @@ Item {
     required property FollowStreamModel followModel
     required property FileBrowserModel fileBrowser
     required property PacketSearchController search
+    required property RunSessionController runSession
     required property bool fits
     required property bool anyModalOpen
 
@@ -39,6 +40,8 @@ Item {
             interfacePicker.openPicker();
         } else if (actionId === "restartCapture") {
             root.liveCapture.restartCapture();
+        } else if (actionId === "rerun") {
+            root.runSession.rerun();
         }
     }
 
@@ -182,6 +185,7 @@ Item {
         session: root.session
         fileBrowser: root.fileBrowser
         settings: root.settings
+        runSession: root.runSession
         onFileSaved: path => {
             const nextAction = root.pendingGuardedAction;
             const nextLabel = root.pendingGuardedLabel;

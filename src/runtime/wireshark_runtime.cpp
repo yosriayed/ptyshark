@@ -9,6 +9,7 @@
 #include <app/application_flavor.h>
 #include <epan/color_filters.h>
 #include <epan/epan.h>
+#include <epan/prefs-int.h>
 #include <epan/prefs.h>
 #include <epan/proto.h>
 #include <epan/timestamp.h>
@@ -72,6 +73,26 @@ bool WiresharkRuntime::initialize(const char *executable, QString &errorOut,
 
     epan_load_settings();
     prefs_apply_all();
+
+    auto readKeylogPref = [](const char *moduleName) -> QString {
+        module_t *mod = prefs_find_module(moduleName);
+        if (!mod) {
+            return QString();
+        }
+        pref_t *pref = prefs_find_preference(mod, "keylog_file");
+        if (!pref) {
+            return QString();
+        }
+        const int type = prefs_get_type(pref);
+        if (type != PREF_OPEN_FILENAME && type != PREF_SAVE_FILENAME && type != PREF_STRING) {
+            return QString();
+        }
+        const char *val = prefs_get_string_value(pref, pref_current);
+        return val ? QString::fromUtf8(val) : QString();
+    };
+    initialTlsKeylogFile_ = readKeylogPref("tls");
+    activeTlsKeylogFile_ = initialTlsKeylogFile_;
+
     recent_init();
     recent.packet_list_colorize = enableColorFilters;
     recent.aggregation_view = false;
@@ -107,4 +128,48 @@ WiresharkRuntime::~WiresharkRuntime()
     wtap_cleanup();
     free_progdirs();
     initialized_ = false;
+}
+
+bool WiresharkRuntime::setPrefKeylog(const char *moduleName, const QString &path, QString &errorOut)
+{
+    if (!initialized_) {
+        errorOut = QStringLiteral("Wireshark runtime is not initialized");
+        return false;
+    }
+    if (!prefs_find_module(moduleName)) {
+        return true;
+    }
+    QByteArray arg = QByteArray(moduleName) + ".keylog_file:" + path.toUtf8();
+    char *err = nullptr;
+    const prefs_set_pref_e res = prefs_set_pref(arg.data(), &err);
+    if (res != PREFS_SET_OK) {
+        errorOut = err ? QString::fromUtf8(err)
+                       : QStringLiteral("Failed to configure %1.keylog_file").arg(QString::fromLatin1(moduleName));
+        g_free(err);
+        return false;
+    }
+    g_free(err);
+    return true;
+}
+
+bool WiresharkRuntime::applyTlsKeylogFile(const QString &path, QString &errorOut)
+{
+    errorOut.clear();
+    if (!setPrefKeylog("tls", path, errorOut)) {
+        return false;
+    }
+    prefs_apply_all();
+    activeTlsKeylogFile_ = path;
+    return true;
+}
+
+void WiresharkRuntime::restoreDefaultTlsKeylog()
+{
+    if (!initialized_) {
+        return;
+    }
+    QString ignored;
+    (void)setPrefKeylog("tls", initialTlsKeylogFile_, ignored);
+    prefs_apply_all();
+    activeTlsKeylogFile_ = initialTlsKeylogFile_;
 }

@@ -19,10 +19,12 @@ Terminal {
     readonly property LiveCaptureController liveCapture: root.session.liveCapture
     readonly property FileBrowserModel fileBrowser: root.app.fileBrowser
     readonly property PacketSearchController search: root.session.search
+    readonly property RunSessionController runSession: root.session.runSession
 
     readonly property bool fits: width >= LayoutMetrics.minTerminalWidth && height >= LayoutMetrics.minTerminalHeight
     readonly property bool anyModalOpen: root.activeModalCount > 0
     readonly property bool anyTextBarActive: filterBar.isFilterActive || findBar.isInputActive || gotoBar.isInputActive
+    readonly property bool ptyInputCaptured: workspaceDock.ptyFocused && workspaceDock.ptyRunning
 
     property bool terminalColorsQueried: false
 
@@ -222,6 +224,22 @@ Terminal {
         case "togglePane3":
             workspaceDock.togglePane(3);
             return true;
+        case "togglePane4":
+            workspaceDock.togglePane(4);
+            return true;
+        case "rerunCommand":
+            if (root.runSession.canRerun) {
+                overlays.requestGuardedAction("rerun", qsTr("re-running command"));
+            }
+            return true;
+        case "toggleProcessFilter":
+            if (root.runSession.active) {
+                root.runSession.toggleProcessFilter();
+            }
+            return true;
+        case "unfocusProcess":
+            workspaceDock.focusPacketsPane();
+            return true;
         case "focusNextPane":
             if (!root.anyModalOpen) {
                 workspaceDock.cycleFocus(false);
@@ -281,7 +299,16 @@ Terminal {
         if (event.key === Qt.Key_0 && alt && !ctrl && !textActive) {
             return "resetLayout";
         }
+        if (event.key === Qt.Key_4 && alt && !ctrl && !textActive && workspaceDock.hasProcessPane) {
+            return "togglePane4";
+        }
         if (alt) {
+            return "";
+        }
+        if (event.key === Qt.Key_Backslash && ctrl && workspaceDock.ptyFocused) {
+            return "unfocusProcess";
+        }
+        if (root.ptyInputCaptured) {
             return "";
         }
         if (event.key === Qt.Key_F && ctrl && !filterBar.isFilterActive) {
@@ -292,6 +319,15 @@ Terminal {
         }
         if (textActive) {
             return "";
+        }
+        if (event.key === Qt.Key_4 && !ctrl && workspaceDock.hasProcessPane) {
+            return "togglePane4";
+        }
+        if (event.key === Qt.Key_R && !ctrl && root.runSession.canRerun) {
+            return "rerunCommand";
+        }
+        if (event.key === Qt.Key_P && !ctrl && root.runSession.active && root.runSession.childPid > 0) {
+            return "toggleProcessFilter";
         }
         if (event.key === Qt.Key_O && ctrl) {
             return "openFile";
@@ -379,11 +415,17 @@ Terminal {
 
     Component.onCompleted: {
         workspaceDock.restoreSavedLayout();
+        if (root.runSession.usesEmbeddedPane) {
+            workspaceDock.ensureProcessPaneDocked();
+        }
         Qt.callLater(() => {
             workspaceDock.workspaceReady = true;
             root.ensureTerminalColorsQueried();
             overlays.syncViewportGuard();
             overlays.openInitialPickerIfRequested();
+            if (root.runSession.usesEmbeddedPane) {
+                root.runSession.beginRun();
+            }
             if (root.fits && !root.anyModalOpen) {
                 root.ensurePaneFocus();
             }
@@ -450,6 +492,7 @@ Terminal {
         followModel: root.followModel
         fileBrowser: root.fileBrowser
         search: root.search
+        runSession: root.runSession
         fits: root.fits
         anyModalOpen: root.anyModalOpen
 
@@ -490,6 +533,7 @@ Terminal {
                 liveCapture: root.liveCapture
                 telemetry: root.telemetry
                 packetBytes: root.packetBytes
+                runSession: root.runSession
             }
 
             FilterBar {
@@ -569,6 +613,8 @@ Terminal {
                 settings: root.settings
                 liveCapture: root.liveCapture
                 packetBytes: root.packetBytes
+                runSession: root.runSession
+                ansiPalette: root.capabilities.ansiPalette
                 noMouse: root.app.noMouse
                 wideLayout: cockpit.wideLayout
                 shortcutsEnabled: root.fits && !root.anyTextBarActive && !root.anyModalOpen && !root.session.progressActive
@@ -576,6 +622,7 @@ Terminal {
                 onFieldActionRequested: (label, filterExpr, value) => {
                     overlays.openFieldAction(label, filterExpr, value);
                 }
+                onRerunRequested: root.executeCommand("rerunCommand")
             }
 
             StatusBar {
@@ -674,6 +721,7 @@ Terminal {
             bottom: parent.bottom
         }
         liveCapture: root.liveCapture
+        runSession: root.runSession
         activePaneId: workspaceDock.focusedPaneId
         dataSourceCount: root.packetBytes.dataSourceCount
         selectedStream: root.session.selectedStream
@@ -684,6 +732,7 @@ Terminal {
         isFindActive: findBar.isInputActive
         isGoToActive: gotoBar.isInputActive
         isResizeModeActive: workspaceDock.resizeMode
+        isPtyInputCaptured: root.ptyInputCaptured
         isZoomed: workspaceDock.isZoomed
         following: workspaceDock.following
         modalActive: root.anyModalOpen

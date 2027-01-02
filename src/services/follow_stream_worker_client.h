@@ -26,6 +26,9 @@ public:
     ~FollowStreamWorkerClient() override;
 
     void setDiscovery(const StreamDiscovery *discovery) { discovery_ = discovery; }
+    void setTlsKeylogPath(const QString &path);
+    QString tlsKeylogPath() const { return tlsKeylogPath_; }
+    void setWorkerExecutable(const QString &executable);
 
     bool followLoading() const { return activeKind_ == ActiveRequestKind::FollowInitial; }
     bool exporting() const { return activeKind_ == ActiveRequestKind::Export; }
@@ -69,6 +72,8 @@ private:
     QTimer followWorkerIdleTimer_;
     std::chrono::milliseconds idleWorkerTimeout_ = FollowProtocol::kDefaultIdleWorkerTimeout;
     QString followWorkerPath_;
+    QString tlsKeylogPath_;
+    QString workerExecutable_;
     QByteArray pendingWorkerCommand_;
     QByteArray followWorkerOutput_;
     QByteArray followWorkerError_;

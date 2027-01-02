@@ -19,6 +19,14 @@ public:
                     const std::function<void(const QString &)> &onWarning = {}, bool enableColorFilters = true);
     bool isInitialized() const { return initialized_; }
 
+    bool applyTlsKeylogFile(const QString &path, QString &errorOut);
+    void restoreDefaultTlsKeylog();
+    QString currentTlsKeylogFile() const { return activeTlsKeylogFile_; }
+
 private:
+    bool setPrefKeylog(const char *moduleName, const QString &path, QString &errorOut);
+
     bool initialized_ = false;
+    QString initialTlsKeylogFile_;
+    QString activeTlsKeylogFile_;
 };

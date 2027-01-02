@@ -117,6 +117,24 @@ enum class SaveScope : uint8_t {
 };
 Q_ENUM_NS(SaveScope)
 
+enum class RunMode : uint8_t {
+    None = 0,
+    Command = 1,
+    CommandWait = 2,
+    Shell = 3,
+};
+Q_ENUM_NS(RunMode)
+
+enum class RunState : uint8_t {
+    Idle = 0,
+    WaitingForCapture = 1,
+    Running = 2,
+    Draining = 3,
+    Exited = 4,
+    Failed = 5,
+};
+Q_ENUM_NS(RunState)
+
 constexpr int kColorModeCount = 5;
 constexpr int kThemeCount = 3;
 constexpr int kLayoutPresetCount = 5;

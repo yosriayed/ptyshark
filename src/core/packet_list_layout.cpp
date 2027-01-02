@@ -142,4 +142,39 @@ QString buildPresetLayoutJson(Ptyshark::LayoutPreset preset, bool wide, const QS
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
+QString wrapLayoutWithPane(const QString &baseLayoutJson, const QString &paneId, double topRatio,
+                           const QString &activeId)
+{
+    if (paneId.isEmpty()) {
+        return baseLayoutJson;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(baseLayoutJson.toUtf8());
+    if (!doc.isObject()) {
+        return baseLayoutJson;
+    }
+    QJsonObject obj = doc.object();
+    const QJsonValue baseRootVal = obj.value(QStringLiteral("root"));
+    if (!baseRootVal.isObject()) {
+        return baseLayoutJson;
+    }
+    const QJsonObject extraLeaf{
+        {QStringLiteral("type"), QStringLiteral("leaf")},
+        {QStringLiteral("panes"), QJsonArray{paneId}},
+        {QStringLiteral("currentPaneId"), paneId},
+        {QStringLiteral("tabBarPolicy"), QStringLiteral("auto")},
+        {QStringLiteral("collapsed"), false},
+    };
+    const double clampedRatio = std::clamp(topRatio, 0.25, 0.85);
+    const QJsonObject wrappedRoot{
+        {QStringLiteral("type"), QStringLiteral("split")}, {QStringLiteral("orientation"), QStringLiteral("vertical")},
+        {QStringLiteral("ratio"), clampedRatio},           {QStringLiteral("ratioUserSet"), true},
+        {QStringLiteral("first"), baseRootVal.toObject()}, {QStringLiteral("second"), extraLeaf},
+    };
+    obj[QStringLiteral("root")] = wrappedRoot;
+    if (!activeId.isEmpty()) {
+        obj[QStringLiteral("activePaneId")] = activeId;
+    }
+    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+
 } // namespace PacketListLayout

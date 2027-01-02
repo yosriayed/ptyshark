@@ -212,6 +212,7 @@ int runFollowWorker(const char *executable)
 
     qint64 initialFrames = 0;
     const QString sourcePath = initObj.value(QStringLiteral("path")).toString();
+    const QString tlsKeylogPath = initObj.value(QStringLiteral("tlsKeylog")).toString();
     if (!extractExactInt64(initObj, QLatin1StringView("frames"), initialFrames) || initialFrames <= 0 ||
         initialFrames > UINT32_MAX || sourcePath.isEmpty()) {
         std::fprintf(stderr, "Invalid stream source\n");
@@ -223,6 +224,12 @@ int runFollowWorker(const char *executable)
     if (!runtime.initialize(executable, initError, {}, false)) {
         std::fprintf(stderr, "%s\n", qPrintable(initError));
         return 1;
+    }
+    if (!tlsKeylogPath.isEmpty()) {
+        QString keylogErr;
+        if (!runtime.applyTlsKeylogFile(tlsKeylogPath, keylogErr) && !keylogErr.isEmpty()) {
+            std::fprintf(stderr, "Warning: %s\n", qPrintable(keylogErr));
+        }
     }
 
     capture_file cf = {};

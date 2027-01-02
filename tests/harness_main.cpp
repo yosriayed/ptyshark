@@ -27,6 +27,8 @@ int main(int argc, char **argv)
                          QStringLiteral("Exercise filtering and repeated close/reopen before inspecting")});
         addHiddenOption({QStringLiteral("benchmark"),
                          QStringLiteral("Measure cached model reads and navigation (with --inspect)")});
+        addHiddenOption({QStringLiteral("run-no-capture"),
+                         QStringLiteral("Skip dumpcap live capture in --run/--shell (for unprivileged UI tests)")});
     };
 
     hooks.logModeOverride = [](const QCommandLineParser &parser) -> std::optional<LogRedirection::Mode> {
@@ -52,6 +54,10 @@ int main(int argc, char **argv)
 
     hooks.deferInitialFilter = [](const QCommandLineParser &parser) -> bool {
         return parser.isSet(QStringLiteral("exercise"));
+    };
+
+    hooks.skipRunLiveCapture = [](const QCommandLineParser &parser) -> bool {
+        return parser.isSet(QStringLiteral("run-no-capture"));
     };
 
     hooks.afterSessionOpened = [](const QCommandLineParser &parser, AppContext &appContext, CaptureSession &session,

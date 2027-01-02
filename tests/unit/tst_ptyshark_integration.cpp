@@ -14,6 +14,7 @@
 
 #include "app/app_context.h"
 #include "core/capture_session.h"
+#include "services/tls_keylog_session.h"
 #include "file.h"
 #include <epan/column.h>
 #include <epan/prefs.h>
@@ -29,6 +30,11 @@ namespace
 QString capturePath(const QString &name)
 {
     return QDir(QStringLiteral(PTYSHARK_TEST_CAPTURES_DIR)).filePath(name);
+}
+
+QString keyPath(const QString &name)
+{
+    return QDir(QStringLiteral(PTYSHARK_TEST_KEYS_DIR)).filePath(name);
 }
 
 } // namespace
@@ -1118,6 +1124,190 @@ private slots:
 
         session_->resetSort();
         session_->close();
+    }
+
+    void testEphemeralTlsKeylogFollowWorkerAndDsbSave()
+    {
+        const QString cap = capturePath(QStringLiteral("http2-data-reassembly.pcap"));
+        const QString keysSrc = keyPath(QStringLiteral("http2-data-reassembly.keys"));
+        if (!QFileInfo::exists(cap) || !QFileInfo::exists(keysSrc)) {
+            QSKIP("http2-data-reassembly capture or keys not present in Wireshark test suite");
+        }
+
+        const auto restoreKeylog = qScopeGuard([this] {
+            app_->restoreDefaultTlsKeylog();
+            session_->close();
+        });
+
+        // 1. Without a keylog, HTTP/2 inside TLS cannot be decrypted.
+        app_->restoreDefaultTlsKeylog();
+        QVERIFY(session_->open(cap));
+        QVERIFY(session_->applyFilter(QStringLiteral("http2")));
+        QCOMPARE(session_->visibleCount(), 0);
+        QCOMPARE(session_->tlsSecretCount(), 0);
+        QVERIFY(!session_->hasTlsSecrets());
+        session_->close();
+
+        // 2. Apply an ephemeral keylog via AppContext (in-memory preference only).
+        TlsKeylogSession keylog;
+        QString keyErr;
+        QVERIFY2(keylog.start(keyErr), qPrintable(keyErr));
+        {
+            QFile src(keysSrc);
+            QVERIFY(src.open(QIODevice::ReadOnly));
+            const QByteArray keyBytes = src.readAll();
+            QVERIFY(!keyBytes.isEmpty());
+            QFile dst(keylog.filePath());
+            QVERIFY(dst.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(dst.write(keyBytes + "\n"), keyBytes.size() + 1);
+            dst.close();
+        }
+        keylog.refresh();
+        QVERIFY(keylog.keyCount() >= 1);
+
+        QVERIFY2(app_->applySessionTlsKeylog(keylog.filePath(), keyErr), qPrintable(keyErr));
+        QCOMPARE(app_->activeTlsKeylogPath(), keylog.filePath());
+
+        QVERIFY(session_->open(cap));
+        QVERIFY(session_->applyFilter(QStringLiteral("http2")));
+        const int decryptedHttp2Count = session_->visibleCount();
+        QVERIFY2(decryptedHttp2Count > 0, "Expected decrypted HTTP/2 frames with ephemeral tls.keylog_file");
+        QVERIFY(session_->tlsSecretCount() > 0);
+        QVERIFY(session_->hasTlsSecrets());
+
+        // 3. Out-of-process --follow-worker receives tlsKeylog over stdin JSON init
+        //    and returns decrypted TLS/HTTP2 stream output.
+        session_->selectRow(0);
+        FollowStreamModel *followModel = session_->followStream();
+#ifdef _WIN32
+        const QString workerBin = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ptyshark.exe"));
+#else
+        const QString workerBin = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ptyshark"));
+#endif
+        QVERIFY2(QFileInfo::exists(workerBin), qPrintable(workerBin));
+        followModel->setWorkerExecutable(workerBin);
+        QSignalSpy streamSpy(followModel, &FollowStreamModel::streamUpdated);
+        followModel->openForCurrentPacket();
+        QTRY_VERIFY_WITH_TIMEOUT(streamSpy.size() >= 1 && !followModel->loading(), 10000);
+        QVERIFY2(followModel->valid(), qPrintable(followModel->errorMessage()));
+        QVERIFY(followModel->totalBytes() > 0);
+        followModel->close();
+
+        // 4. Embedding TLS DSB into .pcap must be rejected with a clear error.
+        QTemporaryDir outDir;
+        QVERIFY(outDir.isValid());
+        const QString badPcapPath = outDir.filePath(QStringLiteral("bad-dsb.pcap"));
+        const SaveCaptureResult badRes =
+            session_->saveCapture(badPcapPath, Ptyshark::SaveScope::AllPackets, true, true);
+        QVERIFY(!badRes.ok);
+        QVERIFY(badRes.error.contains(QStringLiteral(".pcapng")));
+
+        // 5. Export Displayed (tls filter preserves handshake + encrypted HTTP/2 records) with DSB
+        //    into .pcapng, then save All with DSB into .pcapng.
+        QVERIFY(session_->applyFilter(QStringLiteral("tls")));
+        QVERIFY(session_->visibleCount() > 0);
+        const QString displayedDsbPath = outDir.filePath(QStringLiteral("displayed-dsb.pcapng"));
+        const SaveCaptureResult dispRes =
+            session_->saveCapture(displayedDsbPath, Ptyshark::SaveScope::DisplayedPackets, true, true);
+        QVERIFY2(dispRes.ok, qPrintable(dispRes.error));
+        QVERIFY(dispRes.message.contains(QStringLiteral("TLS DSB")));
+
+        const QString allDsbPath = outDir.filePath(QStringLiteral("all-dsb.pcapng"));
+        const SaveCaptureResult allRes = session_->saveCapture(allDsbPath, Ptyshark::SaveScope::AllPackets, true, true);
+        QVERIFY2(allRes.ok, qPrintable(allRes.error));
+        QVERIFY(allRes.message.contains(QStringLiteral("TLS DSB")));
+
+        // 6. Remove the ephemeral keylog file and clear tls.keylog_file pref;
+        //    reopening both DSB-embedded .pcapng files must STILL decrypt HTTP/2!
+        session_->close();
+        app_->restoreDefaultTlsKeylog();
+        keylog.cleanup();
+        QVERIFY(!QFileInfo::exists(keylog.filePath()));
+
+        QVERIFY(session_->open(allDsbPath));
+        QVERIFY(session_->applyFilter(QStringLiteral("http2")));
+        QCOMPARE(session_->visibleCount(), decryptedHttp2Count);
+        session_->close();
+
+        QVERIFY(session_->open(displayedDsbPath));
+        QVERIFY(session_->applyFilter(QStringLiteral("http2")));
+        QVERIFY2(session_->visibleCount() > 0, "Expected displayed DSB export to remain self-decrypting");
+        session_->close();
+    }
+
+    void testTlsStreamCorrelatorMatchesClientRandomDespitePidFilter()
+    {
+        const QString cap = capturePath(QStringLiteral("http2-data-reassembly.pcap"));
+        const QString keysSrc = keyPath(QStringLiteral("http2-data-reassembly.keys"));
+        if (!QFileInfo::exists(cap) || !QFileInfo::exists(keysSrc)) {
+            QSKIP("http2-data-reassembly capture or keys not present in Wireshark test suite");
+        }
+
+        TlsKeylogSession keylog;
+        QString keyErr;
+        QVERIFY2(keylog.start(keyErr), qPrintable(keyErr));
+        {
+            QFile src(keysSrc);
+            QVERIFY(src.open(QIODevice::ReadOnly));
+            QFile dst(keylog.filePath());
+            QVERIFY(dst.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            const QByteArray bytes = src.readAll();
+            QCOMPARE(dst.write(bytes + "\n"), bytes.size() + 1);
+            dst.close();
+        }
+        keylog.refresh();
+        const QStringList randoms = keylog.clientRandoms();
+        QVERIFY(!randoms.isEmpty());
+
+        TlsStreamCorrelator *correlator = session_->tlsStreamCorrelator();
+        QVERIFY(correlator != nullptr);
+        const auto cleanup = qScopeGuard([this, correlator, &keylog] {
+            correlator->setEnabled(false);
+            correlator->reset();
+            app_->restoreDefaultTlsKeylog();
+            session_->close();
+            keylog.cleanup();
+        });
+
+        QVERIFY(correlator->setEnabled(true));
+
+        // Case A: Packets arrive BEFORE SSLKEYLOGFILE randoms are polled (race where ClientHello
+        // is dissected first). Correlator observes the handshake random, then matches immediately
+        // once setTargetClientRandoms() delivers the keylog entry.
+        correlator->reset();
+        correlator->setTargetClientRandoms({});
+        QVERIFY(session_->open(cap));
+        QVERIFY(correlator->observedRandomCount() >= 1);
+        QVERIFY(correlator->matchedTcpStreams().isEmpty());
+
+        QSignalSpy matchSpy(correlator, &TlsStreamCorrelator::matchedStreamsChanged);
+        correlator->setTargetClientRandoms(randoms);
+        QTRY_VERIFY(matchSpy.size() >= 1);
+        QCOMPARE(correlator->matchedTcpStreams(), QVector<quint32>({0}));
+        QVERIFY(correlator->matchedUdpStreams().isEmpty());
+        session_->close();
+
+        // Case B: An unmatched PID filter hides all packets (simulating dumpcap missing a short-lived
+        // socket in /proc). The frame tap must STILL observe ClientHello and correlate tcp.stream 0,
+        // restoring the full decrypted TLS/HTTP2 stream when folded into the PID filter.
+        QVERIFY2(app_->applySessionTlsKeylog(keylog.filePath(), keyErr), qPrintable(keyErr));
+        correlator->reset();
+        correlator->setTargetClientRandoms(randoms);
+        matchSpy.clear();
+
+        const QString pidOnlyFilter = RunSessionController::buildProcessFilterClause(99999999);
+        QVERIFY(session_->applyFilter(pidOnlyFilter));
+        QVERIFY(session_->open(cap));
+        QVERIFY(session_->totalCount() > 0);
+        QCOMPARE(session_->visibleCount(), 0);
+        QTRY_VERIFY(matchSpy.size() >= 1);
+        QCOMPARE(correlator->matchedTcpStreams(), QVector<quint32>({0}));
+
+        const QString correlatedFilter = RunSessionController::buildProcessFilterClause(
+            {99999999}, correlator->matchedTcpStreams(), correlator->matchedUdpStreams());
+        QVERIFY(session_->applyFilter(correlatedFilter));
+        QVERIFY2(session_->visibleCount() > 0, "Correlated tcp.stream clause should reveal all TLS stream packets");
+        QCOMPARE(session_->visibleCount(), session_->totalCount());
     }
 };
 

@@ -63,6 +63,8 @@ public:
     Q_INVOKABLE void resetLayout();
     Q_INVOKABLE QString buildPresetLayoutJson(Ptyshark::LayoutPreset preset, bool wide, const QStringList &collapsedIds,
                                               const QString &activeId) const;
+    Q_INVOKABLE QString wrapLayoutWithPane(const QString &baseLayoutJson, const QString &paneId, double topRatio = 0.68,
+                                           const QString &activeId = QString()) const;
 
     QStringList recentFiles() const { return recentFiles_; }
     Q_INVOKABLE void recordRecentFile(const QString &path);

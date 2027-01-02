@@ -5,6 +5,8 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <cstdint>
 #include <variant>
@@ -12,6 +14,14 @@
 #include <capture/capture_session.h>
 #include <ui/capture.h>
 #include <ui/capture_opts.h>
+
+struct LiveCaptureStartOptions {
+    QStringList interfaces;
+    QString captureFilter;
+    int maxPackets = 0;
+    QString writeFile;
+    bool recordProcessInfo = false;
+};
 
 class InterfaceListModel;
 class TrafficTelemetry;
@@ -51,6 +61,7 @@ class LiveCaptureController : public QObject
     Q_PROPERTY(QString captureInterface READ captureInterface NOTIFY captureInterfaceChanged FINAL)
     Q_PROPERTY(QString writeFile READ writeFile NOTIFY writeFileChanged FINAL)
     Q_PROPERTY(bool hasWriteFile READ hasWriteFile NOTIFY writeFileChanged FINAL)
+    Q_PROPERTY(bool recordingProcessInfo READ isRecordingProcessInfo NOTIFY capturingChanged FINAL)
 
 public:
     explicit LiveCaptureController(QObject *parent = nullptr);
@@ -68,6 +79,7 @@ public:
     QString captureInterface() const { return captureInterface_; }
     QString writeFile() const { return writeFile_; }
     bool hasWriteFile() const { return !writeFile_.isEmpty(); }
+    bool isRecordingProcessInfo() const { return recordProcessInfo_; }
 
     void clearInterfaceState();
     void queueClose();
@@ -75,9 +87,12 @@ public:
     void notifyNotBusy();
     void resetAfterClose();
 
+    bool startCaptureWithOptions(const LiveCaptureStartOptions &options);
     Q_INVOKABLE bool startCapture(const QString &iface = QString(), const QString &cfilter = QString(),
                                   int maxPackets = 0, const QString &writeFile = QString());
     Q_INVOKABLE void stopCapture();
+    void stopCaptureAfterDrain(int drainMs = 400);
+    void cancelPendingDrain();
     Q_INVOKABLE void stopForGuardedAction(const QString &actionId);
     Q_INVOKABLE void toggleCapture();
     Q_INVOKABLE void restartCapture();
@@ -87,6 +102,8 @@ signals:
     void captureInterfaceChanged();
     void writeFileChanged();
     void captureStarted();
+    void captureUpdateStarted();
+    void captureFailed(const QString &reason);
     void interfacePickerRequested();
     void guardedStopFinished(const QString &actionId);
     void guardedStopCancelled(const QString &actionId);
@@ -99,10 +116,7 @@ private:
         QString path;
     };
     struct PendingStart {
-        QString iface;
-        QString cfilter;
-        int maxPackets = 0;
-        QString writeFile;
+        LiveCaptureStartOptions options;
     };
     struct PendingGuarded {
         QString actionId;
@@ -128,8 +142,11 @@ private:
     PendingAction pendingAction_;
 
     QString captureInterface_;
+    QStringList captureInterfaces_;
     QString captureFilter_;
     int maxPackets_ = 0;
     QString writeFile_;
+    bool recordProcessInfo_ = false;
+    QTimer drainStopTimer_;
     quint64 captureStatusSerial_ = 0;
 };

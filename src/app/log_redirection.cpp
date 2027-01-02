@@ -239,11 +239,33 @@ int LogRedirection::reportStartupError(int exitCode, const QString &message) con
 {
     if (!message.isEmpty()) {
         std::fprintf(stderr, "%s\n", qPrintable(message));
-        if (savedStderrFd_ >= 0) {
+        if (savedStderrFd_ >= 0 && !suspended_) {
             const QByteArray bytes = message.toLocal8Bit() + "\n";
             const auto written = ws_write(savedStderrFd_, bytes.constData(), static_cast<ws_file_size_t>(bytes.size()));
             Q_UNUSED(written);
         }
     }
     return exitCode;
+}
+
+void LogRedirection::suspendForForegroundChild()
+{
+    if (suspended_ || savedStderrFd_ < 0 || stderrFd_ < 0) {
+        return;
+    }
+    std::fflush(stderr);
+    if (wsDup2(savedStderrFd_, stderrFd_) >= 0) {
+        suspended_ = true;
+    }
+}
+
+void LogRedirection::resumeAfterForegroundChild()
+{
+    if (!suspended_ || !logFp_ || stderrFd_ < 0) {
+        return;
+    }
+    std::fflush(stderr);
+    if (wsDup2(ws_fileno(logFp_), stderrFd_) >= 0) {
+        suspended_ = false;
+    }
 }

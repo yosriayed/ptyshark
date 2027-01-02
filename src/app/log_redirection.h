@@ -25,6 +25,8 @@ public:
     LogRedirection &operator=(LogRedirection &&) = delete;
 
     bool setup(const QString &requestedLogPath, Mode mode, QString &resolvedLogPathOut, QString &errorOut);
+    void suspendForForegroundChild();
+    void resumeAfterForegroundChild();
 
     int reportStartupError(int exitCode, const QString &message) const;
 
@@ -32,5 +34,6 @@ private:
     int stderrFd_ = -1;
     int savedStderrFd_ = -1;
     FILE *logFp_ = nullptr;
+    bool suspended_ = false;
     std::unique_ptr<qmltui::QtMessageRouting> routing_;
 };

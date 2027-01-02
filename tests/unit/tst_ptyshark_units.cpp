@@ -14,6 +14,7 @@
 #include <QmlTui/Core/Primitives/TextGridBuffer.h>
 
 #include "app/app_context.h"
+#include "app/cli_options.h"
 #include "app/version_info.h"
 #include "core/packet_list_layout.h"
 #include "core/path_utils.h"
@@ -25,7 +26,9 @@
 #include "models/tui_packet_colorizer.h"
 #include "services/live_capture_controller.h"
 #include "services/packet_search_controller.h"
+#include "services/run_session_controller.h"
 #include "services/settings_store.h"
+#include "services/tls_keylog_session.h"
 #include "services/traffic_telemetry.h"
 #include "views/activity_sparkline.h"
 #include "views/dim_scrim.h"
@@ -1149,6 +1152,288 @@ private slots:
 
         QVERIFY(!ctrl.goToFrameText(QStringLiteral("-5")));
         QCOMPARE(host.lastReport, QStringLiteral("Invalid frame number: -5"));
+    }
+
+    void testCliSplitAndRunConfigValidation()
+    {
+        const auto split = PtysharkApp::splitCliArguments(
+            {QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("-Y"), QStringLiteral("http2"),
+             QStringLiteral("--"), QStringLiteral("curl"), QStringLiteral("-v"), QStringLiteral("-r"),
+             QStringLiteral("0-10"), QStringLiteral("https://example.com")});
+        QVERIFY(split.hasDoubleDash);
+        QCOMPARE(split.ptysharkArgs, QStringList({QStringLiteral("ptyshark"), QStringLiteral("--run"),
+                                                  QStringLiteral("-Y"), QStringLiteral("http2")}));
+        QCOMPARE(split.commandArgs, QStringList({QStringLiteral("curl"), QStringLiteral("-v"), QStringLiteral("-r"),
+                                                 QStringLiteral("0-10"), QStringLiteral("https://example.com")}));
+
+        auto parseAndValidate = [](const QStringList &rawArgs, bool ptyAvail, bool skipCap, RunSessionConfig &cfg,
+                                   QString &inFile, QString &err) -> bool {
+            const auto sp = PtysharkApp::splitCliArguments(rawArgs);
+            QCommandLineParser parser;
+            PtysharkApp::addCommonCliOptions(parser);
+            if (!parser.parse(sp.ptysharkArgs)) {
+                err = parser.errorText();
+                return false;
+            }
+            return PtysharkApp::validateAndBuildRunConfig(parser, sp, ptyAvail, skipCap, cfg, inFile, err);
+        };
+
+        RunSessionConfig cfg;
+        QString inFile;
+        QString err;
+
+        // --run with PtyView available -> Command mode
+        QVERIFY2(parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("-Y"),
+                                   QStringLiteral("http2"), QStringLiteral("--"), QStringLiteral("curl"),
+                                   QStringLiteral("-v"), QStringLiteral("https://example.com")},
+                                  true, false, cfg, inFile, err),
+                 qPrintable(err));
+        QCOMPARE(cfg.mode, Ptyshark::RunMode::Command);
+        QCOMPARE(cfg.program, QStringLiteral("curl"));
+        QCOMPARE(cfg.arguments, QStringList({QStringLiteral("-v"), QStringLiteral("https://example.com")}));
+        QCOMPARE(cfg.userDisplayFilter, QStringLiteral("http2"));
+        QVERIFY(cfg.decryptEnabled);
+        QVERIFY(cfg.processFilterEnabled);
+        QVERIFY(!cfg.embedSecretsDefault);
+
+        // --run when PtyView unavailable -> falls back automatically to CommandWait
+        QVERIFY2(parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("--"),
+                                   QStringLiteral("curl"), QStringLiteral("https://example.com")},
+                                  false, false, cfg, inFile, err),
+                 qPrintable(err));
+        QCOMPARE(cfg.mode, Ptyshark::RunMode::CommandWait);
+
+        // --run --wait --no-decrypt --no-process-filter --embed-secrets
+        QVERIFY2(parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("--wait"),
+                                   QStringLiteral("--no-decrypt"), QStringLiteral("--no-process-filter"),
+                                   QStringLiteral("--embed-secrets"), QStringLiteral("--"), QStringLiteral("echo"),
+                                   QStringLiteral("hi")},
+                                  true, false, cfg, inFile, err),
+                 qPrintable(err));
+        QCOMPARE(cfg.mode, Ptyshark::RunMode::CommandWait);
+        QVERIFY(!cfg.decryptEnabled);
+        QVERIFY(!cfg.processFilterEnabled);
+        QVERIFY(cfg.embedSecretsDefault);
+
+        // --shell succeeds with PtyView and errors without it
+        QVERIFY2(
+            parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--shell")}, true, false, cfg, inFile, err),
+            qPrintable(err));
+        QCOMPARE(cfg.mode, Ptyshark::RunMode::Shell);
+        QVERIFY(!cfg.program.isEmpty());
+        QVERIFY(
+            !parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--shell")}, false, false, cfg, inFile, err));
+        QVERIFY(err.contains(QStringLiteral("QmlTui.PtyView")));
+
+        // Conflict checks
+        QVERIFY(!parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("--shell")},
+                                  true, false, cfg, inFile, err));
+        QVERIFY(
+            !parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--wait")}, true, false, cfg, inFile, err));
+        QVERIFY(!parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--no-decrypt")}, true, false, cfg,
+                                  inFile, err));
+        QVERIFY(!parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("-r"),
+                                   QStringLiteral("a.pcap"), QStringLiteral("--"), QStringLiteral("echo")},
+                                  true, false, cfg, inFile, err));
+        QVERIFY(
+            !parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run")}, true, false, cfg, inFile, err));
+        QVERIFY(!parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--run"), QStringLiteral("stray"),
+                                   QStringLiteral("--"), QStringLiteral("echo")},
+                                  true, false, cfg, inFile, err));
+        QVERIFY(!parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--shell"), QStringLiteral("extra")},
+                                  true, false, cfg, inFile, err));
+
+        // Normal capture file after '--' still works
+        QVERIFY2(parseAndValidate({QStringLiteral("ptyshark"), QStringLiteral("--"), QStringLiteral("-weird.pcap")},
+                                  true, false, cfg, inFile, err),
+                 qPrintable(err));
+        QCOMPARE(cfg.mode, Ptyshark::RunMode::None);
+        QCOMPARE(inFile, QStringLiteral("-weird.pcap"));
+    }
+
+    void testTlsKeylogSessionLifecycleAndParsing()
+    {
+        QCOMPARE(TlsKeylogSession::mergeNodeOptions(QString(), QStringLiteral("/run/user/1000/key.log")),
+                 QStringLiteral("--tls-keylog=/run/user/1000/key.log"));
+        QCOMPARE(TlsKeylogSession::mergeNodeOptions(QString(), QStringLiteral("/tmp/my keys/key.log")),
+                 QStringLiteral("--tls-keylog=\"/tmp/my keys/key.log\""));
+        QCOMPARE(TlsKeylogSession::mergeNodeOptions(
+                     QStringLiteral("--max-old-space-size=4096 --tls-keylog=/old.log --trace-warnings"),
+                     QStringLiteral("/new.log")),
+                 QStringLiteral("--max-old-space-size=4096 --trace-warnings --tls-keylog=/new.log"));
+        QCOMPARE(TlsKeylogSession::mergeNodeOptions(QStringLiteral("--tls-keylog /old.log --inspect"),
+                                                    QStringLiteral("/new.log")),
+                 QStringLiteral("--inspect --tls-keylog=/new.log"));
+
+        QString cr;
+        QVERIFY(!TlsKeylogSession::parseKeylogLine(QStringLiteral("# comment"), &cr));
+        QVERIFY(!TlsKeylogSession::parseKeylogLine(QStringLiteral("   "), &cr));
+        QVERIFY(!TlsKeylogSession::parseKeylogLine(QStringLiteral("UNKNOWN_LABEL 1234 5678"), &cr));
+        QVERIFY(!TlsKeylogSession::parseKeylogLine(QStringLiteral("CLIENT_RANDOM nothex 1234567890abcdef"), &cr));
+
+        const QString crHex = QStringLiteral("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        const QString secHex = QStringLiteral("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899");
+        QVERIFY(
+            TlsKeylogSession::parseKeylogLine(QStringLiteral("CLIENT_RANDOM %1 %2").arg(crHex.toUpper(), secHex), &cr));
+        QCOMPARE(cr, crHex);
+        QVERIFY(TlsKeylogSession::parseKeylogLine(
+            QStringLiteral("CLIENT_HANDSHAKE_TRAFFIC_SECRET %1 %2").arg(crHex, secHex), &cr));
+        QCOMPARE(cr, crHex);
+
+        TlsKeylogSession session;
+        QString err;
+        QVERIFY2(session.start(err), qPrintable(err));
+        QVERIFY(session.isActive());
+        const QString path = session.filePath();
+        const QString dirPath = session.directoryPath();
+        QVERIFY(QFileInfo::exists(path));
+#ifndef _WIN32
+        const QFileDevice::Permissions fPerms = QFileInfo(path).permissions();
+        QVERIFY((fPerms & QFileDevice::ReadGroup) == 0);
+        QVERIFY((fPerms & QFileDevice::WriteGroup) == 0);
+        QVERIFY((fPerms & QFileDevice::ReadOther) == 0);
+        QVERIFY((fPerms & QFileDevice::WriteOther) == 0);
+#endif
+        QProcessEnvironment baseEnv;
+        baseEnv.insert(QStringLiteral("NODE_OPTIONS"), QStringLiteral("--enable-source-maps"));
+        const QVariantMap overrides = session.childEnvironmentOverrides(baseEnv);
+        QCOMPARE(overrides.value(QStringLiteral("SSLKEYLOGFILE")).toString(), path);
+        QVERIFY(overrides.value(QStringLiteral("NODE_OPTIONS"))
+                    .toString()
+                    .contains(QStringLiteral("--enable-source-maps")));
+        QVERIFY(overrides.value(QStringLiteral("NODE_OPTIONS")).toString().contains(QStringLiteral("--tls-keylog=")));
+
+        QSignalSpy keySpy(&session, &TlsKeylogSession::keysUpdated);
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Append));
+            f.write(QStringLiteral("# header\nCLIENT_RANDOM %1 %2\nCLIENT_TRAFFIC_SECRET_0 %1 %2\n")
+                        .arg(crHex, secHex)
+                        .toUtf8());
+            f.close();
+        }
+        session.refresh();
+        QCOMPARE(session.keyCount(), 2);
+        QCOMPARE(session.clientRandoms(), QStringList({crHex}));
+        QCOMPARE(keySpy.size(), 1);
+
+        session.cleanup();
+        QVERIFY(!session.isActive());
+        QVERIFY(!QFileInfo::exists(path));
+        QVERIFY(!QFileInfo::exists(dirPath));
+    }
+
+    void testRunSessionControllerAndWrapLayout()
+    {
+        QCOMPARE(RunSessionController::buildProcessFilterClause(4242),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242)"));
+        QCOMPARE(RunSessionController::buildProcessFilterClause({4242}, {0}, {}),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242 || tcp.stream == 0)"));
+        QCOMPARE(RunSessionController::buildProcessFilterClause({4242}, {3, 0, 3}, {2, 1}),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242 || tcp.stream in {0, 3} || "
+                                "udp.stream in {1, 2})"));
+        QCOMPARE(
+            RunSessionController::buildProcessFilterClause({200, 100, 200}, {5}, {}),
+            QStringLiteral("(frame.process.pid in {100, 200} || frame.process.ppid in {100, 200} || tcp.stream == 5)"));
+        QCOMPARE(RunSessionController::buildProcessFilterClause({}, {0}, {}), QStringLiteral("(tcp.stream == 0)"));
+        QCOMPARE(RunSessionController::composeRunDisplayFilter(4242, true, QString()),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242)"));
+        QCOMPARE(RunSessionController::composeRunDisplayFilter(4242, true, QStringLiteral("http2 || dns")),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242) && (http2 || dns)"));
+        QCOMPARE(RunSessionController::composeRunDisplayFilter({4242}, {0}, {}, true, QStringLiteral("http2")),
+                 QStringLiteral("(frame.process.pid == 4242 || frame.process.ppid == 4242 || tcp.stream == 0) && "
+                                "(http2)"));
+        QCOMPARE(RunSessionController::composeRunDisplayFilter(4242, false, QStringLiteral("http2")),
+                 QStringLiteral("http2"));
+
+        // Descendant parent PID collection: leaf children stay implicit via ppid == rootPid,
+        // while intermediate parents with their own children (grandchild subtrees) are added.
+        {
+            QHash<qint64, QVector<qint64>> leafOnly;
+            leafOnly.insert(100, {101, 102});
+            QCOMPARE(RunSessionController::collectDescendantParentPidsFromMap(100, leafOnly), QVector<qint64>({100}));
+
+            QHash<qint64, QVector<qint64>> deepTree;
+            deepTree.insert(100, {101, 104});
+            deepTree.insert(101, {102});
+            deepTree.insert(102, {103});
+            QCOMPARE(RunSessionController::collectDescendantParentPidsFromMap(100, deepTree),
+                     QVector<qint64>({100, 101, 102}));
+
+            // Cycle resilience & maxCount cap
+            QHash<qint64, QVector<qint64>> cyclic;
+            cyclic.insert(100, {101});
+            cyclic.insert(101, {102, 100});
+            cyclic.insert(102, {103});
+            QCOMPARE(RunSessionController::collectDescendantParentPidsFromMap(100, cyclic, 2),
+                     QVector<qint64>({100, 101}));
+        }
+
+        SettingsStore store;
+        const QString base =
+            store.buildPresetLayoutJson(Ptyshark::LayoutPreset::Auto, true, {}, QStringLiteral("packets"));
+        const QString wrapped =
+            store.wrapLayoutWithPane(base, QStringLiteral("process"), 0.66, QStringLiteral("process"));
+        const QJsonObject obj = QJsonDocument::fromJson(wrapped.toUtf8()).object();
+        QCOMPARE(obj.value(QStringLiteral("activePaneId")).toString(), QStringLiteral("process"));
+        const QJsonObject rootNode = obj.value(QStringLiteral("root")).toObject();
+        QCOMPARE(rootNode.value(QStringLiteral("orientation")).toString(), QStringLiteral("vertical"));
+        const QJsonObject secondLeaf = rootNode.value(QStringLiteral("second")).toObject();
+        QCOMPARE(secondLeaf.value(QStringLiteral("type")).toString(), QStringLiteral("leaf"));
+        QCOMPARE(secondLeaf.value(QStringLiteral("currentPaneId")).toString(), QStringLiteral("process"));
+
+        class StubRunHost final : public IRunSessionHost
+        {
+        public:
+            QString activeFilter;
+            QString lastReport;
+            AppContext *appContext() override { return nullptr; }
+            LiveCaptureController *liveCapture() override { return nullptr; }
+            InterfaceListModel *interfaces() override { return nullptr; }
+            bool applyDisplayFilter(const QString &f) override
+            {
+                activeFilter = f;
+                return true;
+            }
+            QString displayFilter() const override { return activeFilter; }
+            void report(const QString &msg) override { lastReport = msg; }
+            void refreshTlsSecrets() override {}
+            bool embedSecretsIntoFile(const QString &) override { return true; }
+        };
+
+        StubRunHost host;
+        RunSessionController ctrl;
+        ctrl.bindHost(&host);
+
+        RunSessionConfig cfg;
+        cfg.mode = Ptyshark::RunMode::Command;
+        cfg.program = QStringLiteral("echo");
+        cfg.arguments = {QStringLiteral("hello")};
+        cfg.decryptEnabled = true;
+        cfg.processFilterEnabled = true;
+        cfg.skipLiveCapture = true;
+        ctrl.configure(cfg);
+
+        QVERIFY(ctrl.isActive());
+        QCOMPARE(ctrl.commandDisplay(), QStringLiteral("echo hello"));
+        QSignalSpy launchSpy(&ctrl, &RunSessionController::launchChildRequested);
+        QVERIFY(ctrl.beginRun());
+        QVERIFY(ctrl.decryptActive());
+        QCOMPARE(ctrl.state(), Ptyshark::RunState::WaitingForCapture);
+        QTRY_COMPARE(launchSpy.size(), 1);
+
+        ctrl.notifyChildStarted(12345);
+        QCOMPARE(ctrl.state(), Ptyshark::RunState::Running);
+        QCOMPARE(ctrl.childPid(), qint64{12345});
+        QVERIFY(!ctrl.canRerun());
+
+        ctrl.notifyChildFinished(0);
+        QCOMPARE(ctrl.state(), Ptyshark::RunState::Exited);
+        QCOMPARE(ctrl.exitCode(), 0);
+        QVERIFY(ctrl.canRerun());
+
+        ctrl.cleanup();
+        QVERIFY(!ctrl.decryptActive());
     }
 };
 

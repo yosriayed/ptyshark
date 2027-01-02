@@ -231,6 +231,31 @@ QtObject {
             isHeader: false,
             key: "F / G",
             desc: qsTr("Toggle live auto-scroll / Jump to newest packet")
+        },
+        {
+            isHeader: true,
+            key: "",
+            desc: qsTr("Command Wrapper (--run / --shell)")
+        },
+        {
+            isHeader: false,
+            key: "4 / Alt+4",
+            desc: qsTr("Collapse/restore Process or Terminal pane")
+        },
+        {
+            isHeader: false,
+            key: "Ctrl+\\",
+            desc: qsTr("Leave running terminal pane back to Packet List")
+        },
+        {
+            isHeader: false,
+            key: "R / P",
+            desc: qsTr("Re-run wrapped command / Toggle PID-only vs All filter")
+        },
+        {
+            isHeader: false,
+            key: "Ctrl+K (Save)",
+            desc: qsTr("Toggle embedding TLS decryption secrets (DSB) in .pcapng")
         }
     ]
 }

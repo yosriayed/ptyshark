@@ -28,6 +28,16 @@ FollowStreamModel::~FollowStreamModel()
     shutdown();
 }
 
+void FollowStreamModel::setTlsKeylogPath(const QString &path)
+{
+    worker_.setTlsKeylogPath(path);
+}
+
+void FollowStreamModel::setWorkerExecutable(const QString &executable)
+{
+    worker_.setWorkerExecutable(executable);
+}
+
 void FollowStreamModel::setLiveRefreshDebounce(std::chrono::milliseconds interval)
 {
     liveRefreshTimer_.setInterval((std::max)(std::chrono::milliseconds(0), interval));

@@ -12,6 +12,7 @@ Item {
     required property LiveCaptureController liveCapture
     required property TrafficTelemetry telemetry
     required property PacketBytesController packetBytes
+    required property RunSessionController runSession
 
     readonly property bool isFiltered: root.session.totalCount > 0 && root.session.visibleCount !== root.session.totalCount
 
@@ -60,6 +61,9 @@ Item {
                 if (root.session.filename.length > 0) {
                     return root.session.filename;
                 }
+                if (root.runSession.active && root.runSession.commandDisplay.length > 0) {
+                    return root.runSession.commandDisplay;
+                }
                 return qsTr("idle");
             }
             readonly property string totalText: root.session.totalCount > 0 ? qsTr("Total: %1 pkts (%2)").arg(root.session.totalCount).arg(root.telemetry.totalBytesFormatted) : qsTr("Total: %1 pkts").arg(root.session.totalCount)
@@ -68,6 +72,8 @@ Item {
             readonly property real visiblePct: root.session.totalCount > 0 ? (root.session.visibleCount * 100.0 / root.session.totalCount) : 0.0
             readonly property string visibleText: qsTr("Visible: %1 (%2%)").arg(root.session.visibleCount).arg(leftInfoArea.visiblePct.toFixed(0))
             readonly property string sizeText: root.session.selectedFrame > 0 ? qsTr("Size: %1 B").arg(root.packetBytes.frameByteCount) : ""
+            readonly property int effectiveTlsCount: Math.max(root.session.tlsSecretCount, root.runSession.decryptedKeyCount)
+            readonly property string tlsText: leftInfoArea.effectiveTlsCount > 0 ? qsTr("TLS: %1").arg(leftInfoArea.effectiveTlsCount) : ""
             readonly property string timingText: (root.telemetry.loadMs > 0 || root.telemetry.filterMs > 0) ? (root.telemetry.filterMs > 0 ? qsTr("Filter: %1ms").arg(root.telemetry.filterMs) : qsTr("Load: %1ms").arg(root.telemetry.loadMs)) : ""
 
             readonly property int maxSourceCols: {
@@ -89,7 +95,9 @@ Item {
             readonly property int usedAfterVisible: leftInfoArea.usedAfterIgnored + (leftInfoArea.showVisible ? (3 + leftInfoArea.visibleText.length) : 0)
             readonly property bool showSize: leftInfoArea.sizeText.length > 0 && (leftInfoArea.usedAfterVisible + 3 + leftInfoArea.sizeText.length) <= leftInfoArea.width
             readonly property int usedAfterSize: leftInfoArea.usedAfterVisible + (leftInfoArea.showSize ? (3 + leftInfoArea.sizeText.length) : 0)
-            readonly property bool showTiming: leftInfoArea.timingText.length > 0 && (leftInfoArea.usedAfterSize + 3 + leftInfoArea.timingText.length) <= leftInfoArea.width
+            readonly property bool showTls: leftInfoArea.tlsText.length > 0 && (leftInfoArea.usedAfterSize + 3 + leftInfoArea.tlsText.length) <= leftInfoArea.width
+            readonly property int usedAfterTls: leftInfoArea.usedAfterSize + (leftInfoArea.showTls ? (3 + leftInfoArea.tlsText.length) : 0)
+            readonly property bool showTiming: leftInfoArea.timingText.length > 0 && (leftInfoArea.usedAfterTls + 3 + leftInfoArea.timingText.length) <= leftInfoArea.width
 
             Row {
                 anchors.fill: parent
@@ -182,6 +190,21 @@ Item {
                 }
 
                 Text {
+                    visible: leftInfoArea.showTls
+                    text: "·"
+                    textFormat: Text.PlainText
+                    color: Theme.divLine
+                }
+
+                Text {
+                    visible: leftInfoArea.showTls
+                    text: leftInfoArea.tlsText
+                    textFormat: Text.PlainText
+                    color: Theme.accentGreen
+                    bold: true
+                }
+
+                Text {
                     visible: leftInfoArea.showTiming
                     text: "·"
                     textFormat: Text.PlainText
@@ -243,6 +266,14 @@ Item {
                     }
                     if (root.session.totalCount > 0) {
                         return qsTr("● Ready");
+                    }
+                    if (root.runSession.active) {
+                        if (root.runSession.running) {
+                            return qsTr("● Running");
+                        }
+                        if (root.runSession.state === Ptyshark.RunState.Exited) {
+                            return qsTr("[R] Re-run  ■ Exit %1").arg(root.runSession.exitCode);
+                        }
                     }
                     return qsTr("[I] Interface");
                 }

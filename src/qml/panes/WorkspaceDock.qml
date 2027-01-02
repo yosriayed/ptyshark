@@ -13,18 +13,27 @@ Item {
     required property SettingsStore settings
     required property LiveCaptureController liveCapture
     required property PacketBytesController packetBytes
+    required property RunSessionController runSession
+    property var ansiPalette: []
     required property bool noMouse
     required property bool wideLayout
     required property bool shortcutsEnabled
 
     property bool workspaceReady: false
     property bool applyingLayout: false
+    property ProcessPane processPaneView: null
 
+    readonly property bool hasProcessPane: root.processPaneView !== null
+    readonly property bool ptyFocused: root.processPaneView !== null && root.processPaneView.ptyFocused
+    readonly property bool ptyRunning: root.processPaneView !== null && root.processPaneView.ptyRunning
     readonly property bool resizeMode: dockWorkspace.resizeMode
     readonly property bool isZoomed: dockWorkspace.zoomedPane !== null
     readonly property string zoomedTitle: dockWorkspace.zoomedPane ? dockWorkspace.zoomedPane.title : ""
     readonly property bool following: packetsPaneView.following
     readonly property string focusedPaneId: {
+        if (root.ptyFocused) {
+            return "process";
+        }
         if (packetsPaneView.activeFocus) {
             return "packets";
         }
@@ -39,8 +48,12 @@ Item {
 
     signal followStreamDialogRequested
     signal fieldActionRequested(string label, string filterExpr, string value)
+    signal rerunRequested
 
     function activePaneItem(): Item {
+        if (root.ptyFocused && root.processPaneView) {
+            return root.processPaneView.focusTarget;
+        }
         if (packetsPaneView.activeFocus) {
             return packetsPaneView;
         }
@@ -54,6 +67,9 @@ Item {
     }
 
     function activePaneId(): string {
+        if (root.ptyFocused) {
+            return "process";
+        }
         if (packetsPaneView.activeFocus) {
             return "packets";
         }
@@ -64,6 +80,26 @@ Item {
             return "bytes";
         }
         return dockWorkspace.activePane ? dockWorkspace.activePane.paneId : "";
+    }
+
+    function focusPacketsPane(): void {
+        dockWorkspace.focusPane("packets");
+    }
+
+    function ensureProcessPaneDocked(): void {
+        if (!root.runSession.usesEmbeddedPane) {
+            return;
+        }
+        if (!dockWorkspace.findPane("process")) {
+            dockWorkspace.registerPane(processPaneComponent);
+        }
+        const baseJson = dockWorkspace.saveLayout();
+        const targetActive = root.runSession.isShell ? "process" : "packets";
+        const wrapped = root.settings.wrapLayoutWithPane(baseJson, "process", 0.66, targetActive);
+        root.applyingLayout = true;
+        dockWorkspace.restoreLayout(wrapped);
+        root.applyingLayout = false;
+        dockWorkspace.focusPane(targetActive);
     }
 
     function focusFirstVisiblePane(): void {
@@ -101,7 +137,7 @@ Item {
     }
 
     function togglePane(paneNumber: int): void {
-        const paneId = paneNumber === 1 ? "packets" : (paneNumber === 2 ? "details" : "bytes");
+        const paneId = paneNumber === 1 ? "packets" : (paneNumber === 2 ? "details" : (paneNumber === 3 ? "bytes" : "process"));
         const pane = dockWorkspace.findPane(paneId);
         if (!pane) {
             return;
@@ -123,6 +159,9 @@ Item {
             dockWorkspace.focusPane(paneId);
         } else {
             dockWorkspace.setPaneCollapsed(paneId, true);
+            if (paneId === "process") {
+                dockWorkspace.focusPane("packets");
+            }
         }
         root.applyingLayout = false;
     }
@@ -156,14 +195,17 @@ Item {
         const curActive = activePaneId();
         const hadFocus = activePaneItem() !== null;
         root.applyingLayout = true;
-        const json = root.settings.buildPresetLayoutJson(preset, root.wideLayout, [], curActive);
-        dockWorkspace.restoreLayout(json);
+        const baseJson = root.settings.buildPresetLayoutJson(preset, root.wideLayout, [], curActive === "process" ? "packets" : curActive);
+        const finalJson = root.hasProcessPane ? root.settings.wrapLayoutWithPane(baseJson, "process", 0.66, curActive) : baseJson;
+        dockWorkspace.restoreLayout(finalJson);
         root.applyingLayout = false;
-        if (preset === Ptyshark.LayoutPreset.Auto) {
-            root.settings.resetLayout();
-        } else {
-            root.settings.layoutPreset = preset;
-            root.settings.layout = dockWorkspace.saveLayout();
+        if (!root.hasProcessPane) {
+            if (preset === Ptyshark.LayoutPreset.Auto) {
+                root.settings.resetLayout();
+            } else {
+                root.settings.layoutPreset = preset;
+                root.settings.layout = dockWorkspace.saveLayout();
+            }
         }
         if (hadFocus) {
             dockWorkspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");
@@ -171,7 +213,7 @@ Item {
     }
 
     function persistCustomLayout(): void {
-        if (!root.workspaceReady || root.applyingLayout) {
+        if (!root.workspaceReady || root.applyingLayout || root.hasProcessPane) {
             return;
         }
         root.settings.layoutPreset = Ptyshark.LayoutPreset.Custom;
@@ -189,7 +231,7 @@ Item {
     }
 
     function saveCustomLayoutOnExit(): void {
-        if (root.workspaceReady && root.settings.layoutPreset === Ptyshark.LayoutPreset.Custom) {
+        if (root.workspaceReady && !root.hasProcessPane && root.settings.layoutPreset === Ptyshark.LayoutPreset.Custom) {
             root.settings.layout = dockWorkspace.saveLayout();
         }
     }
@@ -219,10 +261,49 @@ Item {
             const curActive = root.activePaneId();
             const hadFocus = root.activePaneItem() !== null;
             root.applyingLayout = true;
-            dockWorkspace.restoreLayout(root.settings.buildPresetLayoutJson(Ptyshark.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive));
+            const baseJson = root.settings.buildPresetLayoutJson(Ptyshark.LayoutPreset.Auto, root.wideLayout, dockWorkspace.collapsedPaneIds(), curActive === "process" ? "packets" : curActive);
+            const finalJson = root.hasProcessPane ? root.settings.wrapLayoutWithPane(baseJson, "process", 0.66, curActive) : baseJson;
+            dockWorkspace.restoreLayout(finalJson);
             root.applyingLayout = false;
             if (hadFocus) {
                 dockWorkspace.focusPane(curActive && curActive.length > 0 ? curActive : "packets");
+            }
+        }
+    }
+
+    Component {
+        id: processPaneComponent
+
+        DockPane {
+            id: dynProcessPane
+            objectName: "processPane"
+            paneId: "process"
+            title: {
+                const base = root.runSession.isShell ? qsTr("4 Terminal") : qsTr("4 Process");
+                return dynProcessPane.active ? ("▸ " + base) : base;
+            }
+            closable: false
+            preferredFocusItem: processPaneInner.focusTarget
+            Split.minimumHeight: 5
+            Split.minimumWidth: 30
+            Split.collapsible: true
+            Split.collapsePriority: 3
+
+            ProcessPane {
+                id: processPaneInner
+                objectName: "processPaneInner"
+                anchors.fill: parent
+                runSession: root.runSession
+                ansiPalette: root.ansiPalette
+                Component.onCompleted: root.processPaneView = processPaneInner
+                Component.onDestruction: {
+                    if (root.processPaneView === processPaneInner) {
+                        root.processPaneView = null;
+                    }
+                }
+                onUnfocusRequested: root.focusPacketsPane()
+                onRerunRequested: root.rerunRequested()
+                onToggleProcessFilterRequested: root.runSession.toggleProcessFilter()
             }
         }
     }

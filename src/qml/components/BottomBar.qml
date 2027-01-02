@@ -14,10 +14,12 @@ Item {
         Find,
         GoTo,
         Resize,
+        PtyInput,
         Normal
     }
 
     required property LiveCaptureController liveCapture
+    required property RunSessionController runSession
     property string activePaneId: "packets"
     property int dataSourceCount: 1
     property string selectedStream: ""
@@ -28,6 +30,7 @@ Item {
     property bool isFindActive: false
     property bool isGoToActive: false
     property bool isResizeModeActive: false
+    property bool isPtyInputCaptured: false
     property bool isZoomed: false
     property bool following: true
     property bool modalActive: false
@@ -47,6 +50,9 @@ Item {
         }
         if (root.isResizeModeActive) {
             return BottomBar.Mode.Resize;
+        }
+        if (root.isPtyInputCaptured) {
+            return BottomBar.Mode.PtyInput;
         }
         return BottomBar.Mode.Normal;
     }
@@ -166,6 +172,29 @@ Item {
                     action: "resizeDone"
                 }
             ], avail);
+        case BottomBar.Mode.PtyInput:
+            return root.fitToWidth([
+                {
+                    key: qsTr("Ctrl+\\"),
+                    label: qsTr("Leave Terminal"),
+                    action: "unfocusProcess"
+                },
+                {
+                    key: qsTr("Alt+Arrows"),
+                    label: qsTr("Switch Pane"),
+                    action: ""
+                },
+                {
+                    key: qsTr("Alt+4"),
+                    label: qsTr("Hide Pane"),
+                    action: "togglePane4"
+                },
+                {
+                    key: qsTr("Shift+PgUp/Dn"),
+                    label: qsTr("Scroll"),
+                    action: ""
+                }
+            ], avail);
         default:
             {
                 const list = [];
@@ -238,6 +267,20 @@ Item {
                             action: "followDialog"
                         });
                     }
+                }
+                if (root.runSession.canRerun) {
+                    list.push({
+                        key: "R",
+                        label: qsTr("Re-run"),
+                        action: "rerunCommand"
+                    });
+                }
+                if (root.runSession.active && root.runSession.childPid > 0 && root.runSession.processLookupSupported) {
+                    list.push({
+                        key: "P",
+                        label: root.runSession.processFilterActive ? qsTr("PID Only") : qsTr("All"),
+                        action: "toggleProcessFilter"
+                    });
                 }
                 if (root.liveCapture.capturing) {
                     list.push({

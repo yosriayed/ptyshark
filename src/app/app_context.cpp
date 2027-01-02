@@ -88,6 +88,36 @@ void AppContext::setOpenPickerOnStartup(bool value)
     }
 }
 
+bool AppContext::ptyViewAvailable() const
+{
+#ifdef PTYSHARK_HAS_PTYVIEW
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool AppContext::applySessionTlsKeylog(const QString &path, QString &errorOut)
+{
+    if (!runtime_.applyTlsKeylogFile(path, errorOut)) {
+        return false;
+    }
+    if (activeTlsKeylogPath_ != path) {
+        activeTlsKeylogPath_ = path;
+        emit activeTlsKeylogPathChanged();
+    }
+    return true;
+}
+
+void AppContext::restoreDefaultTlsKeylog()
+{
+    runtime_.restoreDefaultTlsKeylog();
+    if (!activeTlsKeylogPath_.isEmpty()) {
+        activeTlsKeylogPath_.clear();
+        emit activeTlsKeylogPathChanged();
+    }
+}
+
 QString AppContext::appVersion() const
 {
     return PtysharkApp::appDisplayVersion();

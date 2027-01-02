@@ -26,6 +26,7 @@
 #include <epan/packet.h>
 #include <epan/prefs.h>
 #include <epan/proto.h>
+#include <epan/secrets.h>
 #include <epan/timestamp.h>
 #include <ui/packet_range.h>
 #include <ui/qt/core/field_information.h>
@@ -159,10 +160,38 @@ private:
     CaptureSession &session_;
 };
 
+class CaptureSession::RunSessionHostAdapter final : public IRunSessionHost
+{
+public:
+    explicit RunSessionHostAdapter(CaptureSession &session) : session_(session) {}
+
+    AppContext *appContext() override { return session_.app_.data(); }
+    LiveCaptureController *liveCapture() override { return &session_.liveCapture_; }
+    InterfaceListModel *interfaces() override { return session_.app_ ? session_.app_->interfaces() : nullptr; }
+    TlsStreamCorrelator *tlsStreamCorrelator() override { return &session_.tlsCorrelator_; }
+    bool isBusy() const override { return session_.busy_; }
+    bool applyDisplayFilter(const QString &filter) override { return session_.applyFilterInternal(filter, false); }
+    QString displayFilter() const override { return session_.filter_; }
+    void report(const QString &message) override { session_.report(message); }
+    void refreshTlsSecrets() override { session_.refreshTlsSecrets(); }
+    bool embedSecretsIntoFile(const QString &path) override
+    {
+        if (path.isEmpty() || !path.toLower().endsWith(QLatin1String(".pcapng"))) {
+            return false;
+        }
+        const SaveCaptureResult res = session_.saveCapture(path, Ptyshark::SaveScope::AllPackets, true, true);
+        return res.ok;
+    }
+
+private:
+    CaptureSession &session_;
+};
+
 CaptureSession::CaptureSession(AppContext *app, QObject *parent)
     : QObject(parent), app_(app), packet_source_(nullptr, &capture_), followEngine_(&streamDiscovery_),
       followStream_(&streamDiscovery_), liveCaptureHost_(std::make_unique<LiveCaptureHostAdapter>(*this)),
-      packetSearchHost_(std::make_unique<PacketSearchHostAdapter>(*this))
+      packetSearchHost_(std::make_unique<PacketSearchHostAdapter>(*this)),
+      runSessionHost_(std::make_unique<RunSessionHostAdapter>(*this))
 {
     packets_.setSourceModel(&packet_source_);
     colorizer_.attach(&packet_source_);
@@ -176,6 +205,9 @@ CaptureSession::CaptureSession(AppContext *app, QObject *parent)
                 [this, settings]() { colorizer_.setTheme(settings->theme()); });
         connect(settings, &SettingsStore::colorModeChanged, this,
                 [this, settings]() { colorizer_.setColorMode(settings->colorMode()); });
+        followStream_.setTlsKeylogPath(app_->activeTlsKeylogPath());
+        connect(app_, &AppContext::activeTlsKeylogPathChanged, this,
+                [this]() { followStream_.setTlsKeylogPath(app_ ? app_->activeTlsKeylogPath() : QString()); });
     }
 
     sortProgressReporter_ = std::make_unique<SessionSortProgressReporter>(
@@ -222,6 +254,7 @@ CaptureSession::CaptureSession(AppContext *app, QObject *parent)
     connect(&liveCapture_, &LiveCaptureController::writeFileChanged, this, &CaptureSession::unsavedStateChanged);
 
     search_.bindHost(packetSearchHost_.get());
+    runSession_.bindHost(runSessionHost_.get());
 
     if (app_ && app_->isInitialized()) {
         initialize();
@@ -235,6 +268,8 @@ void CaptureSession::handleLivePacketsArrived()
     emit totalCountChanged();
     syncVisibleCount();
     emit unsavedStateChanged();
+    runSession_.onLivePacketsArrived();
+    refreshTlsSecrets();
     followStream_.notifyLiveCaptureProgress(liveCapture_.isCapturing());
 }
 
@@ -245,6 +280,11 @@ void CaptureSession::handleLiveCaptureFinished()
     emit totalCountChanged();
     syncVisibleCount();
     emit unsavedStateChanged();
+    runSession_.onLivePacketsArrived();
+    if (runSession_.decryptedKeyCount() > 0) {
+        redissectForNewSecrets();
+    }
+    refreshTlsSecrets();
     followStream_.onLiveCaptureStopped();
 }
 
@@ -254,6 +294,8 @@ CaptureSession::~CaptureSession()
     if (app_ && app_->activeSession() == this) {
         app_->setActiveSession(nullptr);
     }
+    runSession_.cleanup();
+    tlsCorrelator_.setEnabled(false);
     followStream_.shutdown();
     liveCapture_.teardown();
 
@@ -602,6 +644,8 @@ void CaptureSession::closeInternal(bool preserveStagedFilter)
     }
     capture_.marked_count = 0;
     capture_.ignored_count = 0;
+    tlsDsbInjected_ = false;
+    tlsCorrelator_.reset();
     if (!preserveStagedFilter) {
         cf_filter_packets(&capture_, nullptr, false);
     }
@@ -626,7 +670,47 @@ void CaptureSession::closeInternal(bool preserveStagedFilter)
     emit totalCountChanged();
     syncVisibleCount();
     emit packetFlagsChanged();
+    refreshTlsSecrets();
     emit unsavedStateChanged();
+}
+
+int CaptureSession::tlsSecretCount() const
+{
+    if (!isInitialized() || capture_.state == FILE_CLOSED) {
+        return 0;
+    }
+    return static_cast<int>(secrets_get_count("TLS"));
+}
+
+void CaptureSession::refreshTlsSecrets()
+{
+    const int count = tlsSecretCount();
+    if (count != lastTlsSecretCount_) {
+        lastTlsSecretCount_ = count;
+        emit tlsSecretsChanged();
+    }
+}
+
+void CaptureSession::redissectForNewSecrets()
+{
+    if (!isInitialized() || busy_ || capture_.state == FILE_CLOSED || capture_.count == 0 ||
+        liveCapture_.isActiveOrStopping()) {
+        return;
+    }
+    const unsigned selected = capture_.current_frame ? capture_.current_frame->num : 0;
+    setBusy(true);
+    clearSelection();
+    cf_redissect_packets(&capture_);
+    packets_.flushVisibleRows();
+    packet_source_.invalidateAllColumnStrings();
+    setBusy(false);
+    syncVisibleCount();
+    int row = selected ? packets_.packetNumberToRow(selected) : -1;
+    if (row < 0 && packets_.rowCount() > 0) {
+        row = 0;
+    }
+    selectRow(row);
+    refreshTlsSecrets();
 }
 
 QString CaptureSession::defaultSaveFilename() const
@@ -636,7 +720,8 @@ QString CaptureSession::defaultSaveFilename() const
     return PathUtils::defaultSaveFilename(filename_, isLive);
 }
 
-SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite)
+SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::SaveScope scope, bool allowOverwrite,
+                                              bool embedTlsSecrets)
 {
     auto fail = [this](const QString &msg, bool exists = false) -> SaveCaptureResult {
         if (!exists && !msg.isEmpty()) {
@@ -702,12 +787,35 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
     bool discardComments = false;
     if (lower.endsWith(QLatin1String(".pcap")) || lower.endsWith(QLatin1String(".cap"))) {
         const int nsecType = wtap_pcap_nsec_file_type_subtype();
-        if (nsecType >= 0 && capture_.cd_t == static_cast<unsigned>(nsecType)) {
-            saveFormat = static_cast<unsigned>(nsecType);
-        } else {
-            saveFormat = static_cast<unsigned>(wtap_pcap_file_type_subtype());
-        }
+        saveFormat = (nsecType >= 0 && capture_.cd_t == static_cast<unsigned>(nsecType))
+                         ? static_cast<unsigned>(nsecType)
+                         : static_cast<unsigned>(wtap_pcap_file_type_subtype());
         discardComments = true;
+    }
+
+    bool embeddedDsb = false;
+    if (embedTlsSecrets) {
+        if (saveFormat != static_cast<unsigned>(wtap_pcapng_file_type_subtype())) {
+            return fail(QStringLiteral("Embedding TLS secrets (DSB) requires .pcapng format"));
+        }
+        if (!capture_.provider.wth) {
+            return fail(QStringLiteral("Capture file handle unavailable for TLS secrets export"));
+        }
+        if (tlsDsbInjected_) {
+            embeddedDsb = true;
+        } else {
+            const secrets_export_values dsbRes = secrets_export_dsb("TLS", capture_.provider.wth);
+            if (dsbRes == SECRETS_EXPORT_SUCCESS) {
+                tlsDsbInjected_ = true;
+                embeddedDsb = true;
+                if (!isDisplayedExport) {
+                    // Force cf_save_records() onto SAVE_WITH_WTAP so the new DSB is written.
+                    capture_.unsaved_changes = true;
+                }
+            } else if (dsbRes != SECRETS_NO_SECRETS) {
+                return fail(QStringLiteral("Failed to embed TLS decryption secrets into capture"));
+            }
+        }
     }
 
     const unsigned prevFrame = capture_.current_frame ? capture_.current_frame->num : 0;
@@ -745,6 +853,7 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
     int reportedCount = isDisplayedExport ? exportedCount : preSaveCount;
     bool closedAfterSave = false;
     if (!isDisplayedExport) {
+        tlsDsbInjected_ = false;
         liveCapture_.clearInterfaceState();
         if (capture_.state != FILE_CLOSED) {
             reportedCount = static_cast<int>(capture_.count);
@@ -772,13 +881,15 @@ SaveCaptureResult CaptureSession::saveCapture(const QString &path, Ptyshark::Sav
     if (app_) {
         app_->settings()->recordRecentFile(resolvedPath);
     }
+    const QString dsbSuffix = embeddedDsb ? QStringLiteral(" (with TLS DSB)") : QString();
     const QString successMsg =
         isDisplayedExport
-            ? QStringLiteral("Exported %1 displayed packets to %2").arg(reportedCount).arg(fi.fileName())
-            : (closedAfterSave ? QStringLiteral("Saved %1 packets to %2 (capture closed during rescan)")
-                                     .arg(reportedCount)
-                                     .arg(fi.fileName())
-                               : QStringLiteral("Saved %1 packets to %2").arg(reportedCount).arg(fi.fileName()));
+            ? QStringLiteral("Exported %1 displayed packets to %2%3").arg(reportedCount).arg(fi.fileName(), dsbSuffix)
+            : (closedAfterSave
+                   ? QStringLiteral("Saved %1 packets to %2%3 (capture closed during rescan)")
+                         .arg(reportedCount)
+                         .arg(fi.fileName(), dsbSuffix)
+                   : QStringLiteral("Saved %1 packets to %2%3").arg(reportedCount).arg(fi.fileName(), dsbSuffix));
     report(successMsg);
     SaveCaptureResult res;
     res.ok = true;
@@ -854,6 +965,7 @@ bool CaptureSession::open(const QString &path)
     telemetry_.setLoadMs(elapsed);
     telemetry_.updateFromDistribution();
     selectRow(packets_.rowCount() ? 0 : -1);
+    refreshTlsSecrets();
     if (app_) {
         app_->settings()->recordRecentFile(path);
     }
@@ -974,6 +1086,11 @@ void CaptureSession::selectRowInternal(int row)
 
 bool CaptureSession::applyFilter(const QString &filter)
 {
+    return applyFilterInternal(filter, true);
+}
+
+bool CaptureSession::applyFilterInternal(const QString &filter, bool recordHistory)
+{
     if (!isInitialized() || busy_) {
         return false;
     }
@@ -994,9 +1111,10 @@ bool CaptureSession::applyFilter(const QString &filter)
         }
         if (filter_ != filter) {
             filter_ = filter;
+            runSession_.onExternalFilterChanged(filter_);
             emit filterChanged();
         }
-        if (!filter.trimmed().isEmpty() && app_) {
+        if (recordHistory && !filter.trimmed().isEmpty() && app_) {
             app_->settings()->recordFilterHistory(filter);
         }
         if (!liveCapture_.isActiveOrStopping()) {
@@ -1039,7 +1157,8 @@ bool CaptureSession::applyFilter(const QString &filter)
         return false;
     }
     filter_ = filter;
-    if (!filter.trimmed().isEmpty() && app_) {
+    runSession_.onExternalFilterChanged(filter_);
+    if (recordHistory && !filter.trimmed().isEmpty() && app_) {
         app_->settings()->recordFilterHistory(filter);
     }
     const qint64 elapsed = timer.elapsed();

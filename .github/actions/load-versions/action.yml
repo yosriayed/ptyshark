@@ -27,6 +27,12 @@ outputs:
   qmltui_dock_ref:
     description: QmlTui.Dock git ref (SHA or branch)
     value: ${{ steps.load.outputs.qmltui_dock_ref }}
+  qmltui_ptyview_url:
+    description: QmlTui.PtyView git URL
+    value: ${{ steps.load.outputs.qmltui_ptyview_url }}
+  qmltui_ptyview_ref:
+    description: QmlTui.PtyView git ref (SHA or branch)
+    value: ${{ steps.load.outputs.qmltui_ptyview_ref }}
   qt_version:
     description: Qt 6 CI version
     value: ${{ steps.load.outputs.qt_version }}
@@ -42,10 +48,12 @@ runs:
         ws_ref="${WIRESHARK_GIT_REF}"
         qt_ref="${QMLTUI_GIT_REF}"
         dock_ref="${QMLTUI_DOCK_GIT_REF}"
+        ptyview_ref="${QMLTUI_PTYVIEW_GIT_REF}"
         if [[ "${{ inputs.use-drift-branches }}" == "true" ]]; then
           ws_ref="${WIRESHARK_DRIFT_BRANCH:-${ws_ref}}"
           qt_ref="${QMLTUI_DRIFT_BRANCH:-${qt_ref}}"
           dock_ref="${QMLTUI_DOCK_DRIFT_BRANCH:-${dock_ref}}"
+          ptyview_ref="${QMLTUI_PTYVIEW_DRIFT_BRANCH:-${ptyview_ref}}"
         fi
         {
           echo "wireshark_url=${WIRESHARK_GIT_URL}"
@@ -54,5 +62,7 @@ runs:
           echo "qmltui_ref=${qt_ref}"
           echo "qmltui_dock_url=${QMLTUI_DOCK_GIT_URL}"
           echo "qmltui_dock_ref=${dock_ref}"
+          echo "qmltui_ptyview_url=${QMLTUI_PTYVIEW_GIT_URL}"
+          echo "qmltui_ptyview_ref=${ptyview_ref}"
           echo "qt_version=${QT_CI_VERSION}"
         } >> "$GITHUB_OUTPUT"

@@ -10,7 +10,9 @@
 
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QScopeGuard>
 #include <QStringList>
@@ -96,63 +98,6 @@ void configureBundledDataDir(const QString &appDir)
     }
 }
 
-void addCommonCliOptions(QCommandLineParser &parser)
-{
-    parser.setApplicationDescription(QStringLiteral("Interactively capture and analyze network traffic in a terminal"));
-    parser.addHelpOption();
-    parser.addOption(
-        {{QStringLiteral("v"), QStringLiteral("version")}, QStringLiteral("Display version information and exit")});
-    parser.addOption({{QStringLiteral("r"), QStringLiteral("read")},
-                      QStringLiteral("Capture file to read"),
-                      QStringLiteral("file")});
-    parser.addOption({{QStringLiteral("i"), QStringLiteral("interface")},
-                      QStringLiteral("Name or index of interface to capture from"),
-                      QStringLiteral("interface")});
-    parser.addOption({{QStringLiteral("f"), QStringLiteral("capture-filter")},
-                      QStringLiteral("Packet capture filter (BPF syntax)"),
-                      QStringLiteral("expression")});
-    parser.addOption({{QStringLiteral("c"), QStringLiteral("count")},
-                      QStringLiteral("Stop after capturing <count> packets"),
-                      QStringLiteral("count")});
-    parser.addOption({{QStringLiteral("w"), QStringLiteral("write")},
-                      QStringLiteral("Write live capture packets to <file>"),
-                      QStringLiteral("file")});
-    parser.addOption({{QStringLiteral("D"), QStringLiteral("list-interfaces")},
-                      QStringLiteral("Print a list of available network interfaces and exit")});
-    parser.addOption({{QStringLiteral("Y"), QStringLiteral("filter")},
-                      QStringLiteral("Initial display filter"),
-                      QStringLiteral("expression")});
-    const QString defaultColorKey = Ptyshark::colorModeKey(Ptyshark::kDefaultColorMode);
-    QStringList colorModeChoices = Ptyshark::colorModeKeys();
-    for (QString &choice : colorModeChoices) {
-        if (choice == defaultColorKey) {
-            choice += QStringLiteral(" (default)");
-        }
-    }
-    parser.addOption({QStringLiteral("color-mode"),
-                      QStringLiteral("Packet coloring mode: %1").arg(colorModeChoices.join(QStringLiteral(", "))),
-                      QStringLiteral("mode"), defaultColorKey});
-    parser.addOption({QStringLiteral("no-mouse"),
-                      QStringLiteral("Disable mouse tracking to enable native terminal mouse text selection")});
-    parser.addOption(
-        {{QStringLiteral("l"), QStringLiteral("log-file")},
-         QStringLiteral("Write diagnostic and stderr output to <file> (use '-' or 'stderr' to disable redirection)"),
-         QStringLiteral("file")});
-    parser.addPositionalArgument(QStringLiteral("infile"), QStringLiteral("Capture file to read"),
-                                 QStringLiteral("[infile]"));
-}
-
-QString requestedLogPath(const QCommandLineParser &parser)
-{
-    if (parser.isSet(QStringLiteral("log-file"))) {
-        return parser.value(QStringLiteral("log-file"));
-    }
-    if (qEnvironmentVariableIsSet("PTYSHARK_LOG")) {
-        return qEnvironmentVariable("PTYSHARK_LOG");
-    }
-    return QString();
-}
-
 bool validateAndApplyColorMode(const QCommandLineParser &parser, AppContext &appContext, QString &errorOut)
 {
     if (!parser.isSet(QStringLiteral("color-mode"))) {
@@ -199,6 +144,7 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
         QStringList addedQmlDirs;
         bool hasQmlTuiPath = false;
         bool hasDockPath = false;
+        bool hasPtyViewPath = false;
         const auto considerQmlRoot = [&](const QString &candidateDir) {
             const QString cleaned = QDir::cleanPath(candidateDir);
             const QDir dir(cleaned);
@@ -207,7 +153,8 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
             }
             const bool providesQmlTui = !hasQmlTuiPath && dir.exists(QStringLiteral("QmlTui/qmldir"));
             const bool providesDock = !hasDockPath && dir.exists(QStringLiteral("QmlTui/Dock/qmldir"));
-            if (!providesQmlTui && !providesDock) {
+            const bool providesPtyView = !hasPtyViewPath && dir.exists(QStringLiteral("QmlTui/PtyView/qmldir"));
+            if (!providesQmlTui && !providesDock && !providesPtyView) {
                 return;
             }
             if (!addedQmlDirs.contains(cleaned)) {
@@ -220,6 +167,9 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
             if (providesDock) {
                 hasDockPath = true;
             }
+            if (providesPtyView) {
+                hasPtyViewPath = true;
+            }
         };
 
         considerQmlRoot(QDir(appDir).filePath(QStringLiteral("../qml")));
@@ -231,6 +181,9 @@ int runInteractiveUi(QCoreApplication &app, AppContext &appContext, const QStrin
 #endif
 #ifdef PTYSHARK_DOCK_QML_IMPORT_PATH
         considerQmlRoot(QStringLiteral(PTYSHARK_DOCK_QML_IMPORT_PATH));
+#endif
+#ifdef PTYSHARK_PTYVIEW_QML_IMPORT_PATH
+        considerQmlRoot(QStringLiteral(PTYSHARK_PTYVIEW_QML_IMPORT_PATH));
 #endif
         engine.setInitialProperties({{QStringLiteral("app"), QVariant::fromValue(&appContext)}});
         engine.loadFromModule(QStringLiteral("Ptyshark"), QStringLiteral("Main"));
@@ -262,7 +215,8 @@ int runApplication(int argc, char **argv, const AppRunHooks &hooks)
     if (hooks.addExtraOptions) {
         hooks.addExtraOptions(parser);
     }
-    parser.process(app);
+    const SplitCliArgs splitArgs = splitCliArguments(QCoreApplication::arguments());
+    parser.process(splitArgs.ptysharkArgs);
 
     initVersionInfo();
     if (parser.isSet(QStringLiteral("version"))) {
@@ -296,16 +250,20 @@ int runApplication(int argc, char **argv, const AppRunHooks &hooks)
     }
     const auto socketCleanup = qScopeGuard([] { ws_cleanup_sockets(); });
 
-    const QStringList positionalArgs = parser.positionalArguments();
-    if (positionalArgs.size() > 1) {
-        return log.reportStartupError(2, QStringLiteral("Only one capture file may be specified"));
+#ifdef PTYSHARK_HAS_PTYVIEW
+    constexpr bool kPtyViewAvailable = true;
+#else
+    constexpr bool kPtyViewAvailable = false;
+#endif
+    const bool skipRunCapture = hooks.skipRunLiveCapture ? hooks.skipRunLiveCapture(parser) : false;
+
+    RunSessionConfig runConfig;
+    QString inputFile;
+    QString cliErr;
+    if (!validateAndBuildRunConfig(parser, splitArgs, kPtyViewAvailable, skipRunCapture, runConfig, inputFile,
+                                   cliErr)) {
+        return log.reportStartupError(2, cliErr);
     }
-    if (parser.isSet(QStringLiteral("read")) && !positionalArgs.isEmpty()) {
-        return log.reportStartupError(2, QStringLiteral("Cannot specify both -r and a positional capture file"));
-    }
-    const QString inputFile = parser.isSet(QStringLiteral("read"))
-                                  ? parser.value(QStringLiteral("read"))
-                                  : (!positionalArgs.isEmpty() ? positionalArgs.first() : QString());
 
     if (hooks.validateEarly) {
         QString earlyErr;
@@ -343,42 +301,96 @@ int runApplication(int argc, char **argv, const AppRunHooks &hooks)
     CaptureSession session(&appContext);
     appContext.setActiveSession(&session);
 
-    if ((parser.isSet(QStringLiteral("count")) || parser.isSet(QStringLiteral("capture-filter")) ||
-         parser.isSet(QStringLiteral("write"))) &&
-        !parser.isSet(QStringLiteral("interface"))) {
-        return log.reportStartupError(
-            2, QStringLiteral("-c/--count, -f/--capture-filter, and -w/--write require -i/--interface"));
-    }
-
     int captureCount = 0;
     if (parser.isSet(QStringLiteral("count"))) {
-        bool validCount = false;
-        captureCount = parser.value(QStringLiteral("count")).toInt(&validCount);
-        if (!validCount || captureCount <= 0) {
-            return log.reportStartupError(2, QStringLiteral("Invalid --count '%1' (must be a positive integer)")
-                                                 .arg(parser.value(QStringLiteral("count"))));
-        }
+        captureCount = parser.value(QStringLiteral("count")).toInt();
     }
 
     if (parser.isSet(QStringLiteral("no-mouse"))) {
         appContext.setNoMouse(true);
     }
 
+    const bool isRunSession = (runConfig.mode != Ptyshark::RunMode::None);
     const bool deferFilter = hooks.deferInitialFilter ? hooks.deferInitialFilter(parser) : false;
-    if (parser.isSet(QStringLiteral("filter")) && !deferFilter &&
+    if (!isRunSession && parser.isSet(QStringLiteral("filter")) && !deferFilter &&
         !session.applyFilter(parser.value(QStringLiteral("filter")))) {
         return log.reportStartupError(2, session.status());
     }
 
-    if (!inputFile.isEmpty()) {
+    if (isRunSession) {
+        session.runSession()->configure(runConfig);
+        if (runConfig.mode == Ptyshark::RunMode::CommandWait) {
+            QObject glibParent;
+            GLibMainloopOnQEventLoop::setup(&glibParent);
+
+            QEventLoop waitLoop;
+            QProcess child;
+            child.setProcessChannelMode(QProcess::ForwardedChannels);
+            child.setInputChannelMode(QProcess::ForwardedInputChannel);
+            child.setWorkingDirectory(runConfig.workingDirectory);
+
+            RunSessionController *rs = session.runSession();
+            QObject::connect(rs, &RunSessionController::launchChildRequested, &waitLoop, [&]() {
+                child.setProcessEnvironment(rs->buildChildProcessEnvironment());
+                // Temporarily restore real stderr only across child spawn so the
+                // child inherits the user's terminal while Wireshark's own capture
+                // diagnostics stay redirected.
+                log.suspendForForegroundChild();
+                const auto resumeLog = qScopeGuard([&] { log.resumeAfterForegroundChild(); });
+                child.start(rs->program(), rs->arguments());
+            });
+            QObject::connect(&child, &QProcess::started, &waitLoop,
+                             [&]() { rs->notifyChildStarted(child.processId()); });
+            QObject::connect(&child, &QProcess::finished, &waitLoop,
+                             [&](int code, QProcess::ExitStatus) { rs->notifyChildFinished(code); });
+            QObject::connect(&child, &QProcess::errorOccurred, &waitLoop, [&](QProcess::ProcessError err) {
+                if (err == QProcess::FailedToStart) {
+                    rs->notifyChildError(
+                        QStringLiteral("Failed to execute '%1': %2").arg(rs->program(), child.errorString()));
+                }
+            });
+            QObject::connect(rs, &RunSessionController::childExited, &waitLoop, [&](int) { waitLoop.quit(); });
+            QObject::connect(rs, &RunSessionController::stateChanged, &waitLoop, [&]() {
+                if (rs->state() == Ptyshark::RunState::Failed) {
+                    waitLoop.quit();
+                }
+            });
+
+            if (!rs->beginRun()) {
+                return log.reportStartupError(2, rs->errorMessage().isEmpty() ? session.status() : rs->errorMessage());
+            }
+            if (rs->state() != Ptyshark::RunState::Exited && rs->state() != Ptyshark::RunState::Failed) {
+                waitLoop.exec();
+            }
+            if (child.state() != QProcess::NotRunning) {
+                child.terminate();
+                if (!child.waitForFinished(1000)) {
+                    child.kill();
+                    child.waitForFinished(500);
+                }
+            }
+            if (rs->state() == Ptyshark::RunState::Failed) {
+                return log.reportStartupError(2, rs->errorMessage().isEmpty() ? session.status() : rs->errorMessage());
+            }
+        }
+    } else if (!inputFile.isEmpty()) {
+        if (runConfig.embedSecretsDefault) {
+            session.runSession()->configure(runConfig);
+        }
         if (!session.open(inputFile)) {
             return log.reportStartupError(2, session.status());
         }
     } else if (parser.isSet(QStringLiteral("interface"))) {
-        const QString iface = parser.value(QStringLiteral("interface"));
-        const QString cfilter = parser.value(QStringLiteral("capture-filter"));
-        const QString writeFile = parser.value(QStringLiteral("write"));
-        if (!session.liveCapture()->startCapture(iface, cfilter, captureCount, writeFile)) {
+        if (runConfig.embedSecretsDefault) {
+            session.runSession()->configure(runConfig);
+        }
+        const QStringList ifaces = parser.values(QStringLiteral("interface"));
+        LiveCaptureStartOptions opts;
+        opts.interfaces = ifaces;
+        opts.captureFilter = parser.value(QStringLiteral("capture-filter"));
+        opts.maxPackets = captureCount;
+        opts.writeFile = parser.value(QStringLiteral("write"));
+        if (!session.liveCapture()->startCaptureWithOptions(opts)) {
             return log.reportStartupError(2, session.status());
         }
     } else {
